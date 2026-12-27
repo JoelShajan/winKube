@@ -1,0 +1,7 @@
+{
+  "name": "winkube-website-check",
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.57.0"
+  }
+}

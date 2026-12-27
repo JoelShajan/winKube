@@ -18,6 +18,17 @@ The native test uses temporary cluster state. It checks authentication and Pod s
 
 The executables are in `target/native`. Run `.\target\native\winkube.exe up` to start a local session.
 
+## Website
+
+Open `website/index.html` in a browser. It requires no server. The browser test uses Microsoft Edge and Node.js 18 or later.
+
+```powershell
+Push-Location website/tests
+npm ci --ignore-scripts
+node browser.cjs
+Pop-Location
+```
+
 ## Release
 
 1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Check all version references in the user guides.

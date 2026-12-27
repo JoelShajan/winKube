@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="winKube is an open-source Kubernetes control plane that runs directly on Windows. Learn Kubernetes and test manifests locally with kubectl.">
+  <title>winKube — Kubernetes on Windows</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="copy.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#start">Skip to installation</a>
+  <header class="wrap">
+    <a class="brand" href="./index.html"><img src="mark.svg" alt="" width="38" height="38">winKube</a>
+    <nav aria-label="Main navigation">
+      <a href="#start">Quick start</a>
+      <a href="#example">Example</a>
+      <a class="source" href="https://github.com/JoelShajan/winKube">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="title">
+      <div>
+        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.1.0">v0.1.0 preview <span aria-hidden="true">→</span></a>
+        <h1 id="title">Kubernetes<br>on <em>Windows.</em></h1>
+        <p>winKube is an open-source Kubernetes control plane that runs directly on Windows. Use kubectl to test manifests and inspect local Deployments.</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.1.0/winKube-0.1.0-windows-x64.zip">
+            <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            Download for Windows
+          </a>
+          <a class="guide" href="#start">Quick start <span aria-hidden="true">↓</span></a>
+        </div>
+        <p class="meta">Windows 11 x64 <span>·</span> ZIP <span>·</span> Apache 2.0</p>
+      </div>
+      <img class="diagram" src="stack.svg" width="580" height="490" alt="A cutaway view of the winKube control plane above its Windows host.">
+    </section>
+    <div class="specs">
+      <dl class="wrap">
+        <div><dt>Kubernetes</dt><dd>v1.37.4</dd></div>
+        <div><dt>kubectl</dt><dd>v1.37.4</dd></div>
+        <div><dt>etcd</dt><dd>v3.7.0</dd></div>
+        <div><dt>Runtime</dt><dd>Native Windows processes</dd></div>
+      </dl>
+    </div>
+    <section id="start" class="section wrap">
+      <div>
+        <h2>Quick start</h2>
+        <p>Extract the ZIP and open PowerShell in the extracted folder. No Docker, WSL or virtual machine is required.</p>
+      </div>
+      <div class="steps">
+        <h3>1. Start the control plane</h3>
+        <pre><code>.\winkube.exe up</code></pre>
+        <h3>2. Connect kubectl</h3>
+        <p>Wait for <code>API ready</code>. Open another PowerShell window in the same folder.</p>
+        <pre><code>$env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
+.\kubectl.exe get --raw=/readyz</code></pre>
+        <p>The API returns <code>ok</code>. Your default kubeconfig stays unchanged.</p>
+      </div>
+    </section>
+    <section id="example" class="section wrap">
+      <div>
+        <h2>Inspect a Deployment</h2>
+        <p>See how Kubernetes creates a ReplicaSet and a Pod from a single Deployment.</p>
+      </div>
+      <div class="steps">
+        <h3>Create the example</h3>
+        <pre><code>.\kubectl.exe create deployment demo --image=nginx:alpine
+.\kubectl.exe get deployment,replicaset,pod
+.\kubectl.exe describe pod -l app=demo</code></pre>
+        <p>The Pod stays <strong>Pending</strong>. This preview has no worker node to run containers. Check the Events section for details.</p>
+        <h3>Remove the example</h3>
+        <pre><code>.\kubectl.exe delete deployment demo</code></pre>
+        <p>Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the first window to stop winKube. Run the start command again to reopen the same cluster.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="./index.html"><img src="mark.svg" width="27" height="27" alt="">winKube</a>
+    <a href="https://github.com/JoelShajan/winKube/releases">Releases</a>
+    <a href="https://github.com/JoelShajan/winKube/issues">Issues</a>
+    <a href="https://github.com/JoelShajan/winKube/blob/main/LICENSE">Apache 2.0</a>
+  </footer>
+</body>
+</html>
