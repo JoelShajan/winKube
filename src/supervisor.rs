@@ -79,8 +79,9 @@ impl Supervisor {
 
     fn monitor(&mut self) -> Result<()> {
         let mut deadline = Instant::now() + Duration::from_secs(120);
+        let probe = crate::readiness::Probe::new(&self.lab.dir, self.lab.profile.api_port)?;
         let mut ready = false;
-        while !self.interrupted(Duration::from_millis(300)) {
+        while !self.interrupted(Duration::from_millis(if ready { 300 } else { 45 })) {
             let mut failed = None;
             for (component, child) in &mut self.children {
                 if let Some(status) = child.try_wait()? {
@@ -116,42 +117,24 @@ impl Supervisor {
                     Instant::now() < deadline,
                     "API readiness timeout. Check kube-apiserver.log"
                 );
-                if !self.lab.ready() {
+                if !probe.ready() {
                     continue;
                 }
                 if self.children.len() < ALL.len() {
                     self.start(&CONTROLLER)?;
                     self.start(&SCHEDULER)?;
                 }
-                // The API can be ready before the service account controller
-                // creates the default identity required for Pod admission.
-                if !self
-                    .lab
-                    .client()
-                    .args([
-                        "--request-timeout=3s",
-                        "get",
-                        "serviceaccount/default",
-                        "-n",
-                        "default",
-                        "-o",
-                        "name",
-                    ])
-                    .output()?
-                    .status
-                    .success()
+                if let Some(engine) = self.lab.backend
+                    && self.children.len() == ALL.len()
+                {
+                    let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
+                    fs::write(self.lab.dir.join("worker.session"), engine.name())?;
+                    self.start(&crate::worker::COMPONENT)?;
+                }
+                if !probe.default_account()
+                    || (self.lab.backend.is_some() && !self.lab.dir.join("worker.ready").is_file())
                 {
                     continue;
-                }
-                if let Some(engine) = self.lab.backend {
-                    if self.children.len() == ALL.len() {
-                        let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
-                        fs::write(self.lab.dir.join("worker.session"), engine.name())?;
-                        self.start(&crate::worker::COMPONENT)?;
-                    }
-                    if !self.lab.dir.join("worker.ready").is_file() {
-                        continue;
-                    }
                 }
                 let mut info = format!("supervisor {}", std::process::id());
                 for (component, child) in &self.children {

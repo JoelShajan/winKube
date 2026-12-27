@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,9 +13,12 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/docker"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/util/retry"
+	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
 func main() {
@@ -22,7 +26,17 @@ func main() {
 	engine := flag.String("engine", "", "container runtime")
 	check := flag.Bool("check", false, "check the local runtime")
 	clean := flag.Bool("cleanup", false, "remove containers for a stopped cluster")
+	features := flag.Bool("capabilities", false, "describe the provider without starting a worker")
 	flag.Parse()
+	if *features {
+		if *engine != "docker" {
+			log.Fatal("unknown provider")
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"provider": *engine, "cri": "v1", "features": docker.Features()}); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if err := run(*api, *engine, *check, *clean); err != nil {
 		log.Fatal(err)
 	}
@@ -41,24 +55,32 @@ func run(api, engine string, check, clean bool) error {
 	}
 	initCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	var backend Runtime
+	var backend *contract.Provider
 	var err error
 	switch engine {
 	case "docker":
-		backend, err = newDocker(initCtx, owner)
+		backend, err = docker.New(initCtx, owner)
 	default:
 		return errors.New("unknown worker runtime")
 	}
 	if err != nil {
 		return err
 	}
-	if err = backend.Check(initCtx); err != nil {
+	defer backend.Close()
+	if err = checkRuntime(initCtx, backend); err != nil {
 		return err
 	}
 	if check {
 		return nil
 	}
-	w := worker{backend: backend, retries: make(map[string]time.Time)}
+	info, err := backend.Runtime.Version(initCtx, &cri.VersionRequest{Version: "v1"})
+	if err != nil {
+		return err
+	}
+	if info.RuntimeApiVersion != "v1" {
+		return errors.New("provider must support CRI v1")
+	}
+	w := worker{owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*slot{}}
 	if clean {
 		return w.cleanup(initCtx)
 	}
@@ -87,6 +109,7 @@ func run(api, engine string, check, clean bool) error {
 	defer func() {
 		stopCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
+		stop()
 		if err := w.cleanup(stopCtx); err != nil {
 			log.Printf("cleanup: %v", err)
 		}
@@ -119,7 +142,7 @@ func run(api, engine string, check, clean bool) error {
 		return err
 	}
 	defer os.Remove("worker.ready")
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(600 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {

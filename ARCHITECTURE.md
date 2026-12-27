@@ -2,7 +2,7 @@
 
 ## Process boundary
 
-winKube runs in the background by default under the current Windows account. Each control plane component has its own process. No container runtime participates in startup.
+winKube runs in the background by default under the current Windows account. Each control plane component has its own process. Control-plane-only mode needs no container engine.
 
 ```text
 winkube.exe
@@ -19,16 +19,16 @@ The supervisor checks the binaries and loopback ports before startup. It opens t
 
 The supervisor places itself in a Windows Job Object before it starts child processes. Children inherit job membership at creation. The job handle stays in the parent until process exit. Windows terminates remaining members when the final handle closes. This covers an abrupt supervisor exit.
 
-The launcher starts etcd and the API server. It checks `/readyz` through the matching kubectl with the local admin configuration. After the API responds, it starts the controllers and scheduler. It waits for the default service account before it signals readiness. The native test checks reconciliation and scheduling separately.
+The launcher starts etcd and the API server. A native TLS client checks /readyz with the local administrator identity. After that check passes, the supervisor starts the controller manager and scheduler. It starts the optional worker without waiting for service account creation. If the default account is missing, the launcher requests it through the API and verifies the result. Worker mode also requires its initial reconciliation before the launcher can signal readiness.
 
-The launcher serializes lifecycle changes with a command lock. The supervisor watches for a stop request and sends Ctrl+Break to each child group in reverse order. After eight seconds it terminates an unresponsive child. If a component exits unexpectedly, the supervisor restarts the whole control plane. It permits three recoveries per minute. A new session rotates the last log. Each component also rotates at about 4 MiB.
+The launcher serializes lifecycle changes with a command lock. The supervisor watches for a stop request and sends Ctrl+Break to each child group in reverse order. It allows 16 seconds for the worker to stop and eight seconds for each other component. If a component exits unexpectedly, the supervisor restarts the whole control plane. It permits three recoveries per minute. A new session rotates the last log. Each component also rotates at about 4 MiB.
 
 ## Source map
 
 | File | Responsibility |
 |---|---|
-| `src/engine.rs` | Execute and inspect the pinned container. |
-| `src/hello.rs` | Register a one-use worker and report Pod completion. |
+| `src/readiness.rs` | Check API readiness over mutual TLS. |
+| `src/hello.rs` | Submit the sample manifest through kubectl and display its logs. |
 | `src/profile.rs` | Select and validate cluster profiles. |
 | `src/main.rs` | Parse CLI options and resolve local paths. |
 | `src/components.rs` | Define component arguments and ports. |
@@ -49,31 +49,15 @@ The Windows directory ACL limits access to the owner and LocalSystem. All proces
 
 ## Persistent workload worker
 
-`up --engine docker` enables a Windows worker for the session. The supervisor starts it after the API is ready. It uses a separate certificate authority under `pki/worker`. Existing lab credentials remain valid. The API recognizes the worker as `system:node:winkube-local`. The worker accepts HTTPS log and port-forward requests only from the authenticated API proxy on loopback.
+`up --engine docker` enables a Windows worker for the session. The supervisor starts it after the API is ready. It uses a separate certificate authority under `pki/worker`. Existing lab credentials remain valid. The API recognizes the worker as `system:node:winkube-local`. The worker accepts HTTPS log, exec and port-forward requests only from the authenticated API proxy on loopback.
 
-Every second, the worker reads Pods assigned to its node. It maps each supported Pod UID to a runtime instance. Each cluster has an ownership label derived from its CA certificate. A failed Pod list cannot trigger cleanup. On shutdown the worker removes its own containers. The launcher repeats the ownership check for cleanup after an interrupted session. If Docker is unavailable, restore the same Docker context and run `down` again.
+The worker reads assigned Pods and compares their UIDs with the local provider inventory. Kubernetes controllers own Deployments and Jobs. The worker handles individual container lifecycle, health checks and Pod status. A failed list operation cannot authorize cleanup.
 
-| Source in `upstream/cmd/winkube-worker` | Responsibility |
-|---|---|
-| `main.go` | Select a backend, start the server and maintain the heartbeat. |
-| `worker.go` | Register the Node, reconcile Pod state and check HTTP readiness. |
-| `runtime.go` | Define the backend contract in terms of Pod UIDs and instances. |
-| `docker.go` | Use Docker Engine API v1.47 over a local Windows named pipe. |
-| `streams.go` | Handle container logs and Kubernetes port forwarding over mutual TLS. |
+The [runtime contract](docs/runtime.md) uses Kubernetes CRI v1 clients. The Docker provider implements the required service methods over in-process gRPC. Its Windows named pipe stays inside the Docker package. Log access, terminal streaming and TCP connections use explicit provider extensions.
 
-The adapter publishes each container's TCP port 80 to a separate ephemeral loopback port. A successful HTTP HEAD response on that endpoint is required for readiness. It restricts each instance to 128 MiB, one CPU and 128 processes. The worker advertises eight Pod slots as a lab scheduling budget. There is no Pod IP network or Service routing. The default projected service account mount is omitted. Use only the documented stock Nginx example.
+The Rust supervisor has no image handling or Pod lifecycle policy. A separate client command, `hello`, submits a sample Pod and reads the result through kubectl. It uses the same worker as any other workload.
 
-### Runtime integration
-
-Implement `Runtime` to add another provider. Keep the cluster identity local to the adapter. Return only owned instances keyed by Pod UID. Preserve the attempt count across discovery, provide a stable instance ID and stream only that instance's output and HTTP traffic. Register the provider in the worker factory and expose it through the Rust backend selection. Add a lifecycle contract test and the same live Deployment test for the new provider.
-
-## One-use worker
-
-The control plane starts without a worker. The native integration suite uses a synthetic node to check scheduling. It cannot establish container execution.
-
-The explicit `hello` command starts a one-use worker in the client process. It checks the Linux image digest using the selected CLI. It registers a tainted Node with one Pod slot. It submits a Pod with a matching selector and toleration. After the Kubernetes scheduler assigns the Pod, the worker checks the UID and the allowed spec. The engine command is fixed. It cannot take a host mount or a command from the manifest.
-
-The worker captures engine output and reads the actual exit code and timestamps from container inspection. It sends the result to the Pod status subresource. It removes the temporary resources on success and on normal error paths. An abrupt client or engine failure can interrupt cleanup. This command has no kubelet log endpoint.
+See [startup measurements](docs/startup.md) for the latency comparison and method.
 
 ## Named clusters
 

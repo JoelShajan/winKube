@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   image:
-    name: Pinned Linux image
+    name: Workload images
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -21,15 +21,15 @@ jobs:
       - name: Check the Hello World image and container restrictions
         run: |
           set -euo pipefail
-          image=$(grep -Eo 'docker.io/library/hello-world@sha256:[a-f0-9]{64}' src/engine.rs)
+          image=$(grep -Eo 'docker.io/library/hello-world@sha256:[a-f0-9]{64}' docs/examples/hello.json)
           docker run --rm --platform linux/amd64 --network none --cap-drop ALL --read-only \
             --security-opt no-new-privileges --user 65534:65534 --memory 64m --cpus 1 "$image" > greeting.txt
           grep -Fx 'Hello from Docker!' greeting.txt
 
-      - name: Verify the pinned Nginx image serves HTTP
+      - name: Verify Nginx serves HTTP
         run: |
           set -euo pipefail
-          image=$(grep -Eo 'docker.io/library/nginx@sha256:[a-f0-9]{64}' upstream/cmd/winkube-worker/worker.go)
+          image="nginx:alpine"
           id=$(docker run -d -p 127.0.0.1:18080:80 --memory 128m --cpus 1 --pids-limit 128 --security-opt no-new-privileges "$image")
           trap 'docker rm -f "$id"' EXIT
           curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18080/ | grep -F 'Welcome to nginx'
@@ -61,10 +61,10 @@ jobs:
       - name: Check worker formatting and runtime contracts
         working-directory: upstream
         run: |
-          if (gofmt -l cmd/winkube-worker) { throw 'Run gofmt on the worker.' }
-          go test -mod=readonly -count=1 ./cmd/winkube-worker
+          if (gofmt -l cmd/winkube-worker internal) { throw 'Run gofmt on the worker.' }
+          go test -trimpath -mod=readonly -count=1 ./cmd/winkube-worker ./internal/...
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go vet -mod=readonly ./cmd/winkube-worker
+          go vet -mod=readonly ./cmd/winkube-worker ./internal/...
       - name: Compile native binaries
         run: ./scripts/build.ps1
       - name: Verify authentication, reconciliation, scheduling and recovery

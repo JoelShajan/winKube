@@ -80,7 +80,7 @@ try {
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
     Invoke-Cluster up --engine docker
     Invoke-Kube get nodes
-    Invoke-Kube create deployment unsupported --image=nginx:alpine '--' /bin/false
+    Invoke-Kube create deployment unsupported --image=nginx:alpine --image=busybox:1.37
     $limit=[DateTime]::UtcNow.AddSeconds(40)
     do {
         $blocked=Invoke-Kube get pods -l app=unsupported -o name

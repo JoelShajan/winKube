@@ -29,11 +29,7 @@ impl Lab {
     }
 
     pub fn ready(&self) -> bool {
-        self.client()
-            .args(["--request-timeout=3s", "get", "--raw=/readyz"])
-            .stdin(Stdio::null())
-            .output()
-            .is_ok_and(|r| r.status.success() && r.stdout == b"ok")
+        crate::readiness::Probe::new(&self.dir, self.profile.api_port).is_ok_and(|p| p.ready())
     }
 
     pub fn preflight(&self, ports: bool) -> Result<()> {
@@ -135,7 +131,11 @@ impl Lab {
         let active = self.running()?;
         let mode = crate::worker::active(&self.dir);
         let attach = start && self.backend.is_some() && mode != self.backend;
-        if start && let Some(engine) = self.backend {
+        if start
+            && active
+            && (attach || stop)
+            && let Some(engine) = self.backend
+        {
             self.worker_command(engine, "--check")?;
         }
         if (stop || attach) && active {
@@ -155,8 +155,9 @@ impl Lab {
         }
         if !self.running()? {
             self.launch()?;
+        } else {
+            ensure!(self.ready(), "API unavailable. Run winkube logs");
         }
-        ensure!(self.ready(), "API unavailable. Run winkube logs");
         println!(
             "API ready at {}.\nKubeconfig: {}",
             self.profile.endpoint(),
@@ -204,7 +205,7 @@ impl Lab {
                 child.wait()?;
                 bail!("startup timed out. Run winkube logs");
             }
-            sleep(Duration::from_millis(150));
+            sleep(Duration::from_millis(20));
         }
     }
 

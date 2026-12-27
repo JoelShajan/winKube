@@ -1,0 +1,76 @@
+# Troubleshooting
+
+These commands target the default lab. Run them in PowerShell with the installed CLI. For the portable ZIP, use `.\winkube.exe` and `.\kubectl.exe` in the extracted folder.
+
+## Check the target first
+
+```powershell
+winkube list
+winkube --cluster default status
+winkube --cluster default doctor
+$env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
+kubectl cluster-info
+kubectl get nodes
+```
+
+The default API address is `https://127.0.0.1:16443`. If you use a named lab, substitute its name for `default` and use the kubeconfig path printed at startup.
+
+## Startup fails
+
+| Symptom | Action |
+|---|---|
+| PowerShell cannot find winKube | Open a new terminal after installation. For the ZIP, run `.\winkube.exe version` from the extracted folder. |
+| A binary is missing | Extract the full release into a new folder. Keep executables from the same release together. |
+| A loopback port is unavailable | Check the port owner with the command below. Use a separate named lab if another application needs the port. |
+| The API does not become ready | Read the API and etcd logs. Check the first error before restarting. |
+| The worker cannot reach Docker | Start Docker Desktop in Linux mode. Use `docker context show` to confirm the selected context. Check the server with `docker version`. |
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 16443,12379,12380 |
+    Select-Object LocalAddress,LocalPort,OwningProcess
+winkube --cluster default logs kube-apiserver --tail 30
+winkube --cluster default logs etcd --tail 30
+```
+
+## A Pod does not start
+
+Enter a Pod name from the list when PowerShell prompts you.
+
+```powershell
+kubectl get pods -o wide
+$podName = Read-Host 'Pod name'
+kubectl describe pod $podName
+kubectl logs $podName --tail=30
+winkube --cluster default logs winkube-worker --tail 30
+```
+
+Check the container state and the Events section. Logs may be unavailable until the container starts.
+
+| Observation | What to check |
+|---|---|
+| No nodes | Start the worker with `winkube --cluster default up --engine docker`. The `hello` command only runs a one-use test. |
+| `FailedScheduling` | Confirm a node is Ready. Check requests, node selectors and taints. |
+| Image pull failure | Check the exact tag or digest, credentials and registry connectivity. For `Never`, run `docker image inspect <image>` in the selected context. |
+| Missing ConfigMap or Secret | Verify the object name, namespace and referenced key. Use `kubectl get configmaps,secrets` to list names. |
+| Container exits immediately | Check the exit code, command and arguments. For a process that exits successfully by design, use a Job. |
+| Running but not Ready | Check the probe port and path. The process must listen on the container interface. |
+| Unsupported feature | Check the worker log and remove the unsupported field. See [workload scope](workloads.md#scope). |
+
+## Logs during an update
+
+During a rolling update, `kubectl logs deployment/NAME` can select a Pod that is terminating. Run `kubectl get pods` and request the new Pod by name. For a script, wait for deletion of the old Pod before reading logs from the Deployment.
+
+## Port forwarding fails
+
+1. Check that the Pod is running.
+2. Verify the application listens on the declared TCP port. A listener bound only to the container's loopback interface cannot accept forwarded traffic from Docker.
+3. Select a free local port. For example, use `kubectl port-forward deployment/wk-web 18081:8000`.
+4. Keep that PowerShell window open. Restart forwarding if the selected Pod changes.
+
+## Stop or reset a lab
+
+`winkube --cluster default down` stops the lab and keeps its database. If cleanup fails, reconnect to the original Docker engine and repeat the command.
+
+Use `winkube --cluster default reset --yes` only to start over. Stop the lab first. Reset archives the previous database in the state directory. The next start uses an empty database.
+
+Keep kubeconfig files and cluster keys private. Remove credentials and application data from diagnostic output before sharing it.

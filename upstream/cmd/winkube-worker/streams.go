@@ -11,7 +11,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/JoelShajan/winKube/internal/contract"
 	pf "k8s.io/cri-streaming/pkg/streaming/portforward"
+	remote "k8s.io/cri-streaming/pkg/streaming/remotecommand"
+	utilexec "k8s.io/utils/exec"
 )
 
 func (w *worker) server() (*http.Server, error) {
@@ -35,6 +38,7 @@ func (w *worker) server() (*http.Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /containerLogs/{namespace}/{pod}/{container}", w.logs)
 	mux.HandleFunc("/portForward/{namespace}/{pod}", w.forward)
+	mux.HandleFunc("/exec/{namespace}/{pod}/{container}", w.exec)
 	return &http.Server{Handler: mux, TLSConfig: cfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}, nil
 }
 
@@ -56,7 +60,7 @@ func (w *worker) logs(out http.ResponseWriter, req *http.Request) {
 		http.Error(out, "previous log unavailable", 400)
 		return
 	}
-	opt := LogOptions{Follow: q.Get("follow") == "true", Timestamps: q.Get("timestamps") == "true", Tail: "all"}
+	opt := contract.LogOptions{Follow: q.Get("follow") == "true", Timestamps: q.Get("timestamps") == "true", Tail: "all"}
 	if t := q.Get("tailLines"); t != "" {
 		opt.Tail = t
 	}
@@ -77,7 +81,7 @@ func (w *worker) logs(out http.ResponseWriter, req *http.Request) {
 		opt.Since = t.Unix()
 	}
 	out.Header().Set("Content-Type", "text/plain")
-	if err := w.backend.Logs(req.Context(), r.instance, opt, out); err != nil && req.Context().Err() == nil {
+	if err := w.backend.Logs(req.Context(), r.id, opt, out); err != nil && req.Context().Err() == nil {
 		http.Error(out, "container log unavailable", 502)
 	}
 }
@@ -88,24 +92,28 @@ func (w *worker) forward(out http.ResponseWriter, req *http.Request) {
 		http.NotFound(out, req)
 		return
 	}
+	if !w.backend.Capabilities().TCP {
+		http.Error(out, "provider lacks TCP forwarding", 501)
+		return
+	}
 	opts, err := pf.NewV4Options(req)
 	if err != nil {
 		http.Error(out, "bad port-forward request", 400)
 		return
 	}
-	pf.ServePortForward(out, req, forwarder{w.backend, r.instance}, req.PathValue("pod"), r.instance.UID, opts, 5*time.Minute, 30*time.Second, pf.SupportedProtocols)
+	pf.ServePortForward(out, req, forwarder{w.backend, r}, req.PathValue("pod"), r.uid, opts, 5*time.Minute, 30*time.Second, pf.SupportedProtocols)
 }
 
 type forwarder struct {
-	backend  Runtime
-	instance Instance
+	backend  contract.Extensions
+	instance route
 }
 
 func (f forwarder) PortForward(ctx context.Context, _ string, uid string, port int32, stream io.ReadWriteCloser) error {
-	if uid != f.instance.UID || port != 80 {
-		return errors.New("only HTTP port 80 is available")
+	if uid != f.instance.uid || port < 1 || port > 65535 {
+		return errors.New("invalid Pod UID or TCP port")
 	}
-	conn, err := f.backend.Dial(ctx, f.instance, port)
+	conn, err := f.backend.Dial(ctx, f.instance.id, port)
 	if err != nil {
 		return err
 	}
@@ -119,4 +127,66 @@ func (f forwarder) PortForward(ctx context.Context, _ string, uid string, port i
 	}()
 	_, err = io.Copy(stream, conn)
 	return err
+}
+
+func (w *worker) exec(out http.ResponseWriter, req *http.Request) {
+	r, ok := w.lookup(req)
+	if !ok || r.container != req.PathValue("container") {
+		http.NotFound(out, req)
+		return
+	}
+	if !w.backend.Capabilities().Exec {
+		http.Error(out, "provider lacks exec support", 501)
+		return
+	}
+	opts, err := remote.NewOptions(req)
+	if err != nil {
+		http.Error(out, "invalid exec settings", 400)
+		return
+	}
+	remote.ServeExec(out, req, executor{w.backend, r}, req.PathValue("pod"), r.uid, r.container, req.URL.Query()["command"], opts, 5*time.Minute, 30*time.Second, remote.SupportedStreamingProtocols)
+}
+
+type executor struct {
+	backend contract.Extensions
+	r       route
+}
+
+func (e executor) ExecInContainer(ctx context.Context, _ string, uid, container string, cmd []string, in io.Reader, out, stderr io.WriteCloser, tty bool, sizes <-chan remote.TerminalSize, _ time.Duration) error {
+	if uid != e.r.uid || container != e.r.container {
+		return errors.New("invalid exec target")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	session := contract.Session{In: in, Out: out, Err: stderr, TTY: tty}
+	if tty && sizes != nil {
+		resize := make(chan contract.Size, 1)
+		session.Resize = resize
+		go func() {
+			defer close(resize)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case size, ok := <-sizes:
+					if !ok {
+						return
+					}
+					select {
+					case resize <- contract.Size{Width: size.Width, Height: size.Height}:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
+		}()
+	}
+	code, err := e.backend.StreamExec(ctx, e.r.id, cmd, session)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return utilexec.CodeExitError{Err: errors.New("process exited"), Code: code}
+	}
+	return nil
 }

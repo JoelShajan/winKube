@@ -63,3 +63,17 @@ The worker reconciles only the single-container Nginx example. A pinned digest m
 ## 012 · Keep workload execution behind a runtime contract
 
 The worker needs instance discovery, start, removal, log access and a connection to the workload port. Keep those operations behind the Go Runtime interface. A new provider must support the same Pod UID ownership and cleanup rules. The in-memory tests check recovery and readiness independently of Docker. A future winELF adapter can invoke a separate process or use local IPC. No winELF implementation ships with this release.
+
+## 013 · Use a CRI v1 subset and explicit provider features
+
+This supersedes the Nginx restriction in 011 and the bespoke runtime calls in 012. The worker uses generated Kubernetes runtime and image clients. Run the bundled Docker adapter over an in-memory gRPC transport. Do not expose a Windows runtime listener. Real protocol calls let us test image policies and lifecycle requests with a second provider. The adapter is not a full CRI implementation.
+
+Keep kubelet responsibilities in the worker. The worker negotiates CRI v1 and checks provider capabilities. Docker owns engine access, port bindings and volume storage. Stream data, log reads and volume preparation need extensions. A future external runtime needs a secure transport and those extensions. See [the integration guide](docs/runtime.md).
+
+## 014 · Probe readiness directly
+
+Use the existing cluster keys to query the loopback API over verified TLS. The controller and the bootstrap client may race to create the default service account. Both paths require a subsequent successful read. This removes process launch overhead and a long initial wait. Do not skip API or worker readiness to improve the timing.
+
+## 015 · Use the normal worker for the smoke test
+
+Replace the separate Hello World execution path from 009 with a manifest. The old experimental Podman shortcut cannot provide the full worker contract. Require an explicitly enabled worker. Do not start pending user workloads as a side effect of the smoke test.

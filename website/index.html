@@ -15,18 +15,18 @@
     <a class="brand" href="./index.html"><img src="mark.svg" alt="" width="38" height="38">winKube</a>
     <nav aria-label="Main navigation">
       <a href="#start">Quick start</a>
-      <a href="#example">Nginx</a>
+      <a href="#example">Example</a>
       <a class="source" href="https://github.com/JoelShajan/winKube">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
   <main>
     <section class="hero wrap" aria-labelledby="title">
       <div>
-        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.5.0">v0.5.0 preview <span aria-hidden="true">→</span></a>
+        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.6.0">v0.6.0 preview <span aria-hidden="true">→</span></a>
         <h1 id="title">Kubernetes<br>on <em>Windows.</em></h1>
-        <p>winKube is an open-source Kubernetes control plane that runs directly on Windows. Use kubectl to deploy Nginx and scale its replicas with Docker Desktop.</p>
+        <p>winKube is an open-source Kubernetes control plane that runs directly on Windows. Use kubectl to deploy your own Linux images or run batch Jobs with Docker Desktop.</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.5.0/winKube-0.5.0-windows-x64.zip">
+          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.6.0/winKube-0.6.0-windows-x64.zip">
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             Download for Windows
           </a>
@@ -47,40 +47,41 @@
     <section id="start" class="section wrap">
       <div>
         <h2>Quick start</h2>
-        <p>Extract the ZIP and open PowerShell in the folder. Start Docker Desktop in Linux container mode. The control plane runs on Windows. Docker runs Nginx in its Linux VM.</p>
+        <p>Extract the ZIP and open PowerShell in the folder. Start Docker Desktop in Linux container mode. The control plane runs on Windows. Docker runs Linux containers in its VM. Use one container per Pod.</p>
       </div>
       <div class="steps">
-        <h3>Deploy Nginx</h3>
+        <h3>Deploy a web server</h3>
         <pre><code>.\winkube.exe --cluster default up --engine docker
 $env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
-.\kubectl.exe create deployment nginx --image=nginx:alpine
-.\kubectl.exe rollout status deployment/nginx</code></pre>
-        <p>The worker supports the stock Nginx Alpine image on port 80. For the control plane alone, run <code>.\winkube.exe up</code>.</p>
+.\kubectl.exe create deployment web --image=httpd:alpine
+.\kubectl.exe rollout status deployment/web</code></pre>
+        <p>Review existing Pods before enabling Docker. The worker can run previously blocked images. For the control plane alone, run <code>.\winkube.exe up</code>.</p>
       </div>
     </section>
     <section id="example" class="section wrap">
       <div>
-        <h2>Open Nginx</h2>
-        <p>Forward the Pod’s HTTP port. Visit <a href="http://localhost:8080"><u>localhost:8080</u></a> to see the Nginx welcome page.</p>
+        <h2>Open the application</h2>
+        <p>Forward the Pod’s HTTP port. Visit <a href="http://localhost:8080"><u>localhost:8080</u></a> to see the Apache test page.</p>
       </div>
       <div class="steps">
         <h3>Start port forwarding</h3>
-        <pre><code>.\kubectl.exe port-forward deployment/nginx 8080:80</code></pre>
+        <pre><code>.\kubectl.exe port-forward deployment/web 8080:80</code></pre>
         <p>Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop forwarding. The Deployment continues running.</p>
         <h3>Check the logs and scale to three replicas</h3>
-        <pre><code>.\kubectl.exe logs deployment/nginx --tail=20
-.\kubectl.exe scale deployment/nginx --replicas=3
-.\kubectl.exe rollout status deployment/nginx
+        <pre><code>.\kubectl.exe logs deployment/web --tail=20
+.\kubectl.exe scale deployment/web --replicas=3
+.\kubectl.exe rollout status deployment/web
 .\kubectl.exe get pods</code></pre>
         <h3>Remove the example and stop the cluster</h3>
-        <pre><code>.\kubectl.exe delete deployment nginx
+        <pre><code>.\kubectl.exe delete deployment web
 .\winkube.exe --cluster default down</code></pre>
       </div>
     </section>
   </main>
   <footer class="wrap">
     <a class="brand" href="./index.html"><img src="mark.svg" width="27" height="27" alt="">winKube</a>
-    <a href="https://github.com/JoelShajan/winKube/releases/download/v0.5.0/winKube-0.5.0-windows-x64-setup.exe">Offline installer</a>
+    <a href="https://github.com/JoelShajan/winKube/releases/download/v0.6.0/winKube-0.6.0-windows-x64-setup.exe">Offline installer</a>
+    <a href="https://github.com/JoelShajan/winKube/tree/v0.6.0/docs">Docs</a>
     <a href="https://github.com/JoelShajan/winKube/releases">Releases</a>
     <a href="https://github.com/JoelShajan/winKube/issues">Issues</a>
     <a href="https://github.com/JoelShajan/winKube/blob/main/LICENSE">Apache 2.0</a>

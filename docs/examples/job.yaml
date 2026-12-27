@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wk-input
+data:
+  message: Batch input received
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: wk-batch
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: batch
+          image: alpine:3.23
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              test -n "$DEMO_TOKEN"
+              printf '%s\n' "$MESSAGE"
+          env:
+            - name: MESSAGE
+              valueFrom:
+                configMapKeyRef:
+                  name: wk-input
+                  key: message
+            - name: DEMO_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: wk-token
+                  key: token

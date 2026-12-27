@@ -1,0 +1,249 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/JoelShajan/winKube/internal/contract"
+	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+)
+
+func (d *dockerRuntime) filter() string {
+	filter, _ := json.Marshal(map[string][]string{"label": {ownerKey + "=" + d.owner}})
+	return url.QueryEscape(string(filter))
+}
+func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainersRequest) (*cri.ListContainersResponse, error) {
+	var rows []struct {
+		ID, Image, ImageID, State string
+		Created                   int64
+		Labels                    map[string]string
+	}
+	if err := d.call(ctx, "GET", "/containers/json?all=1&filters="+d.filter(), nil, &rows); err != nil {
+		return nil, err
+	}
+	res := &cri.ListContainersResponse{}
+	for _, c := range rows {
+		uid := c.Labels[podKey]
+		if uid == "" || c.Labels[ownerKey] != d.owner || len(c.ID) != 64 {
+			continue
+		}
+		n, err := strconv.ParseUint(c.Labels[restartKey], 10, 32)
+		if err != nil {
+			continue
+		}
+		state := cri.ContainerState_CONTAINER_EXITED
+		switch c.State {
+		case "running", "paused", "restarting":
+			state = cri.ContainerState_CONTAINER_RUNNING
+		case "created":
+			state = cri.ContainerState_CONTAINER_CREATED
+		}
+		d.mu.Lock()
+		d.owned[c.ID] = uid
+		if d.sandboxes[uid] == nil {
+			d.sandboxes[uid] = &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: uid}}
+		}
+		d.mu.Unlock()
+		if f := r.Filter; f != nil && (f.Id != "" && f.Id != c.ID || f.PodSandboxId != "" && f.PodSandboxId != uid || f.State != nil && f.State.State != state) {
+			continue
+		}
+		res.Containers = append(res.Containers, &cri.Container{Id: c.ID, PodSandboxId: uid, Metadata: &cri.ContainerMetadata{Name: c.Labels["io.kubernetes.container.name"], Attempt: uint32(n)}, Labels: map[string]string{contract.PodUID: uid, contract.Cluster: d.owner}, Image: &cri.ImageSpec{Image: c.Image}, ImageRef: c.ImageID, CreatedAt: c.Created * 1e9, State: state})
+	}
+	return res, nil
+}
+
+func bindings(config *cri.PodSandboxConfig, image imageInfo) (map[string]any, map[string]any, error) {
+	ports := map[string]any{}
+	published := map[string]any{}
+	add := func(port int) {
+		key := strconv.Itoa(port) + "/tcp"
+		ports[key] = struct{}{}
+		published[key] = []any{map[string]string{"HostIp": "127.0.0.1", "HostPort": "0"}}
+	}
+	for _, p := range config.PortMappings {
+		if p.Protocol != cri.Protocol_TCP || p.ContainerPort < 1 || p.ContainerPort > 65535 || p.HostPort != 0 {
+			return nil, nil, errors.New("invalid TCP mapping")
+		}
+		add(int(p.ContainerPort))
+	}
+	if len(ports) == 0 {
+		for k := range image.Config.ExposedPorts {
+			if v, ok := strings.CutSuffix(k, "/tcp"); ok {
+				n, err := strconv.Atoi(v)
+				if err == nil && n > 0 && n <= 65535 {
+					add(n)
+				}
+			}
+		}
+	}
+	if len(ports) > 64 {
+		return nil, nil, errors.New("too many published ports")
+	}
+	return ports, published, nil
+}
+
+func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContainerRequest) (*cri.CreateContainerResponse, error) {
+	cfg := r.Config
+	uid := r.PodSandboxId
+	d.mu.Lock()
+	sandbox := d.sandboxes[uid]
+	d.mu.Unlock()
+	if sandbox == nil || cfg == nil || cfg.Image == nil || cfg.Metadata == nil {
+		return nil, errors.New("invalid container or sandbox")
+	}
+	im, err := d.inspectImage(ctx, cfg.Image.Image)
+	if err != nil {
+		return nil, err
+	}
+	if im.Os != "linux" || im.Architecture != "amd64" {
+		return nil, errors.New("requires linux/amd64 image")
+	}
+	ports, bindings, err := bindings(sandbox, im)
+	if err != nil {
+		return nil, err
+	}
+	labels := map[string]string{ownerKey: d.owner, podKey: uid, restartKey: fmt.Sprint(cfg.Metadata.Attempt), "io.kubernetes.container.name": cfg.Metadata.Name}
+	host := map[string]any{"PortBindings": bindings, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
+		"LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "4m", "max-file": "2"}}}
+	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname}
+	if len(cfg.Command) > 0 {
+		body["Entrypoint"] = cfg.Command
+		body["Cmd"] = []string{}
+	}
+	if len(cfg.Args) > 0 {
+		body["Cmd"] = cfg.Args
+	}
+	var env []string
+	for _, v := range cfg.Envs {
+		env = append(env, v.Key+"="+string(v.Value))
+	}
+	body["Env"] = env
+	if res := cfg.GetLinux().GetResources(); res != nil {
+		host["Memory"] = res.MemoryLimitInBytes
+		host["CpuPeriod"] = res.CpuPeriod
+		host["CpuQuota"] = res.CpuQuota
+		host["CpuShares"] = res.CpuShares
+	}
+	if sc := cfg.GetLinux().GetSecurityContext(); sc != nil {
+		host["ReadonlyRootfs"] = sc.ReadonlyRootfs
+		if sc.Privileged {
+			return nil, errors.New("privileged mode unsupported")
+		}
+		if sc.RunAsUser != nil {
+			user := fmt.Sprint(sc.RunAsUser.Value)
+			if sc.RunAsGroup != nil {
+				user += ":" + fmt.Sprint(sc.RunAsGroup.Value)
+			}
+			body["User"] = user
+		} else if cfg.Annotations["winkube.local/non-root"] == "true" {
+			user, err := strconv.ParseUint(strings.Split(im.Config.User, ":")[0], 10, 32)
+			if err != nil || user == 0 {
+				return nil, errors.New("cannot verify non-root image user")
+			}
+		}
+		if sc.Capabilities != nil {
+			host["CapDrop"] = sc.Capabilities.DropCapabilities
+		}
+	}
+	var mounts []any
+	for _, m := range cfg.Mounts {
+		if !strings.HasPrefix(m.HostPath, d.volumePrefix(uid)) {
+			return nil, errors.New("only owned volumes are allowed")
+		}
+		mounts = append(mounts, volumeMount(m.HostPath, m.ContainerPath, m.Readonly))
+	}
+	host["Mounts"] = mounts
+	body["HostConfig"] = host
+	var created struct{ ID string }
+	path := "/containers/create?name=" + url.QueryEscape("winkube-"+d.owner+"-"+uid)
+	if err = d.call(ctx, "POST", path, body, &created); err != nil {
+		return nil, err
+	}
+	if len(created.ID) != 64 {
+		return nil, errors.New("missing container ID")
+	}
+	d.mu.Lock()
+	d.owned[created.ID] = uid
+	d.mu.Unlock()
+	return &cri.CreateContainerResponse{ContainerId: created.ID}, nil
+}
+
+func (d *dockerRuntime) StartContainer(ctx context.Context, r *cri.StartContainerRequest) (*cri.StartContainerResponse, error) {
+	if err := d.authorize(r.ContainerId); err != nil {
+		return nil, err
+	}
+	return &cri.StartContainerResponse{}, d.call(ctx, "POST", "/containers/"+r.ContainerId+"/start", nil, nil)
+}
+func (d *dockerRuntime) StopContainer(ctx context.Context, r *cri.StopContainerRequest) (*cri.StopContainerResponse, error) {
+	if err := d.authorize(r.ContainerId); err != nil {
+		return nil, err
+	}
+	err := d.call(ctx, "POST", fmt.Sprintf("/containers/%s/stop?t=%d", r.ContainerId, r.Timeout), nil, nil)
+	if errors.Is(err, errMissing) {
+		err = nil
+	}
+	return &cri.StopContainerResponse{}, err
+}
+func (d *dockerRuntime) RemoveContainer(ctx context.Context, r *cri.RemoveContainerRequest) (*cri.RemoveContainerResponse, error) {
+	if err := d.authorize(r.ContainerId); err != nil {
+		return nil, err
+	}
+	err := d.call(ctx, "DELETE", "/containers/"+r.ContainerId+"?force=1&v=1", nil, nil)
+	if err != nil && !errors.Is(err, errMissing) {
+		return nil, err
+	}
+	d.mu.Lock()
+	delete(d.owned, r.ContainerId)
+	d.mu.Unlock()
+	return &cri.RemoveContainerResponse{}, nil
+}
+
+type inspection struct {
+	Image string
+	State struct {
+		Status                string
+		Running, OOMKilled    bool
+		ExitCode              int32
+		StartedAt, FinishedAt time.Time
+	}
+	NetworkSettings struct {
+		Ports map[string][]struct{ HostIP, HostPort string }
+	}
+}
+
+func (d *dockerRuntime) inspect(ctx context.Context, id string) (inspection, error) {
+	var i inspection
+	if err := d.authorize(id); err != nil {
+		return i, err
+	}
+	err := d.call(ctx, "GET", "/containers/"+id+"/json", nil, &i)
+	return i, err
+}
+func (d *dockerRuntime) ContainerStatus(ctx context.Context, r *cri.ContainerStatusRequest) (*cri.ContainerStatusResponse, error) {
+	i, err := d.inspect(ctx, r.ContainerId)
+	if err != nil {
+		return nil, err
+	}
+	s := &cri.ContainerStatus{Id: r.ContainerId, ImageRef: i.Image, StartedAt: i.State.StartedAt.UnixNano(), ExitCode: i.State.ExitCode}
+	if i.State.Running {
+		s.State = cri.ContainerState_CONTAINER_RUNNING
+	} else {
+		s.State = cri.ContainerState_CONTAINER_EXITED
+		s.FinishedAt = i.State.FinishedAt.UnixNano()
+		switch {
+		case i.State.OOMKilled:
+			s.Reason = "OOMKilled"
+		case s.ExitCode != 0:
+			s.Reason = "Error"
+		default:
+			s.Reason = "Completed"
+		}
+	}
+	return &cri.ContainerStatusResponse{Status: s}, nil
+}

@@ -1,12 +1,12 @@
 mod cluster;
 mod components;
 mod credentials;
-mod engine;
 mod hello;
 mod kubeconfig;
 mod lifecycle;
 mod logs;
 mod profile;
+mod readiness;
 mod supervisor;
 mod windows;
 mod worker;
@@ -63,8 +63,13 @@ enum Action {
     Restart,
     /// Schedule and run a single Hello World container.
     Hello {
-        #[arg(long, value_enum,default_value_t=engine::Engine::Docker)]
-        engine: engine::Engine,
+        #[arg(long, value_enum)]
+        engine: Option<worker::Backend>,
+    },
+    /// List features reported by a workload provider.
+    Capabilities {
+        #[arg(long,value_enum,default_value_t=worker::Backend::Docker)]
+        engine: worker::Backend,
     },
     /// Show the local API status and process IDs.
     Status,
@@ -154,6 +159,7 @@ fn main() -> Result<()> {
         }
         Action::Down => lab.change(true, false),
         Action::Hello { engine } => hello::run(&lab, engine),
+        Action::Capabilities { engine } => lab.worker_command(engine, "--capabilities"),
         Action::Status => lab.status(),
         Action::Doctor => lab.doctor(),
         Action::Logs { component, tail } => logs::tail(&lab.dir, &component, tail as usize),

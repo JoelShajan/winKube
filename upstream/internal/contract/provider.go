@@ -1,0 +1,78 @@
+// Package contract contains the worker-facing CRI clients and provider extensions.
+// It must not depend on Kubernetes Pod types or a specific container engine.
+package contract
+
+import (
+	"context"
+	"io"
+	"net"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+)
+
+const Cluster = "io.winkube.cluster"
+const PodUID = "io.kubernetes.pod.uid"
+
+type Features struct {
+	TCP, Exec, Volume, Files, Resources, RegistryAuth, SecurityContext bool
+}
+type LogOptions struct {
+	Follow, Timestamps bool
+	Tail               string
+	Since              int64
+}
+type Size struct{ Width, Height uint16 }
+type Session struct {
+	In       io.Reader
+	Out, Err io.Writer
+	TTY      bool
+	Resize   <-chan Size
+}
+type File struct {
+	Path string
+	Mode int64
+	Data []byte
+}
+
+// Volume is internal provider storage, never an arbitrary user host path.
+type Volume struct {
+	Name     string
+	Files    []File
+	ReadOnly bool
+}
+type Extensions interface {
+	Capabilities() Features
+	Dial(context.Context, string, int32) (net.Conn, error)
+	Logs(context.Context, string, LogOptions, io.Writer) error
+	StreamExec(context.Context, string, []string, Session) (int, error)
+	Prepare(context.Context, string, string, Volume) (string, error)
+}
+type Provider struct {
+	Runtime cri.RuntimeServiceClient
+	Images  cri.ImageServiceClient
+	Extensions
+	Close func()
+}
+
+// Local runs the same protobuf/gRPC calls as an external provider without
+// opening a host socket. Do not use these transport credentials off-process.
+func Local(runtime cri.RuntimeServiceServer, images cri.ImageServiceServer, ext Extensions) (*Provider, error) {
+	listener := bufconn.Listen(1 << 20)
+	server := grpc.NewServer()
+	cri.RegisterRuntimeServiceServer(server, runtime)
+	cri.RegisterImageServiceServer(server, images)
+	go func() { _ = server.Serve(listener) }()
+	conn, err := grpc.NewClient("passthrough:///local",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		server.Stop()
+		listener.Close()
+		return nil, err
+	}
+	return &Provider{Runtime: cri.NewRuntimeServiceClient(conn), Images: cri.NewImageServiceClient(conn), Extensions: ext,
+		Close: func() { _ = conn.Close(); server.Stop(); _ = listener.Close() }}, nil
+}

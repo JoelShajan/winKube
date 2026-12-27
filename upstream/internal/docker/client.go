@@ -1,0 +1,155 @@
+package docker
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/Microsoft/go-winio"
+	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+)
+
+const (
+	ownerKey   = "io.winkube.cluster"
+	podKey     = "io.winkube.pod"
+	restartKey = "io.winkube.attempt"
+)
+
+type dockerRuntime struct {
+	cri.UnimplementedRuntimeServiceServer
+	cri.UnimplementedImageServiceServer
+	mu        sync.Mutex
+	sandboxes map[string]*cri.PodSandboxConfig
+	// Only container IDs discovered through the ownership filter or
+	// returned by a successful CreateContainer can be addressed.
+	owned map[string]string
+	dial  func(context.Context, string, string) (net.Conn, error)
+
+	client *http.Client
+	owner  string
+}
+
+// Resolve the user's desktop context once. Only a local named pipe can serve
+// ports on this Windows host. Never fall back to a network Docker endpoint.
+func New(ctx context.Context, owner string) (*contract.Provider, error) {
+	endpoint := os.Getenv("DOCKER_HOST")
+	if endpoint == "" || os.Getenv("DOCKER_CONTEXT") != "" {
+		out, err := exec.CommandContext(ctx, "docker.exe", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").Output()
+		if err != nil {
+			return nil, fmt.Errorf("read Docker context: %w", err)
+		}
+		endpoint = strings.TrimSpace(string(out))
+	}
+	pipe, ok := strings.CutPrefix(endpoint, "npipe:////./pipe/")
+	if !ok || pipe == "" || strings.ContainsAny(pipe, "/\\") {
+		return nil, errors.New("select a local Docker named-pipe context")
+	}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return winio.DialPipeContext(ctx, "\\\\.\\pipe\\"+pipe)
+		},
+		ResponseHeaderTimeout: 2 * time.Minute,
+	}
+	d := &dockerRuntime{dial: transport.DialContext, owned: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
+	return contract.Local(d, d, d)
+}
+
+var errMissing = errors.New("Docker object missing")
+
+func (d *dockerRuntime) request(ctx context.Context, method, path string, body any) (io.ReadCloser, error) {
+	return d.send(ctx, method, path, body, nil)
+}
+func (d *dockerRuntime) send(ctx context.Context, method, path string, body any, headers map[string]string) (io.ReadCloser, error) {
+	var reader io.Reader
+	if input, ok := body.(io.Reader); ok {
+		reader = input
+	} else if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		reader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://docker/v1.47"+path, reader)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode/100 != 2 {
+		defer resp.Body.Close()
+		if resp.StatusCode == 404 {
+			return nil, errMissing
+		}
+
+		return nil, fmt.Errorf("Docker %s", resp.Status)
+	}
+	return resp.Body, nil
+}
+
+func (d *dockerRuntime) call(ctx context.Context, method, path string, body, result any) error {
+	rc, err := d.request(ctx, method, path, body)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	if result == nil {
+		_, err = io.Copy(io.Discard, rc)
+		return err
+	}
+	return json.NewDecoder(rc).Decode(result)
+}
+
+func (d *dockerRuntime) Check(ctx context.Context) error {
+	var info struct{ Os string }
+	if err := d.call(ctx, "GET", "/version", nil, &info); err != nil {
+		return err
+	}
+	if info.Os != "linux" {
+		return errors.New("switch Docker to Linux containers")
+	}
+	return nil
+}
+
+func (d *dockerRuntime) Capabilities() contract.Features { return Features() }
+
+// Features describes the adapter, independent of daemon availability.
+func Features() contract.Features {
+	return contract.Features{TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+}
+func (d *dockerRuntime) Version(context.Context, *cri.VersionRequest) (*cri.VersionResponse, error) {
+	return &cri.VersionResponse{Version: "0.1.0", RuntimeName: "docker", RuntimeVersion: "1.47", RuntimeApiVersion: "v1"}, nil
+}
+func (d *dockerRuntime) Status(ctx context.Context, _ *cri.StatusRequest) (*cri.StatusResponse, error) {
+	if err := d.Check(ctx); err != nil {
+		return nil, err
+	}
+	return &cri.StatusResponse{Status: &cri.RuntimeStatus{Conditions: []*cri.RuntimeCondition{{Type: "RuntimeReady", Status: true}, {Type: "NetworkReady", Status: true}}}}, nil
+}
+func (d *dockerRuntime) authorize(id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.owned[id] == "" {
+		return errors.New("unknown container")
+	}
+	return nil
+}

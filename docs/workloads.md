@@ -1,0 +1,126 @@
+# Run a single-container workload
+
+Follow the [quick start](quick-start.md) to connect kubectl to the default cluster with the Docker worker enabled. Use a fresh lab or check that the example names are free. Run these commands from the repository root.
+
+To use the examples without a checkout, save [web.yaml](examples/web.yaml) and [job.yaml](examples/job.yaml) in a local folder. Replace each manifest path below with the path to your copy.
+
+## Deploy an application
+
+[web.yaml](examples/web.yaml) runs one Python container. It serves HTTP on TCP ports 8000 and 9000.
+
+1. Apply the Deployment.
+
+   ```powershell
+   kubectl apply -f docs/examples/web.yaml
+   kubectl rollout status deployment/wk-web --timeout=5m
+   kubectl get pods -l app=wk-web
+   ```
+
+2. Check that the Pod shows `1/1` under `READY`.
+3. Start port forwarding.
+
+   ```powershell
+   kubectl port-forward --address 127.0.0.1 deployment/wk-web 18080:8000 19090:9000
+   ```
+
+4. Open [port 18080](http://127.0.0.1:18080/) and [port 19090](http://127.0.0.1:19090/) in a browser. The first page reports port 8000. The second reports port 9000.
+5. Press Ctrl+C in PowerShell to stop forwarding.
+6. Inspect the application logs.
+
+   ```powershell
+   kubectl logs deployment/wk-web --tail=10
+   kubectl exec deployment/wk-web -- python --version
+   ```
+
+7. Scale the Deployment.
+
+   ```powershell
+   kubectl scale deployment/wk-web --replicas=2
+   kubectl rollout status deployment/wk-web
+   kubectl get pods -l app=wk-web
+   ```
+
+8. Delete the Deployment when you finish.
+
+   ```powershell
+   kubectl delete -f docs/examples/web.yaml
+   ```
+
+Port forwarding connects to one Pod. Start the command again if Kubernetes replaces that Pod.
+
+## Run a Job
+
+[job.yaml](examples/job.yaml) creates a ConfigMap and a Job. The container reads a message from the ConfigMap. It checks that a test token exists and prints only the message.
+
+1. Create a disposable test Secret in the same namespace.
+
+   ```powershell
+   $token = [guid]::NewGuid().ToString('N')
+   kubectl create secret generic wk-token --from-literal="token=$token"
+   Remove-Variable token
+   ```
+
+2. Run the Job.
+
+   ```powershell
+   kubectl apply -f docs/examples/job.yaml
+   kubectl wait --for=condition=complete job/wk-batch --timeout=5m
+   kubectl logs job/wk-batch
+   ```
+
+3. Look for `Batch input received`. A completed Job leaves the container stopped.
+4. Delete the Job and its inputs.
+
+   ```powershell
+   kubectl delete -f docs/examples/job.yaml
+   kubectl delete secret wk-token
+   ```
+
+## Use your own image
+
+Set `spec.template.spec.containers[0].image` in the Deployment or Job. Use a Linux x64 image that the selected engine can run. A tag such as `alpine:3.23` can change. To select an exact image, use the registry's full digest reference in the form `repository@sha256:<digest>`.
+
+| `imagePullPolicy` | When to use it |
+|---|---|
+| `IfNotPresent` | Reuse a local image. Pull it if the engine cannot find it. |
+| `Always` | Ask the registry to resolve the reference each time the container starts. |
+| `Never` | Run only a local image. The start fails if the image is missing. |
+
+For a local build, tag the image in the same Docker context as the worker. Set `imagePullPolicy: Never` and use the exact local tag.
+
+### Process settings
+
+- `command` overrides the image entrypoint. `args` supplies the argument list. Use an explicit shell such as `/bin/sh -c` for shell syntax.
+- Set a literal environment variable with `env[].value`. Use `valueFrom.configMapKeyRef` or `valueFrom.secretKeyRef` to read a key from the Pod's namespace.
+- Replace the Pod after changing an input used as an environment variable. For a Deployment, run `kubectl rollout restart deployment/<name>`.
+- Use a Deployment for a process that must keep running. Use a Job for a task that must finish. Set `restartPolicy: Never` on the Job's Pod to let the Job controller handle retries.
+
+### Ports, probes and resources
+
+Declare each TCP port you want to forward. For example, `18080:8000` maps local port 18080 to container port 8000. A batch process can omit ports.
+
+| Setting | Purpose |
+|---|---|
+| `startupProbe` | Allow time for application initialization before the other probes start. |
+| `readinessProbe` | Report when the application can serve requests. A failed readiness check alone does not restart the container. |
+| `livenessProbe` | Detect a stalled application. Repeated failures stop the container. The restart policy controls what happens next. |
+| `resources.requests` | Tell the scheduler the resources the Pod needs. |
+| `resources.limits` | Set the container's CPU and memory limits. For example, `500m` is half a CPU and `128Mi` is 128 MiB. |
+
+If the manifest declares no ports, the Docker adapter uses TCP ports exposed by the image. A network probe can also supply a port. Explicitly declare every port you need. Docker publishes them to random loopback ports. HTTP, TCP and command probes are available. Use a readiness check that tests application behavior when a TCP connection alone is insufficient.
+
+## Configuration and storage
+
+Use `envFrom` for a whole ConfigMap or Secret. A key reference selects one value. Use a namespace-local `kubernetes.io/dockerconfigjson` Secret under `imagePullSecrets` for a private registry. The worker selects the matching registry host. Keep credentials out of manifests and use only test data.
+
+Mount a ConfigMap or Secret as a read-only directory. These projections take a snapshot when a container starts. Replace the Pod to refresh the files. File selection and `subPath` mounts are unsupported. An ordinary disk-backed `emptyDir` survives a container restart within a running lab. Pod deletion and cluster shutdown remove the volume. The worker omits the automatically injected service account credential.
+
+## Compatibility checks
+
+The Windows test suite ran Nginx, Apache HTTP Server, Redis, PostgreSQL, MySQL, MongoDB, RabbitMQ, BusyBox, Alpine, Python and Node.js. Each ran through the same Pod translator and CRI adapter. These are smoke tests. They do not establish database durability or full application compatibility.
+
+## Scope
+
+Use one application container per Pod. Run `winkube capabilities` to see the provider features. This release does not provide init containers, sidecars or privileged workloads. Host paths and persistent volume claims are unsupported. Use local TCP port forwarding for access. A Service object does not provide cluster routing or DNS. The Docker worker uses Linux x64 images, up to 64 loopback TCP port mappings per container, and no UDP forwarding. Use HTTP, TCP or exec probes. HTTPS and gRPC probes are outside this release. Use `kubectl logs` for the current attempt. Logs for a replaced container are not retained.
+
+See [Troubleshooting](troubleshooting.md) if a Pod stays Pending or never becomes ready.

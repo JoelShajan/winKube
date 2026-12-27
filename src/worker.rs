@@ -43,6 +43,9 @@ impl Lab {
             engine.name(),
             String::from_utf8_lossy(&result.stderr)
         );
+        if mode == "--capabilities" {
+            print!("{}", String::from_utf8(result.stdout)?);
+        }
         Ok(())
     }
 
