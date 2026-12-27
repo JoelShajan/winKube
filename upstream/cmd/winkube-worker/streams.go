@@ -1,0 +1,122 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+
+	pf "k8s.io/cri-streaming/pkg/streaming/portforward"
+)
+
+func (w *worker) server() (*http.Server, error) {
+	ca, err := os.ReadFile("pki/worker/ca.crt")
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		return nil, errors.New("invalid worker CA")
+	}
+	cfg := &tls.Config{
+		ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, MinVersion: tls.VersionTLS12,
+		VerifyConnection: func(c tls.ConnectionState) error {
+			if c.PeerCertificates[0].Subject.CommonName != "winkube-api-proxy" {
+				return errors.New("only the API proxy may connect")
+			}
+			return nil
+		},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /containerLogs/{namespace}/{pod}/{container}", w.logs)
+	mux.HandleFunc("/portForward/{namespace}/{pod}", w.forward)
+	return &http.Server{Handler: mux, TLSConfig: cfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}, nil
+}
+
+func (w *worker) lookup(req *http.Request) (route, bool) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	r, ok := w.routes[req.PathValue("namespace")+"/"+req.PathValue("pod")]
+	return r, ok
+}
+
+func (w *worker) logs(out http.ResponseWriter, req *http.Request) {
+	r, ok := w.lookup(req)
+	if !ok || r.container != req.PathValue("container") {
+		http.NotFound(out, req)
+		return
+	}
+	q := req.URL.Query()
+	if q.Get("previous") == "true" {
+		http.Error(out, "previous log unavailable", 400)
+		return
+	}
+	opt := LogOptions{Follow: q.Get("follow") == "true", Timestamps: q.Get("timestamps") == "true", Tail: "all"}
+	if t := q.Get("tailLines"); t != "" {
+		opt.Tail = t
+	}
+	if s := q.Get("sinceSeconds"); s != "" {
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			http.Error(out, "invalid sinceSeconds", 400)
+			return
+		}
+		opt.Since = time.Now().Unix() - n
+	}
+	if s := q.Get("sinceTime"); s != "" {
+		t, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil {
+			http.Error(out, "invalid sinceTime", 400)
+			return
+		}
+		opt.Since = t.Unix()
+	}
+	out.Header().Set("Content-Type", "text/plain")
+	if err := w.backend.Logs(req.Context(), r.instance, opt, out); err != nil && req.Context().Err() == nil {
+		http.Error(out, "container log unavailable", 502)
+	}
+}
+
+func (w *worker) forward(out http.ResponseWriter, req *http.Request) {
+	r, ok := w.lookup(req)
+	if !ok {
+		http.NotFound(out, req)
+		return
+	}
+	opts, err := pf.NewV4Options(req)
+	if err != nil {
+		http.Error(out, "bad port-forward request", 400)
+		return
+	}
+	pf.ServePortForward(out, req, forwarder{w.backend, r.instance}, req.PathValue("pod"), r.instance.UID, opts, 5*time.Minute, 30*time.Second, pf.SupportedProtocols)
+}
+
+type forwarder struct {
+	backend  Runtime
+	instance Instance
+}
+
+func (f forwarder) PortForward(ctx context.Context, _ string, uid string, port int32, stream io.ReadWriteCloser) error {
+	if uid != f.instance.UID || port != 80 {
+		return errors.New("only HTTP port 80 is available")
+	}
+	conn, err := f.backend.Dial(ctx, f.instance, port)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	defer stream.Close()
+	go func() {
+		_, _ = io.Copy(conn, stream)
+		if tcp, ok := conn.(interface{ CloseWrite() error }); ok {
+			_ = tcp.CloseWrite()
+		}
+	}()
+	_, err = io.Copy(stream, conn)
+	return err
+}

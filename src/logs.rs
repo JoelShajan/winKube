@@ -44,7 +44,9 @@ pub fn capture(dir: &Path, name: &'static str, max_mib: u64) -> Result<io::PipeW
 
 pub fn tail(dir: &Path, name: &str, lines: usize) -> Result<()> {
     ensure!(
-        name == "supervisor" || ALL.iter().any(|c| c.name == name),
+        name == crate::worker::COMPONENT.name
+            || name == "supervisor"
+            || ALL.iter().any(|c| c.name == name),
         "unknown component: {name}"
     );
     let data = fs::read(dir.join(format!("{name}.log")))?;

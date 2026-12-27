@@ -6,7 +6,7 @@ if ($managedPath) { $root = Join-Path $env:LOCALAPPDATA 'Programs\winKube' }
 $bin = Join-Path $root 'bin'
 $previous = Join-Path $root 'previous'
 $marker = '.winkube-install'
-$files = @('winkube.exe','etcd.exe','kubectl.exe','kube-apiserver.exe','kube-controller-manager.exe','kube-scheduler.exe','LICENSE','README.md','THIRD-PARTY-NOTICES.txt')
+$files = @('winkube-worker.exe','winkube.exe','etcd.exe','kubectl.exe','kube-apiserver.exe','kube-controller-manager.exe','kube-scheduler.exe','LICENSE','README.md','THIRD-PARTY-NOTICES.txt')
 
 function Test-Installation($folder) {
     if (!(Test-Path -LiteralPath $folder)) { return }

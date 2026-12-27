@@ -12,6 +12,7 @@
 
 Build a native Windows control plane. Run upstream components as Windows processes. Keep the control plane outside containers. The control plane must work without a VM, WSL or Docker.
 Keep winELF independent. Optional engines can serve workloads. Describe the Hello World worker as a single-use demo. It cannot run arbitrary Pods. Never treat a scheduling fixture as evidence of a running container.
+Use the worker Runtime interface for persistent workloads. Keep Docker-specific code in its adapter. Run the end-to-end Nginx check against the packaged Windows release with a local Linux Docker engine. Test in an isolated state directory. Leave user clusters running.
 
 ## Development
 

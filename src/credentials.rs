@@ -106,3 +106,37 @@ pub fn generate(dir: &Path, endpoint: &str) -> Result<()> {
     fs::write(dir.join("sa.pub"), signer.public_key_pem())?;
     Ok(())
 }
+
+/// A separate CA lets installations created before v0.5 add a worker
+/// without replacing any existing API certificates or user credentials.
+pub fn worker(pki: &Path) -> Result<()> {
+    let destination = pki.join("worker");
+    if destination.is_dir() {
+        return Ok(());
+    }
+    let tmp = pki.join(format!("worker-{}", std::process::id()));
+    fs::create_dir(&tmp)?;
+    let ca = Authority::new(&tmp, "ca")?;
+    ca.issue(
+        "server",
+        subject("winkube-local", &["127.0.0.1"])?,
+        &[Usage::ServerAuth],
+    )?;
+    ca.issue(
+        "proxy",
+        subject("winkube-api-proxy", &[])?,
+        &[Usage::ClientAuth],
+    )?;
+    let mut node = subject("system:node:winkube-local", &[])?;
+    node.distinguished_name
+        .push(DnType::OrganizationName, "system:nodes");
+    ca.issue("node", node, &[Usage::ClientAuth])?;
+    let bundle = format!(
+        "{}\n{}",
+        fs::read_to_string(pki.join("ca.crt"))?,
+        fs::read_to_string(tmp.join("ca.crt"))?
+    );
+    fs::write(tmp.join("clients.crt"), bundle)?;
+    fs::rename(tmp, destination)?;
+    Ok(())
+}

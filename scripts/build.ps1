@@ -1,13 +1,13 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param()
+param([ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$OutputName = 'native')
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
     throw 'The native build requires Windows x64.'
 }
 $root = Split-Path -Parent $PSScriptRoot
-$output = Join-Path $root 'target/native'
+$output = Join-Path $root "target/$OutputName"
 $previous = @{}
 $settings = @{
     CGO_ENABLED = '0'
@@ -35,6 +35,7 @@ try {
         'k8s.io/kubernetes/cmd/kube-scheduler'
         'k8s.io/kubernetes/cmd/kubectl'
         'go.etcd.io/etcd/server/v3'
+        './cmd/winkube-worker'
     )
     $version = go list -mod=readonly -m -f '{{.Version}}' k8s.io/kubernetes
     if ($LASTEXITCODE -or $version -notmatch '^v(\d+)\.(\d+)\.\d+$') {

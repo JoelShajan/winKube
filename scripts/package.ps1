@@ -1,9 +1,9 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param()
+param([string]$Bin = (Join-Path $PSScriptRoot '../target/native'))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$bin = Join-Path $root 'target/native'
+$bin = (Resolve-Path -LiteralPath $Bin).Path
 $version = (& "$bin/winkube.exe" --version) -replace '^winkube ', ''
 if ($LASTEXITCODE -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Build winKube before packaging.' }
 $out = Join-Path $root "target/packages/$version"
@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Path $out -Force | Out-Null
 New-Item -ItemType Directory -Path $stage | Out-Null
 $nuget = Join-Path $root 'target/nuget.exe'
 $expected = '92DBED160DDEE0F64B901E907439E021211B428E57C089ECC12FC38DCC4BD9A5'
-$tools = 'winkube','kubectl','kube-apiserver','kube-controller-manager','kube-scheduler','etcd'
+$tools = 'winkube-worker','winkube','kubectl','kube-apiserver','kube-controller-manager','kube-scheduler','etcd'
 $oldToolchain = $env:GOTOOLCHAIN
 try {
     if (!(Test-Path $nuget)) {
@@ -21,7 +21,7 @@ try {
     if ((Get-FileHash $nuget).Hash -ne $expected) { throw 'Unexpected NuGet CLI checksum.' }
     foreach ($tool in $tools) { Copy-Item -LiteralPath "$bin/$tool.exe" -Destination $stage }
     Copy-Item -LiteralPath "$root/LICENSE","$root/packaging/README.md" -Destination $stage
-    & "$PSScriptRoot/notices.ps1" -Destination "$stage/THIRD-PARTY-NOTICES.txt"
+    & "$PSScriptRoot/notices.ps1" -Bin $bin -Destination "$stage/THIRD-PARTY-NOTICES.txt"
     $zip = Join-Path $out "winKube-$version-windows-x64.zip"
     $package = Join-Path $out "JoelShajan.winKube.Windows.x64.$version.nupkg"
     if (Test-Path $zip) { Remove-Item -LiteralPath $zip }

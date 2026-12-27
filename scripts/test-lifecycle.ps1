@@ -18,6 +18,16 @@ function Assert-LabFailure {
 }
 
 try {
+    $saved = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = "$state-profile"
+        & $exe create lifecycle --api-port 18330
+        if ($LASTEXITCODE) { throw 'Cannot create test profile' }
+        Move-Item -LiteralPath "$state-profile/winKubeProfiles/lab-lifecycle" -Destination $state
+        Remove-Item -LiteralPath "$state-profile/winKubeProfiles/profiles.lock"
+        [IO.Directory]::Delete("$state-profile/winKubeProfiles")
+        [IO.Directory]::Delete("$state-profile")
+    } finally { $env:LOCALAPPDATA = $saved }
     Invoke-LabCommand doctor
     Invoke-LabCommand down
     Invoke-LabCommand up

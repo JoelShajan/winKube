@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([Parameter(Mandatory)][string]$Destination)
+param([Parameter(Mandatory)][string]$Destination,[Parameter(Mandatory)][string]$Bin)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $licenses = [Collections.Generic.List[string]]::new()
@@ -11,7 +11,7 @@ function Add-LicenseText([string]$Name, [string]$Folder) {
 }
 
 $env:GOTOOLCHAIN = 'go1.26.10'
-$modules = foreach ($exe in Get-ChildItem "$root/target/native/*.exe" -Exclude winkube.exe) {
+$modules = foreach ($exe in Get-ChildItem "$Bin/*.exe" -Exclude winkube.exe) {
     foreach ($line in (go version -m $exe.FullName)) {
         if ($line -match '^\s+(mod|dep)\s+(\S+)\s+(v\S+)') { "$($Matches[2])@$($Matches[3])" }
     }

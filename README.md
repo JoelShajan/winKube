@@ -1,68 +1,59 @@
 # winKube
 
-winKube is an open-source Kubernetes control plane that runs directly on Windows. Use it to learn Kubernetes or test manifests with a local API server. You can follow a Deployment as it creates a ReplicaSet and Pods.
+winKube is an open-source Kubernetes control plane that runs directly on Windows. Use kubectl to deploy Nginx, watch the scheduler assign Pods and scale the Deployment.
 
-The control plane runs without a VM. The optional Hello World example uses a separate Linux container engine.
+The optional Docker worker runs Linux containers through Docker Desktop. The Kubernetes control plane runs as native Windows processes. You can start it without Docker with `winkube up`.
 
-[Download for Windows x64](https://github.com/JoelShajan/winKube/releases/tag/v0.4.0) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download for Windows x64](https://github.com/JoelShajan/winKube/releases/tag/v0.5.0) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Install on Windows 11 x64
 
-Download [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.4.0/winKube-0.4.0-windows-x64-setup.exe). Check the SHA-256 value against the release. Run it from PowerShell.
+Download [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.5.0/winKube-0.5.0-windows-x64-setup.exe) or extract `winKube-0.5.0-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
+
+Stop any older instance before upgrading. The installer adds winKube to your user PATH. Open a new terminal after installation. Use the installer with `--rollback` to restore the previous version or `--uninstall` to remove the programs. Both commands retain cluster data.
+
+## Deploy Nginx
+
+Start Docker Desktop in Linux container mode. Select the local Docker context. The first run needs access to Docker Hub. The commands below use the portable ZIP. Open PowerShell in the extracted folder. For an installed copy, omit the `.\` prefix.
 
 ```powershell
-.\winKube-0.4.0-windows-x64-setup.exe
+.\winkube.exe --cluster default up --engine docker
+$env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
+.\kubectl.exe create deployment nginx --image=nginx:alpine
+.\kubectl.exe rollout status deployment/nginx
 ```
 
-Open a new terminal and run `winkube up`. If PATH has not refreshed, sign out and back in. On a clean profile, `kubectl cluster-info` connects to winKube. If you already have a kubeconfig, use `winkube kubectl cluster-info` to keep your current context.
-
-To upgrade, stop winKube and run the new installer. Use the installer with `--rollback` to switch back one version or `--uninstall` to remove the programs from your user account. Both commands retain cluster data and kubeconfig files.
-
-## Portable ZIP
-
-1. Download `winKube-0.4.0-windows-x64.zip` on Windows 11 x64.
-2. Extract the ZIP and open PowerShell in the extracted folder.
-3. Start the control plane.
+Forward the Pod's HTTP port to your computer.
 
 ```powershell
-.\winkube.exe up
+.\kubectl.exe port-forward deployment/nginx 8080:80
 ```
 
-When the API is ready, run this command in the same window.
+Open [http://localhost:8080](http://localhost:8080). When you see the Nginx welcome page, press Ctrl+C in PowerShell to stop forwarding. The Deployment continues running.
 
 ```powershell
-.\winkube.exe kubectl get --raw=/readyz
+.\kubectl.exe logs deployment/nginx --tail=20
+.\kubectl.exe scale deployment/nginx --replicas=3
+.\kubectl.exe rollout status deployment/nginx
+.\kubectl.exe get pods
 ```
 
-The API returns `ok`. The bundled client uses the lab configuration. Your default kubeconfig stays unchanged.
-
-## Run Hello World
-
-Start Docker Desktop in Linux container mode. Check that the active Docker context points to your local engine. Run this command in the extracted folder, or use `winkube hello` after installation.
+Expect three ready Pods. To remove the Deployment and stop the cluster, run these commands.
 
 ```powershell
-.\winkube.exe hello
+.\kubectl.exe delete deployment nginx
+.\winkube.exe --cluster default down
 ```
 
-The scheduler assigns a Pod to a temporary worker. Docker runs the pinned Linux x64 image. Look for `Succeeded (exit 0)` and `Hello from Docker!`. The command removes the container and its Kubernetes resources after the run. The image stays in your engine cache.
+Close this PowerShell window to discard the session's kubeconfig setting.
 
-The control plane remains on Windows. Docker Desktop uses a Linux VM for the container. Only the Hello World image is supported. The experimental `--engine podman` option requires an active Linux Podman machine.
+## What the preview supports
 
-## Inspect a Deployment
+The worker supports a single stock `nginx:alpine` container per Pod on TCP port 80. It uses a pinned image digest. Kubernetes manages the Deployment and ReplicaSet. The worker checks HTTP readiness and replaces failed containers.
 
-```powershell
-.\winkube.exe kubectl create deployment demo --image=nginx:alpine
-.\winkube.exe kubectl get deployment,replicaset,pod
-.\winkube.exe kubectl describe pod -l app=demo
-```
+Use port forwarding to reach Nginx. This preview has no Service network, volume support, shell access or general-purpose kubelet. A Pod with an unsupported image or custom command stays Pending with `UnsupportedSpec`. Check `winkube logs winkube-worker` for worker diagnostics.
 
-The Pod stays **Pending**. The temporary Hello World worker does not run arbitrary Deployments. Check the Events section for the scheduler's explanation.
-
-Remove the example when you finish.
-
-```powershell
-.\winkube.exe kubectl delete deployment demo
-```
+Use `winkube hello` for a separate one-use Docker smoke test.
 
 ## Manage the cluster
 
@@ -70,13 +61,15 @@ Remove the example when you finish.
 |---|---|
 | `winkube up` | Start in the background. Use `--foreground` for a console session. |
 | `winkube status` | Check the API and list the processes. |
-| `winkube restart` | Restart with the current database. |
-| `winkube down` | Stop and retain the data. |
+| `winkube restart` | Restart with the current database and active worker. |
+| `winkube down` | Remove managed containers and stop. Cluster data stays on disk. |
 | `winkube doctor` | Check the installation and port availability. |
 | `winkube logs kube-apiserver --tail 20` | Show recent API logs. |
 | `winkube reset --yes` | Archive a stopped database in the state folder. The next start creates an empty cluster. |
 
 Use `.\winkube.exe` in the extracted folder if winKube is outside your PATH.
+
+Use `up --engine docker` again after `down`. Switching a running control-plane-only cluster to Docker restarts it.
 
 winKube stores cluster data, logs and administrator keys in `%LOCALAPPDATA%\winKube`. Keep this folder private. For a separate lab, use `--state` with a new directory and use the kubeconfig path printed at startup.
 
@@ -98,7 +91,7 @@ winkube use default
 
 `use` selects a cluster for winKube commands. It leaves your external kubectl context unchanged. Use `winkube --cluster lesson status` to check another cluster without switching.
 
-The profile is in `%LOCALAPPDATA%\winKubeProfiles\lab-lesson\cluster.toml`. Keep the three port values fixed. Stop the lab before changing `cpu_percent`, `memory_mib` or `log_mib`. The resource caps apply to the Windows control plane. The engine controls container resources separately.
+The profile is in `%LOCALAPPDATA%\winKubeProfiles\lab-lesson\cluster.toml`. Keep the three port values fixed. Stop the lab before changing `cpu_percent`, `memory_mib` or `log_mib`. The resource caps apply to the Windows control plane. Docker controls container resources separately. Start each named cluster with `--engine docker` to enable the worker.
 
 ## Compatibility
 

@@ -6,7 +6,7 @@
     <authors>JoelShajan</authors>
     <license type="expression">Apache-2.0</license>
     <repository type="git" url="https://github.com/JoelShajan/winKube.git" />
-    <description>Experimental Windows x64 control plane for Kubernetes. Includes kubectl. Optional Hello World demo with a Linux container engine.</description>
+    <description>Experimental Windows x64 control plane for Kubernetes. Includes kubectl. Deploy and scale Nginx through an optional Docker worker.</description>
     <readme>tools/README.md</readme>
   </metadata>
   <files>

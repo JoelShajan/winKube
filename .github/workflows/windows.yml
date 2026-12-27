@@ -26,6 +26,13 @@ jobs:
             --security-opt no-new-privileges --user 65534:65534 --memory 64m --cpus 1 "$image" > greeting.txt
           grep -Fx 'Hello from Docker!' greeting.txt
 
+      - name: Verify the pinned Nginx image serves HTTP
+        run: |
+          set -euo pipefail
+          image=$(grep -Eo 'docker.io/library/nginx@sha256:[a-f0-9]{64}' upstream/cmd/winkube-worker/worker.go)
+          id=$(docker run -d -p 127.0.0.1:18080:80 --memory 128m --cpus 1 --pids-limit 128 --security-opt no-new-privileges "$image")
+          trap 'docker rm -f "$id"' EXIT
+          curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18080/ | grep -F 'Welcome to nginx'
   quality:
     name: Rust format, Clippy and unit tests
     runs-on: windows-2025
@@ -51,6 +58,13 @@ jobs:
         with:
           go-version: '1.26.10'
           cache-dependency-path: upstream/go.sum
+      - name: Check worker formatting and runtime contracts
+        working-directory: upstream
+        run: |
+          if (gofmt -l cmd/winkube-worker) { throw 'Run gofmt on the worker.' }
+          go test -mod=readonly -count=1 ./cmd/winkube-worker
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go vet -mod=readonly ./cmd/winkube-worker
       - name: Compile native binaries
         run: ./scripts/build.ps1
       - name: Verify authentication, reconciliation, scheduling and recovery

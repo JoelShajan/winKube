@@ -18,8 +18,18 @@ struct Lab {
 
 impl Lab {
     fn start(root: &Path) -> Result<Self> {
-        let bin = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/native");
+        let bin = std::env::var_os("WINKUBE_TEST_BIN")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/native"));
         let state = root.join("test cluster");
+        if !state.exists() {
+            let created = Command::new(env!("CARGO_BIN_EXE_winkube"))
+                .env("LOCALAPPDATA", root)
+                .args(["create", "native", "--api-port", "18320"])
+                .status()?;
+            ensure!(created.success(), "create isolated test profile");
+            fs::rename(root.join("winKubeProfiles/lab-native"), &state)?;
+        }
         let supervisor = Command::new(env!("CARGO_BIN_EXE_winkube"))
             .args(["up", "--foreground"])
             .arg("--bin-dir")

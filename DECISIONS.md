@@ -53,3 +53,13 @@ A user starts a one-use worker with an explicit CLI command. Keep the Windows co
 ## 010 · Keep cluster selection local to winKube
 
 Give each named cluster separate state and a port range. Record the active selection in the user's profile. Do not switch an external kubectl context. Apply optional CPU and memory limits to the existing Windows job.
+
+## 011 · Add an optional native worker for Nginx
+
+Use the existing Kubernetes Go module graph for client-go and CRI streaming. Build a Windows executable under the Rust supervisor. Reuse the Kubernetes implementation of port forwarding so a standard kubectl client can connect. Keep Docker access out of the control plane and the scheduler.
+
+The worker reconciles only the single-container Nginx example. A pinned digest makes the supported image reproducible across builds. Reject unsupported workloads instead of executing arbitrary Pod commands. The Hello World command remains a separate one-use path.
+
+## 012 · Keep workload execution behind a runtime contract
+
+The worker needs instance discovery, start, removal, log access and a connection to the workload port. Keep those operations behind the Go Runtime interface. A new provider must support the same Pod UID ownership and cleanup rules. The in-memory tests check recovery and readiness independently of Docker. A future winELF adapter can invoke a separate process or use local IPC. No winELF implementation ships with this release.

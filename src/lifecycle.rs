@@ -13,6 +13,7 @@ use std::{
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 pub struct Lab {
+    pub backend: Option<crate::worker::Backend>,
     pub profile: crate::profile::Profile,
     pub bin: PathBuf,
     pub dir: PathBuf,
@@ -131,13 +132,22 @@ impl Lab {
         }
         Cluster::prepare(&self.dir)?;
         let _command = self.lock_command()?;
-        if stop && self.running()? {
+        let active = self.running()?;
+        let mode = crate::worker::active(&self.dir);
+        let attach = start && self.backend.is_some() && mode != self.backend;
+        if start && let Some(engine) = self.backend {
+            self.worker_command(engine, "--check")?;
+        }
+        if (stop || attach) && active {
             fs::write(self.dir.join("stop"), b"stop")?;
-            let until = Instant::now() + Duration::from_secs(50);
+            let until = Instant::now() + Duration::from_secs(70);
             while self.running()? {
                 ensure!(Instant::now() < until, "stop timed out. Check winkube logs");
                 sleep(Duration::from_millis(150));
             }
+        }
+        if !self.running()? && (!start || self.backend.is_none()) {
+            self.cleanup_runtime()?;
         }
         if !start {
             println!("Stopped");
@@ -165,8 +175,13 @@ impl Lab {
         }
         let log = logs::rotate(&self.dir, "supervisor")?;
         crate::windows::detach_stdio()?;
-        let mut child = Command::new(env::current_exe()?)
-            .args(["up", "--foreground", "--state"])
+        let mut cmd = Command::new(env::current_exe()?);
+        cmd.arg("up");
+        if let Some(engine) = self.backend {
+            cmd.args(["--engine", engine.name()]);
+        }
+        let mut child = cmd
+            .args(["--foreground", "--state"])
             .arg(&self.dir)
             .arg("--bin-dir")
             .arg(&self.bin)
@@ -201,6 +216,7 @@ impl Lab {
         );
         let _command = self.lock_command()?;
         let cluster = Cluster::open(self.dir.clone()).context("stop the cluster before reset")?;
+        self.cleanup_runtime()?;
         let data = cluster.dir.join("data");
         if data.try_exists()? {
             ensure!(

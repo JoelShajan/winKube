@@ -20,9 +20,17 @@ The native test uses temporary cluster state. It checks authentication and Pod s
 
 The executables are in `target/native`. Run `.\target\native\winkube.exe up` to start a local session.
 
+## Worker checks
+
+Use the Go toolchain from the build script. In `upstream`, run `go test -mod=readonly ./cmd/winkube-worker` and `go vet -mod=readonly ./cmd/winkube-worker`. Check formatting with `gofmt -l cmd/winkube-worker`.
+
+Run `./scripts/test-nginx.ps1` on Windows with Docker Desktop in Linux mode. It uses a private profile on ports 18251–18253. It checks rejection of custom commands, actual container ownership, rollout, HTTP forwarding, logs, scaling, container recovery, cluster restart and cleanup. The fault injection only stops a container whose ID matches the test cluster. Use `-Bin` to test an extracted ZIP. The GitHub Windows runner tests the worker contract and the Linux job tests the pinned image. The combined run requires a Windows host with a Linux engine.
+
+If another build is active, run `./scripts/build.ps1 -OutputName v0.5.0`. Set `$env:WINKUBE_TEST_BIN` to the absolute output directory for the native Rust test and pass `-Bin target/v0.5.0` to the PowerShell tests and package script.
+
 ## Hello World release check
 
-Start a local Linux x64 Docker engine. Run `./scripts/test-hello.ps1` with the packaged Windows binaries before release. This checks the Kubernetes scheduling event and the Docker event history. The CI Linux job checks the pinned image in isolation. The Windows CI runner does not host the Linux engine.
+Start a local Linux x64 Docker engine. Run `./scripts/test-hello.ps1` with the packaged Windows binaries before release. This checks the Kubernetes scheduling event and the Docker event history.
 
 ## Website
 

@@ -32,13 +32,33 @@ impl Supervisor {
                 cmd.env_remove(key);
             }
         }
+        let mut arguments: Vec<_> = component
+            .args
+            .iter()
+            .map(|arg| self.lab.profile.render(arg))
+            .collect();
+        if let Some(backend) = self.lab.backend {
+            if name == SERVER.name {
+                arguments.retain(|s| !s.starts_with("--client-ca-file="));
+                arguments.extend(
+                    [
+                        "--client-ca-file=pki/worker/clients.crt",
+                        "--kubelet-certificate-authority=pki/worker/ca.crt",
+                        "--kubelet-client-certificate=pki/worker/proxy.crt",
+                        "--kubelet-client-key=pki/worker/proxy.key",
+                        "--kubelet-preferred-address-types=InternalIP",
+                    ]
+                    .map(String::from),
+                );
+            } else if name == crate::worker::COMPONENT.name {
+                arguments.extend([
+                    format!("--api={}", self.lab.profile.endpoint()),
+                    format!("--engine={}", backend.name()),
+                ]);
+            }
+        }
         let child = cmd
-            .args(
-                component
-                    .args
-                    .iter()
-                    .map(|arg| self.lab.profile.render(arg)),
-            )
+            .args(arguments)
             .current_dir(&self.lab.dir)
             .creation_flags(CREATE_NEW_PROCESS_GROUP)
             .env_remove("KUBECONFIG")
@@ -123,6 +143,16 @@ impl Supervisor {
                 {
                     continue;
                 }
+                if let Some(engine) = self.lab.backend {
+                    if self.children.len() == ALL.len() {
+                        let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
+                        fs::write(self.lab.dir.join("worker.session"), engine.name())?;
+                        self.start(&crate::worker::COMPONENT)?;
+                    }
+                    if !self.lab.dir.join("worker.ready").is_file() {
+                        continue;
+                    }
+                }
                 let mut info = format!("supervisor {}", std::process::id());
                 for (component, child) in &self.children {
                     info.push_str(&format!("\n{} {}", component.name, child.id()));
@@ -144,7 +174,12 @@ impl Supervisor {
             if let Err(e) = windows::request_shutdown(&mut child) {
                 eprintln!("{e:#}");
             }
-            let deadline = Instant::now() + Duration::from_secs(8);
+            let deadline = Instant::now()
+                + Duration::from_secs(if component.name == crate::worker::COMPONENT.name {
+                    16
+                } else {
+                    8
+                });
             while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
                 std::thread::sleep(Duration::from_millis(80));
             }
@@ -153,6 +188,22 @@ impl Supervisor {
                 let _ = child.kill();
             }
             let _ = child.wait();
+            if component.name == crate::worker::COMPONENT.name {
+                let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
+                let _ = self
+                    .lab
+                    .client()
+                    .args([
+                        "--request-timeout=4s",
+                        "delete",
+                        "nodes",
+                        "--field-selector=metadata.name=winkube-local",
+                        "--selector=winkube.local/worker=http",
+                        "--ignore-not-found",
+                        "--wait=false",
+                    ])
+                    .output();
+            }
         }
     }
 }
@@ -171,6 +222,9 @@ pub fn run(lab: Lab) -> Result<()> {
         let _ = send.send(());
     })?;
     let cluster = Cluster::open(lab.dir.clone())?;
+    if lab.backend.is_some() {
+        crate::credentials::worker(&lab.dir.join("pki"))?;
+    }
     for file in ["stop", "ready"] {
         let _ = fs::remove_file(lab.dir.join(file));
     }

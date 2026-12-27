@@ -1,8 +1,8 @@
 #Requires -Version 7.0
-param([string]$PreviousInstaller)
+param([string]$PreviousInstaller,[string]$Bin = (Join-Path $PSScriptRoot '../target/native'))
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-$version = (& "$project/target/native/winkube.exe" version).Split(' ')[1]
+$version = (& "$Bin/winkube.exe" version).Split(' ')[1]
 $setup = "$project/target/packages/$version/winKube-$version-windows-x64-setup.exe"
 $profileRoot = Join-Path $project ("target/installer-test-" + [guid]::NewGuid().ToString('N'))
 $programs = Join-Path $profileRoot 'test programs'
@@ -40,6 +40,9 @@ try {
     Invoke-SetupTest --rollback
     if ((Get-Content "$programs/bin/.winkube-install" -Raw) -ne $before) { throw 'Rollback failed' }
     Invoke-SetupTest --rollback
+    & $exe create installer --api-port 18340
+    if ($LASTEXITCODE) { throw 'Cannot create installer test profile' }
+    Move-Item -LiteralPath "$profileRoot/winKubeProfiles/lab-installer" -Destination "$profileRoot/winKube"
     & $exe up
     if ($LASTEXITCODE -or !(Test-Path $config)) { throw 'Missing default config' }
     $ok = & "$programs/bin/kubectl.exe" get --raw=/readyz

@@ -1,53 +1,51 @@
 # winKube
 
-winKube is an open-source Kubernetes control plane that runs directly on Windows. Use it to learn Kubernetes or test manifests with a local API server. You can follow a Deployment as it creates a ReplicaSet and Pods.
+winKube is an open-source Kubernetes control plane that runs directly on Windows. Use kubectl to deploy Nginx, watch the scheduler assign Pods and scale the Deployment.
 
-The control plane runs without a VM. The optional Hello World example uses a separate Linux container engine.
+The optional Docker worker runs Linux containers through Docker Desktop. The Kubernetes control plane runs as native Windows processes. You can start it without Docker with `winkube up`.
 
+## Deploy Nginx
 
-## Get started
-
-Open PowerShell in the extracted folder. For NuGet, open the tools directory. Keep all six executables together.
-
-```powershell
-.\winkube.exe up
-```
-
-When the API is ready, run this command in the same window.
+Start Docker Desktop in Linux container mode. Select the local Docker context. The first run needs access to Docker Hub. Open PowerShell in the extracted folder. For NuGet, use the tools directory. For an installed copy, omit the `.\` prefix.
 
 ```powershell
-.\winkube.exe kubectl get --raw=/readyz
+.\winkube.exe --cluster default up --engine docker
+$env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
+.\kubectl.exe create deployment nginx --image=nginx:alpine
+.\kubectl.exe rollout status deployment/nginx
 ```
 
-The API returns `ok`. The bundled client uses the lab configuration. Your default kubeconfig stays unchanged.
-
-## Run Hello World
-
-Start Docker Desktop in Linux container mode. Check that the active Docker context points to your local engine. Run this command in the extracted folder, or use `winkube hello` after installation.
+Forward the Pod's HTTP port to your computer.
 
 ```powershell
-.\winkube.exe hello
+.\kubectl.exe port-forward deployment/nginx 8080:80
 ```
 
-The scheduler assigns a Pod to a temporary worker. Docker runs the pinned Linux x64 image. Look for `Succeeded (exit 0)` and `Hello from Docker!`. The command removes the container and its Kubernetes resources after the run. The image stays in your engine cache.
-
-The control plane remains on Windows. Docker Desktop uses a Linux VM for the container. Only the Hello World image is supported. The experimental `--engine podman` option requires an active Linux Podman machine.
-
-## Inspect a Deployment
+Open [http://localhost:8080](http://localhost:8080). When you see the Nginx welcome page, press Ctrl+C in PowerShell to stop forwarding. The Deployment continues running.
 
 ```powershell
-.\winkube.exe kubectl create deployment demo --image=nginx:alpine
-.\winkube.exe kubectl get deployment,replicaset,pod
-.\winkube.exe kubectl describe pod -l app=demo
+.\kubectl.exe logs deployment/nginx --tail=20
+.\kubectl.exe scale deployment/nginx --replicas=3
+.\kubectl.exe rollout status deployment/nginx
+.\kubectl.exe get pods
 ```
 
-The Pod stays **Pending**. The temporary Hello World worker does not run arbitrary Deployments. Check the Events section for the scheduler's explanation.
-
-Remove the example when you finish.
+Expect three ready Pods. To remove the Deployment and stop the cluster, run these commands.
 
 ```powershell
-.\winkube.exe kubectl delete deployment demo
+.\kubectl.exe delete deployment nginx
+.\winkube.exe --cluster default down
 ```
+
+Close this PowerShell window to discard the session's kubeconfig setting.
+
+## What the preview supports
+
+The worker supports a single stock `nginx:alpine` container per Pod on TCP port 80. It uses a pinned image digest. Kubernetes manages the Deployment and ReplicaSet. The worker checks HTTP readiness and replaces failed containers.
+
+Use port forwarding to reach Nginx. This preview has no Service network, volume support, shell access or general-purpose kubelet. A Pod with an unsupported image or custom command stays Pending with `UnsupportedSpec`. Check `winkube logs winkube-worker` for worker diagnostics.
+
+Use `winkube hello` for a separate one-use Docker smoke test.
 
 ## Manage the cluster
 
@@ -55,13 +53,15 @@ Remove the example when you finish.
 |---|---|
 | `winkube up` | Start in the background. Use `--foreground` for a console session. |
 | `winkube status` | Check the API and list the processes. |
-| `winkube restart` | Restart with the current database. |
-| `winkube down` | Stop and retain the data. |
+| `winkube restart` | Restart with the current database and active worker. |
+| `winkube down` | Remove managed containers and stop. Cluster data stays on disk. |
 | `winkube doctor` | Check the installation and port availability. |
 | `winkube logs kube-apiserver --tail 20` | Show recent API logs. |
 | `winkube reset --yes` | Archive a stopped database in the state folder. The next start creates an empty cluster. |
 
 Use `.\winkube.exe` in the extracted folder if winKube is outside your PATH.
+
+Use `up --engine docker` again after `down`. Switching a running control-plane-only cluster to Docker restarts it.
 
 winKube stores cluster data, logs and administrator keys in `%LOCALAPPDATA%\winKube`. Keep this folder private. For a separate lab, use `--state` with a new directory and use the kubeconfig path printed at startup.
 
@@ -83,7 +83,7 @@ winkube use default
 
 `use` selects a cluster for winKube commands. It leaves your external kubectl context unchanged. Use `winkube --cluster lesson status` to check another cluster without switching.
 
-The profile is in `%LOCALAPPDATA%\winKubeProfiles\lab-lesson\cluster.toml`. Keep the three port values fixed. Stop the lab before changing `cpu_percent`, `memory_mib` or `log_mib`. The resource caps apply to the Windows control plane. The engine controls container resources separately.
+The profile is in `%LOCALAPPDATA%\winKubeProfiles\lab-lesson\cluster.toml`. Keep the three port values fixed. Stop the lab before changing `cpu_percent`, `memory_mib` or `log_mib`. The resource caps apply to the Windows control plane. Docker controls container resources separately. Start each named cluster with `--engine docker` to enable the worker.
 
 ## Compatibility
 

@@ -35,7 +35,7 @@ async function check() {
         .every(a => document.getElementById(a.hash.slice(1)))));
     }
     const panels = page.locator('.panel');
-    assert.equal(await panels.count(), 5);
+    assert.equal(await panels.count(), 4);
     for (const panel of await panels.all()) {
       const text = await panel.locator('code').textContent();
       assert.ok(guide.includes(text), 'README and website commands differ');

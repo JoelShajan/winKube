@@ -9,6 +9,7 @@ mod logs;
 mod profile;
 mod supervisor;
 mod windows;
+mod worker;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -52,6 +53,9 @@ enum Action {
         /// Stay in the console until Ctrl+C.
         #[arg(long)]
         foreground: bool,
+        /// Attach the optional workload runtime for this session.
+        #[arg(long, value_enum)]
+        engine: Option<worker::Backend>,
     },
     /// Stop the control plane and retain cluster state.
     Down,
@@ -120,14 +124,25 @@ fn main() -> Result<()> {
             .context("cannot locate executable")?
             .to_owned(),
     };
+    let backend = match cli.action {
+        Action::Up { engine, .. } => engine,
+        Action::Restart => worker::active(&dir),
+        _ => None,
+    };
     let lab = Lab {
+        backend,
         profile,
         bin: std::path::absolute(bin)?,
         dir: std::path::absolute(dir)?,
     };
     match cli.action {
-        Action::Up { foreground: true } => supervisor::run(lab),
-        Action::Up { foreground: false } | Action::Restart => {
+        Action::Up {
+            foreground: true, ..
+        } => supervisor::run(lab),
+        Action::Up {
+            foreground: false, ..
+        }
+        | Action::Restart => {
             lab.change(matches!(cli.action, Action::Restart), true)?;
             if standard
                 && lab.bin.join(".winkube-install").is_file()
