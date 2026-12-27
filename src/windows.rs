@@ -88,3 +88,39 @@ pub fn create_private_dir(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+/// Only signal the process group created for this child. Never broadcast.
+pub fn request_shutdown(child: &mut std::process::Child) -> Result<()> {
+    use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent};
+    if child.try_wait()?.is_none() {
+        // SAFETY: The child owns a live process handle. Its PID identifies
+        // the console process group created by the supervisor.
+        if unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) } == 0 {
+            return Err(io::Error::last_os_error()).context("send Ctrl+Break");
+        }
+    }
+    Ok(())
+}
+
+/// The launcher exits after startup. Its background child must not keep
+/// PowerShell's original capture pipes alive in addition to its own logs.
+pub fn detach_stdio() -> Result<()> {
+    use windows_sys::Win32::{
+        Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation},
+        System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
+    };
+    for kind in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: GetStdHandle returns a borrowed handle. The launcher is
+        // single-threaded, and this changes only its own inheritance flags.
+        unsafe {
+            let handle = GetStdHandle(kind);
+            if !handle.is_null()
+                && handle != INVALID_HANDLE_VALUE
+                && SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) == 0
+            {
+                return Err(io::Error::last_os_error()).context("detach launcher stream");
+            }
+        }
+    }
+    Ok(())
+}

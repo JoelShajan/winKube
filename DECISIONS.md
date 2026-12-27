@@ -4,7 +4,7 @@
 
 Accepted 2026-12-27.
 
-The project requires a Windows-native control plane. Build the upstream Go programs for Windows x64. Keep the orchestration code in Rust. Each component retains its upstream command line and log file. A component failure ends the session.
+The project requires a Windows-native control plane. Build the upstream Go programs for Windows x64. Keep the orchestration code in Rust. Each component retains its upstream command line and log file. Recovery behavior is defined in decision 006.
 
 The earlier [feasibility study](docs/feasibility.md) proposed running K3s in a Linux compatibility environment. That proposal is superseded. Kubernetes lists Linux targets for its [server builds](https://github.com/kubernetes/kubernetes/blob/v1.37.4/hack/lib/golang.sh). Every upstream update requires a Windows integration test.
 
@@ -33,3 +33,7 @@ Use a separate kubeconfig. Bind the API and etcd to loopback. Require TLS with d
 ## 005 · Release the same tested binaries in both formats
 
 Use the private repository for GitHub Releases. Provide a portable Windows x64 ZIP and a NuGet tools package. Validate the files in each archive against the build output. Only release artifacts from successful main builds. Keep the project website in Git until publication is requested.
+
+## 006 · Keep the supervisor in the user's session
+
+A background process owns the Windows job and the state lock. This needs no system service. The launcher uses the kernel lock to detect a live cluster. Only the supervisor sends shutdown signals to its own child groups. The status file is diagnostic. A reset archives the old database so that an operator can recover it.

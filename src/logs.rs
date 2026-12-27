@@ -1,0 +1,80 @@
+use crate::components::ALL;
+use anyhow::{Result, ensure};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::Path,
+};
+
+const MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+pub fn rotate(dir: &Path, name: &str) -> Result<File> {
+    let log = dir.join(format!("{name}.log"));
+    if log.try_exists()? {
+        fs::rename(&log, dir.join(format!("{name}.log.1")))?;
+    }
+    Ok(File::create(log)?)
+}
+
+pub fn capture(dir: &Path, name: &'static str) -> Result<io::PipeWriter> {
+    let (mut input, output) = io::pipe()?;
+    let mut file = rotate(dir, name)?;
+    let dir = dir.to_owned();
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let mut bytes = 0;
+            let mut buf = [0; 16384];
+            while let Ok(n) = input.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if bytes >= MAX_BYTES {
+                    if let Ok(new) = rotate(&dir, name) {
+                        file = new;
+                    }
+                    bytes = 0;
+                }
+                // Continue draining the pipe even if the disk fills.
+                if file.write_all(&buf[..n]).is_ok() {
+                    bytes += n as u64;
+                }
+            }
+        })?;
+    Ok(output)
+}
+
+pub fn tail(dir: &Path, name: &str, lines: usize) -> Result<()> {
+    ensure!(
+        name == "supervisor" || ALL.iter().any(|c| c.name == name),
+        "unknown component: {name}"
+    );
+    let data = fs::read(dir.join(format!("{name}.log")))?;
+    let text = String::from_utf8_lossy(&data);
+    for line in text
+        .lines()
+        .rev()
+        .take(lines)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rotate_retains_previous_session() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        for v in ["one", "two", "three"] {
+            rotate(dir.path(), "test")?.write_all(v.as_bytes())?;
+        }
+        assert_eq!(fs::read_to_string(dir.path().join("test.log.1"))?, "two");
+        assert!(tail(dir.path(), "../test", 1).is_err());
+        Ok(())
+    }
+}

@@ -12,6 +12,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ./scripts/build.ps1
 cargo test --release --locked --test native -- --ignored --nocapture
+./scripts/test-lifecycle.ps1
 ```
 
 The native test uses temporary cluster state. It checks authentication and Pod scheduling against a temporary Node record. It also checks recovery after the supervisor exits. See [architecture](ARCHITECTURE.md) and [decisions](DECISIONS.md).

@@ -39,6 +39,8 @@ jobs:
         run: ./scripts/build.ps1
       - name: Verify authentication, reconciliation, scheduling and recovery
         run: cargo test --locked --release --test native -- --ignored --nocapture
+      - name: Check background recovery and reset
+        run: ./scripts/test-lifecycle.ps1
       - name: Package and verify every file
         run: ./scripts/package.ps1
       - name: Check dependency locks

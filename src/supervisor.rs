@@ -1,28 +1,28 @@
-use crate::{cluster::Cluster, components::*, windows};
-use anyhow::{Context, Result, bail, ensure};
+use crate::{cluster::Cluster, components::*, lifecycle::Lab, logs, windows};
+use anyhow::{Context, Result, ensure};
 use std::{
-    fs::File,
-    net::{Ipv4Addr, TcpListener},
-    path::PathBuf,
+    collections::VecDeque,
+    fs,
+    os::windows::process::CommandExt,
     process::{Child, Command, Stdio},
     sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
 };
+use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
 
 struct Supervisor {
-    bin: PathBuf,
-    cluster: Cluster,
-    children: Vec<(&'static str, Child)>,
+    lab: Lab,
+    _cluster: Cluster,
+    children: Vec<(&'static Component, Child)>,
     stop: Receiver<()>,
+    failures: VecDeque<Instant>,
 }
 
 impl Supervisor {
     fn start(&mut self, component: &'static Component) -> Result<()> {
         let name = component.name;
-        let log = File::create(self.cluster.dir.join(format!("{name}.log")))?;
-        let mut cmd = Command::new(self.bin.join(format!("{name}.exe")));
-        // etcd also accepts settings from the environment. Keep user settings
-        // for other clusters from changing this server's listeners or identity.
+        let log = logs::capture(&self.lab.dir, name)?;
+        let mut cmd = Command::new(self.lab.bin.join(format!("{name}.exe")));
         for (key, _) in std::env::vars_os() {
             if key
                 .to_string_lossy()
@@ -34,7 +34,8 @@ impl Supervisor {
         }
         let child = cmd
             .args(component.args)
-            .current_dir(&self.cluster.dir)
+            .current_dir(&self.lab.dir)
+            .creation_flags(CREATE_NEW_PROCESS_GROUP)
             .env_remove("KUBECONFIG")
             .env("NO_PROXY", "127.0.0.1,localhost")
             .stdin(Stdio::null())
@@ -43,100 +44,116 @@ impl Supervisor {
             .spawn()
             .with_context(|| format!("start {name}"))?;
         println!("Started {name} (PID {}).", child.id());
-        self.children.push((name, child));
+        self.children.push((component, child));
         Ok(())
     }
 
-    fn stopped(&mut self) -> Result<bool> {
-        if self.stop.recv_timeout(Duration::from_millis(300)).is_ok() {
-            return Ok(true);
-        }
-        for (name, child) in &mut self.children {
-            if let Some(status) = child.try_wait()? {
-                bail!(
-                    "{name} exited with {status}. See {}",
-                    self.cluster.dir.join(format!("{name}.log")).display()
-                );
-            }
-        }
-        Ok(false)
+    fn interrupted(&self, delay: Duration) -> bool {
+        self.stop.recv_timeout(delay).is_ok() || self.lab.dir.join("stop").exists()
     }
 
-    fn wait_for_api(&mut self) -> Result<bool> {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        while !self.stopped()? {
-            let result = Command::new(self.bin.join("kubectl.exe"))
-                .arg("--kubeconfig")
-                .arg(self.cluster.config())
-                .args(["--request-timeout=3s", "get", "--raw=/readyz"])
-                .env("NO_PROXY", "127.0.0.1,localhost")
-                .output()?;
-            if result.status.success() && result.stdout == b"ok" {
-                return Ok(true);
+    fn monitor(&mut self) -> Result<()> {
+        let mut deadline = Instant::now() + Duration::from_secs(120);
+        let mut ready = false;
+        while !self.interrupted(Duration::from_millis(300)) {
+            let mut failed = None;
+            for (component, child) in &mut self.children {
+                if let Some(status) = child.try_wait()? {
+                    eprintln!(
+                        "{} exited with {status}. Check {}.log",
+                        component.name, component.name
+                    );
+                    failed = Some(component.name);
+                    break;
+                }
             }
-            if Instant::now() >= deadline {
-                bail!(
-                    "API readiness timeout. Check kube-apiserver.log. {}",
-                    String::from_utf8_lossy(&result.stderr)
+            if let Some(name) = failed {
+                let _ = fs::remove_file(self.lab.dir.join("ready"));
+                self.failures
+                    .retain(|t| t.elapsed() < Duration::from_secs(60));
+                ensure!(
+                    self.failures.len() < 3,
+                    "restart limit reached after failure of {name}"
                 );
+                self.failures.push_back(Instant::now());
+                self.shutdown();
+                if self.interrupted(Duration::from_secs(self.failures.len() as u64)) {
+                    return Ok(());
+                }
+                self.start(&ETCD)?;
+                self.start(&SERVER)?;
+                ready = false;
+                deadline = Instant::now() + Duration::from_secs(120);
+                continue;
+            }
+            if !ready {
+                ensure!(
+                    Instant::now() < deadline,
+                    "API readiness timeout. Check kube-apiserver.log"
+                );
+                if !self.lab.ready() {
+                    continue;
+                }
+                self.start(&CONTROLLER)?;
+                self.start(&SCHEDULER)?;
+                let mut info = format!("supervisor {}", std::process::id());
+                for (component, child) in &self.children {
+                    info.push_str(&format!("\n{} {}", component.name, child.id()));
+                }
+                fs::write(self.lab.dir.join("ready.new"), info)?;
+                fs::rename(self.lab.dir.join("ready.new"), self.lab.dir.join("ready"))?;
+                println!("API ready at {API}. Press Ctrl+C to stop.");
+                ready = true;
             }
         }
-        Ok(false)
+        Ok(())
     }
-}
 
-impl Drop for Supervisor {
-    fn drop(&mut self) {
-        // Ctrl+C is delivered to all processes sharing this console. Allow
-        // a short drain before enforcing shutdown, including on startup error.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        for (_, child) in self.children.iter_mut().rev() {
+    fn shutdown(&mut self) {
+        for (component, mut child) in self.children.drain(..).rev() {
+            if let Err(e) = windows::request_shutdown(&mut child) {
+                eprintln!("{e:#}");
+            }
+            let deadline = Instant::now() + Duration::from_secs(8);
             while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
-                std::thread::sleep(Duration::from_millis(50));
+                std::thread::sleep(Duration::from_millis(80));
             }
-            let _ = child.kill();
+            if matches!(child.try_wait(), Ok(None)) {
+                eprintln!("Forced stop of {}", component.name);
+                let _ = child.kill();
+            }
             let _ = child.wait();
         }
     }
 }
 
-pub fn run(bin: PathBuf, dir: PathBuf) -> Result<()> {
-    for name in ALL.iter().map(|c| c.name).chain(["kubectl"]) {
-        let exe = bin.join(format!("{name}.exe"));
-        ensure!(
-            exe.is_file(),
-            "missing {}. Run scripts/build.ps1 first",
-            exe.display()
-        );
+impl Drop for Supervisor {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.lab.dir.join("ready"));
+        self.shutdown();
     }
-    for port in PORTS {
-        TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-            .with_context(|| format!("loopback port {port} unavailable"))?;
-    }
+}
+
+pub fn run(lab: Lab) -> Result<()> {
+    lab.preflight(true)?;
     let (send, stop) = mpsc::channel();
     ctrlc::set_handler(move || {
         let _ = send.send(());
     })?;
-    let cluster = Cluster::open(dir)?;
-    // Closing this handle terminates the entire job, including this process.
-    // Keep it alive until Windows closes it at process exit.
+    let cluster = Cluster::open(lab.dir.clone())?;
+    for file in ["stop", "ready"] {
+        let _ = fs::remove_file(lab.dir.join(file));
+    }
+    // Early close would kill the supervisor itself. Windows owns cleanup at exit.
     std::mem::forget(windows::supervise_descendants()?);
     let mut host = Supervisor {
-        bin,
-        cluster,
+        lab,
+        _cluster: cluster,
         children: Vec::new(),
         stop,
+        failures: VecDeque::new(),
     };
     host.start(&ETCD)?;
     host.start(&SERVER)?;
-    if !host.wait_for_api()? {
-        return Ok(());
-    }
-    host.start(&CONTROLLER)?;
-    host.start(&SCHEDULER)?;
-    println!("API ready at {API}. There is no workload worker yet.");
-    println!("Kubeconfig: {}", host.cluster.config().display());
-    println!("Press Ctrl+C to stop.");
-    while !host.stopped()? {}
-    Ok(())
+    host.monitor()
 }

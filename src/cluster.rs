@@ -11,16 +11,21 @@ pub struct Cluster {
 }
 
 impl Cluster {
-    pub fn open(dir: PathBuf) -> Result<Self> {
+    pub fn prepare(dir: &std::path::Path) -> Result<()> {
         if !dir.try_exists()? {
-            windows::create_private_dir(&dir)?;
+            windows::create_private_dir(dir)?;
         } else {
             ensure!(
-                dir.join("pki/admin.conf").is_file(),
+                dir.join("pki/admin.conf").is_file() && dir.join("cluster.lock").is_file(),
                 "refusing to reuse an unrecognized state directory: {}",
                 dir.display()
             );
         }
+        Ok(())
+    }
+
+    pub fn open(dir: PathBuf) -> Result<Self> {
+        Self::prepare(&dir)?;
         let lock = File::options()
             .create(true)
             .truncate(false)
@@ -36,6 +41,7 @@ impl Cluster {
         Ok(Self { dir, _lock: lock })
     }
 
+    #[cfg(test)]
     pub fn config(&self) -> PathBuf {
         self.dir.join("pki/admin.conf")
     }

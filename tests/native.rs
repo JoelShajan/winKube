@@ -21,7 +21,7 @@ impl Lab {
         let bin = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/native");
         let state = root.join("test cluster");
         let supervisor = Command::new(env!("CARGO_BIN_EXE_winkube"))
-            .arg("up")
+            .args(["up", "--foreground"])
             .arg("--bin-dir")
             .arg(&bin)
             .arg("--state")

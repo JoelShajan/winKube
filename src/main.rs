@@ -1,47 +1,109 @@
 mod cluster;
 mod components;
 mod credentials;
+mod lifecycle;
+mod logs;
 mod supervisor;
 mod windows;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
+use lifecycle::Lab;
 use std::{env, path::PathBuf};
 
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
+    /// Use a dedicated state directory.
+    #[arg(long, global = true)]
+    state: Option<PathBuf>,
+    /// Directory containing the upstream executables.
+    #[arg(long, global = true)]
+    bin_dir: Option<PathBuf>,
     #[command(subcommand)]
     action: Action,
 }
 
 #[derive(Subcommand)]
 enum Action {
-    /// Run the local control plane in the foreground until Ctrl+C.
+    /// Start the control plane and wait for readiness.
     Up {
-        /// Dedicated cluster directory. Defaults to %LOCALAPPDATA%\winKube.
+        /// Stay in the console until Ctrl+C.
         #[arg(long)]
-        state: Option<PathBuf>,
-        /// Directory with the matching control plane executables and kubectl.
-        #[arg(long)]
-        bin_dir: Option<PathBuf>,
+        foreground: bool,
     },
+    /// Stop the control plane and retain cluster state.
+    Down,
+    /// Stop and start the control plane.
+    Restart,
+    /// Show the local API status and process IDs.
+    Status,
+    /// Check the installation, ports and active API.
+    Doctor,
+    /// Print recent component logs.
+    Logs {
+        #[arg(default_value = "supervisor")]
+        component: String,
+        #[arg(long, default_value_t=50, value_parser=clap::value_parser!(u32).range(1..=10000))]
+        tail: u32,
+    },
+    /// Archive the stopped database. The next start creates a new database.
+    Reset {
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Run the bundled client against this lab.
+    Kubectl {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<std::ffi::OsString>,
+    },
+    /// Print the winKube version.
+    Version,
 }
 
 fn main() -> Result<()> {
-    let Action::Up { state, bin_dir } = Cli::parse().action;
-    let dir = match state {
+    let cli = Cli::parse();
+    if matches!(cli.action, Action::Version) {
+        println!("winkube {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    let dir = match cli.state {
         Some(path) => path,
         None => {
             PathBuf::from(env::var_os("LOCALAPPDATA").context("specify --state")?).join("winKube")
         }
     };
-    let bin = match bin_dir {
+    let bin = match cli.bin_dir {
         Some(path) => path,
         None => env::current_exe()?
             .parent()
             .context("cannot locate executable")?
             .to_owned(),
     };
-    supervisor::run(std::path::absolute(bin)?, std::path::absolute(dir)?)
+    let lab = Lab {
+        bin: std::path::absolute(bin)?,
+        dir: std::path::absolute(dir)?,
+    };
+    match cli.action {
+        Action::Up { foreground: true } => supervisor::run(lab),
+        Action::Up { foreground: false } => lab.change(false, true),
+        Action::Down => lab.change(true, false),
+        Action::Restart => lab.change(true, true),
+        Action::Status => lab.status(),
+        Action::Doctor => lab.doctor(),
+        Action::Logs { component, tail } => logs::tail(&lab.dir, &component, tail as usize),
+        Action::Reset { yes } => {
+            ensure!(
+                yes,
+                "stop the cluster and pass reset --yes to archive {}",
+                lab.dir.display()
+            );
+            lab.reset()
+        }
+        Action::Kubectl { args } => {
+            let status = lab.client().args(args).status().context("start kubectl")?;
+            std::process::exit(status.code().unwrap_or(1));
+        }
+        Action::Version => unreachable!(),
+    }
 }

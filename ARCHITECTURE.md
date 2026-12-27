@@ -2,7 +2,7 @@
 
 ## Process boundary
 
-winKube runs in the foreground under the current Windows account. Each control plane component has its own process. No container runtime participates in startup.
+winKube runs in the background by default under the current Windows account. Each control plane component has its own process. No container runtime participates in startup.
 
 ```text
 winkube.exe
@@ -20,7 +20,7 @@ The supervisor places itself in a Windows Job Object before it starts child proc
 
 The launcher starts etcd and the API server. It checks `/readyz` through the matching kubectl with the local admin configuration. After the API responds, it starts the controllers and scheduler. API readiness only covers the server. The native test checks reconciliation and scheduling separately.
 
-An unexpected child exit ends the lab session. Ctrl+C reaches the console process group. The supervisor allows a short shutdown interval before it terminates remaining children.
+The launcher serializes lifecycle changes with a command lock. The supervisor watches for a stop request and sends Ctrl+Break to each child group in reverse order. After eight seconds it terminates an unresponsive child. If a component exits unexpectedly, the supervisor restarts the whole control plane. It permits three recoveries per minute. A new session rotates the last log. Each component also rotates at about 4 MiB.
 
 ## Source map
 
@@ -30,6 +30,8 @@ An unexpected child exit ends the lab session. Ctrl+C reaches the console proces
 | `src/components.rs` | Define component arguments and ports. |
 | `src/cluster.rs` | Own the state lock and publish credentials. |
 | `src/credentials.rs` | Issue certificates and write kubeconfigs. |
+| `src/lifecycle.rs` | Start the supervisor and coordinate user commands. |
+| `src/logs.rs` | Capture component output and rotate logs. |
 | `src/supervisor.rs` | Manage process lifetime and readiness. |
 | `src/windows.rs` | Encapsulate Windows ACLs and Job Objects. |
 | `upstream/go.mod` | Pin Go source versions for Windows builds. |

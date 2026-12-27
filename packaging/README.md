@@ -13,21 +13,20 @@ Open PowerShell in the extracted folder. For NuGet, open the tools directory. Ke
 .\winkube.exe up
 ```
 
-Wait for `API ready`. Open a second PowerShell window in the same folder. Connect the included kubectl to the local cluster.
+When the API is ready, run this command in the same window.
 
 ```powershell
-$env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
-.\kubectl.exe get --raw=/readyz
+.\winkube.exe kubectl get --raw=/readyz
 ```
 
-The API returns `ok`. Your default kubeconfig stays unchanged.
+The API returns `ok`. The bundled client uses the lab configuration. Your default kubeconfig stays unchanged.
 
 ## Inspect a Deployment
 
 ```powershell
-.\kubectl.exe create deployment demo --image=nginx:alpine
-.\kubectl.exe get deployment,replicaset,pod
-.\kubectl.exe describe pod -l app=demo
+.\winkube.exe kubectl create deployment demo --image=nginx:alpine
+.\winkube.exe kubectl get deployment,replicaset,pod
+.\winkube.exe kubectl describe pod -l app=demo
 ```
 
 The Pod stays **Pending**. This preview has no worker node to run containers. Check the Events section for the scheduler's explanation.
@@ -35,12 +34,22 @@ The Pod stays **Pending**. This preview has no worker node to run containers. Ch
 Remove the example when you finish.
 
 ```powershell
-.\kubectl.exe delete deployment demo
+.\winkube.exe kubectl delete deployment demo
 ```
 
-## Stop and restart
+## Manage the cluster
 
-Press Ctrl+C in the first window. Run `.\winkube.exe up` again to reopen the same cluster. Close the second window to clear the session setting.
+| Command | Effect |
+|---|---|
+| `winkube up` | Start in the background. Use `--foreground` for a console session. |
+| `winkube status` | Check the API and list the processes. |
+| `winkube restart` | Restart with the current database. |
+| `winkube down` | Stop and retain the data. |
+| `winkube doctor` | Check the installation and port availability. |
+| `winkube logs kube-apiserver --tail 20` | Show recent API logs. |
+| `winkube reset --yes` | Archive a stopped database in the state folder. The next start creates an empty cluster. |
+
+Use `.\winkube.exe` in the extracted folder if winKube is outside your PATH.
 
 winKube stores cluster data, logs and administrator keys in `%LOCALAPPDATA%\winKube`. Keep this folder private. For a separate lab, use `--state` with a new directory and use the kubeconfig path printed at startup.
 
