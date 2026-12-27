@@ -6,6 +6,8 @@ winKube runs a Kubernetes control plane directly on Windows. Use it to test mani
 |---|---|
 | Install winKube and connect kubectl | [Quick start](quick-start.md) |
 | Run a web server and forward two ports | [Deploy an application](workloads.md#deploy-an-application) |
+| Connect Pods by Service name | [Networking and DNS](networking.md) |
+| Compare published Linux measurements | [Linux reference data](linux-baseline.md) |
 | Run a task that exits | [Run a Job](workloads.md#run-a-job) |
 | Check startup measurements | [Startup performance](startup.md) |
 | Implement a runtime provider | [Runtime contract](runtime.md) |

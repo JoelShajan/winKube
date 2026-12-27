@@ -23,7 +23,7 @@ function Invoke-Kube {
     $result
 }
 function Get-Instances {
-    $ids=docker ps -a --no-trunc --filter "label=io.winkube.cluster=$owner" --format '{{.ID}}'
+    $ids=docker ps -a --no-trunc --filter "label=io.winkube.cluster=$owner" --filter "label=io.winkube.pod" --format '{{.ID}}'
     if ($LASTEXITCODE) {throw 'Cannot list Docker containers'}
     $ids
 }
@@ -39,7 +39,7 @@ function Wait-Replicas([int]$Count) {
                 if ($id -notin $ids -or $pod.spec.nodeName -ne 'winkube-local') {throw 'Pod backend mismatch'}
                 $info=(docker inspect $id | ConvertFrom-Json)[0]
                 if ($info.Config.Labels.'io.winkube.pod' -ne $pod.metadata.uid -or !$info.State.Running -or
-                    $info.NetworkSettings.Ports.'80/tcp'[0].HostIp -ne '127.0.0.1') {throw 'Container owner or port mismatch'}
+                    $info.NetworkSettings.Ports.'80/tcp' -or $info.NetworkSettings.Networks."winkube-$owner".IPAddress -ne $pod.status.podIP) {throw 'Container owner or port mismatch'}
             }
             Write-Host "Verified $Count ready Pods and matching Docker containers"
             return

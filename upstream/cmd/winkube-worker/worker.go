@@ -23,6 +23,7 @@ type route struct {
 }
 
 type worker struct {
+	network  *networking
 	owner    string
 	client   core.CoreV1Interface
 	backend  *contract.Provider

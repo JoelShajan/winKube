@@ -46,6 +46,10 @@ try {
     Write-Host "Building Kubernetes $version and etcd for Windows x64."
     go build -trimpath -buildvcs=false -mod=readonly -ldflags $flags -o "$output/" @packages
     if ($LASTEXITCODE) { throw 'Upstream build failed.' }
+    # The optional provider loads a static network helper into its private bridge.
+    $env:GOOS = 'linux'
+    go build -trimpath -buildvcs=false -mod=readonly -ldflags '-s -w' -o "$output/winkube-netd" ./cmd/winkube-netd
+    if ($LASTEXITCODE) { throw 'Network helper build failed.' }
     # Go names the etcd server executable after the module directory.
     Move-Item -LiteralPath (Join-Path $output 'server.exe') -Destination (Join-Path $output 'etcd.exe') -Force
     Copy-Item -LiteralPath (Join-Path $root 'target/release/winkube.exe') -Destination $output -Force

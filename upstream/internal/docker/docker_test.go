@@ -61,17 +61,17 @@ func TestDynamicPortMappings(t *testing.T) {
 	sb := &cri.PodSandboxConfig{}
 	im := imageInfo{}
 	im.Config.ExposedPorts = map[string]any{"2345/tcp": struct{}{}, "123/udp": struct{}{}}
-	_, published, err := bindings(sb, im)
-	if err != nil || len(published) != 1 || published["2345/tcp"] == nil {
-		t.Fatal(published, err)
+	ports, err := exposedPorts(sb, im)
+	if err != nil || len(ports) != 1 || ports["2345/tcp"] == nil {
+		t.Fatal(ports, err)
 	}
 	sb.PortMappings = []*cri.PortMapping{{ContainerPort: 8888}, {ContainerPort: 9000}}
-	_, published, err = bindings(sb, im)
-	if err != nil || len(published) != 2 || published["8888/tcp"] == nil || published["9000/tcp"] == nil {
-		t.Fatal(published, err)
+	ports, err = exposedPorts(sb, im)
+	if err != nil || len(ports) != 2 || ports["8888/tcp"] == nil || ports["9000/tcp"] == nil {
+		t.Fatal(ports, err)
 	}
 	sb.PortMappings[0].HostPort = 1234
-	if _, _, err := bindings(sb, im); err == nil {
+	if _, err := exposedPorts(sb, im); err == nil {
 		t.Fatal("host port override accepted")
 	}
 }

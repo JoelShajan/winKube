@@ -43,7 +43,6 @@ pub const SERVER: Component = Component {
         "--advertise-address=127.0.0.1",
         "--secure-port={api}",
         "--endpoint-reconciler-type=none",
-        "--service-cluster-ip-range=10.96.0.0/12",
         "--authorization-mode=Node,RBAC",
         "--anonymous-auth=false",
         "--client-ca-file=pki/ca.crt",

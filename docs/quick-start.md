@@ -10,11 +10,11 @@ Use winKube on Windows 11 x64. The control plane needs no container engine. The 
 4. Open a new PowerShell window.
 5. Run `winkube version`.
 
-For a portable installation, extract the ZIP. Keep the executables in the same folder. Open PowerShell in that folder. Use `.\winkube.exe` and `.\kubectl.exe` in place of `winkube` and `kubectl` below.
+For a portable installation, extract the ZIP. Keep all executables and the extensionless `winkube-netd` helper in the same folder. Open PowerShell in that folder. Use `.\winkube.exe` and `.\kubectl.exe` in place of `winkube` and `kubectl` below.
 
-## Upgrade from v0.5.0
+## Upgrade an older lab
 
-Stop the old cluster before installing the new version. Review its Pods and controllers before enabling the worker. v0.6.0 can run images that earlier versions rejected. Only run trusted manifests and images in a local lab.
+Stop the old cluster before installing the new version. Review its Pods and controllers before enabling the worker. The worker can run images that older versions rejected. A v0.6.0 lab retains its original Service range. Older labs share that range and cannot use overlapping bridges at the same time. Create new profiles for concurrent networked labs. Only run trusted manifests and images in a local lab.
 
 Use the installer with `--rollback` to switch back one installed version or `--uninstall` to remove the executables. Both operations keep cluster state. A rollback cannot add support for new manifests to an older worker.
 
@@ -55,6 +55,8 @@ winkube --cluster default kubectl get nodes
 ```
 
 With an active Docker worker, run `winkube --cluster default hello` to submit a temporary test Pod. The command prints its logs and deletes the Pod. The old standalone Podman demo is no longer available.
+
+See [networking](networking.md) to expose a Service and test DNS from a second Pod.
 
 ## Use a separate lab
 

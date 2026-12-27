@@ -107,7 +107,7 @@ Declare each TCP port you want to forward. For example, `18080:8000` maps local 
 | `resources.requests` | Tell the scheduler the resources the Pod needs. |
 | `resources.limits` | Set the container's CPU and memory limits. For example, `500m` is half a CPU and `128Mi` is 128 MiB. |
 
-If the manifest declares no ports, the Docker adapter uses TCP ports exposed by the image. A network probe can also supply a port. Explicitly declare every port you need. Docker publishes them to random loopback ports. HTTP, TCP and command probes are available. Use a readiness check that tests application behavior when a TCP connection alone is insufficient.
+If the manifest declares no ports, the Docker adapter uses TCP ports exposed by the image. A network probe can also supply a port. Explicitly declare every port you need. The Docker worker uses an internal stream for port forwarding and probes. HTTP, TCP and command probes are available. Use a readiness check that tests application behavior when a TCP connection alone is insufficient.
 
 ## Configuration and storage
 
@@ -121,6 +121,6 @@ The Windows test suite ran Nginx, Apache HTTP Server, Redis, PostgreSQL, MySQL, 
 
 ## Scope
 
-Use one application container per Pod. Run `winkube capabilities` to see the provider features. This release does not provide init containers, sidecars or privileged workloads. Host paths and persistent volume claims are unsupported. Use local TCP port forwarding for access. A Service object does not provide cluster routing or DNS. The Docker worker uses Linux x64 images, up to 64 loopback TCP port mappings per container, and no UDP forwarding. Use HTTP, TCP or exec probes. HTTPS and gRPC probes are outside this release. Use `kubectl logs` for the current attempt. Logs for a replaced container are not retained.
+Use one application container per Pod. Run `winkube capabilities` to see the provider features. This release does not provide init containers, sidecars or privileged workloads. Host paths and persistent volume claims are unsupported. See [networking](networking.md) for Pod IPs, Services and DNS. The Docker worker uses Linux x64 images and accepts up to 64 TCP port declarations for forwarding. Use HTTP, TCP or exec probes. HTTPS and gRPC probes are outside this release. Use `kubectl logs` for the current attempt. Logs for a replaced container are not retained.
 
 See [Troubleshooting](troubleshooting.md) if a Pod stays Pending or never becomes ready.

@@ -49,6 +49,13 @@ impl<'a> Authority<'a> {
 }
 
 pub fn generate(dir: &Path, endpoint: &str) -> Result<()> {
+    let port = endpoint
+        .rsplit_once(':')
+        .ok_or_else(|| anyhow::anyhow!("missing API port"))?
+        .1
+        .parse::<u16>()?;
+    let (cidr, service_ip) = service_range(port);
+    fs::write(dir.join("service-cidr"), cidr)?;
     let local = ["127.0.0.1", "localhost"];
     let etcd = Authority::new(dir, "etcd-ca")?;
     etcd.issue(
@@ -66,7 +73,7 @@ pub fn generate(dir: &Path, endpoint: &str) -> Result<()> {
             &[
                 "127.0.0.1",
                 "localhost",
-                "10.96.0.1",
+                &service_ip,
                 "kubernetes",
                 "kubernetes.default",
                 "kubernetes.default.svc",
@@ -139,4 +146,25 @@ pub fn worker(pki: &Path) -> Result<()> {
     fs::write(tmp.join("clients.crt"), bundle)?;
     fs::rename(tmp, destination)?;
     Ok(())
+}
+
+// Reserve the lower /24 for virtual Services. A provider can use the
+// adjacent /24 for workload addresses without sharing service addresses.
+pub fn service_range(port: u16) -> (String, String) {
+    let slot = port % 16384;
+    let prefix = format!("10.{}.{}", 128 + slot / 128, (slot % 128) * 2);
+    (format!("{prefix}.0/24"), format!("{prefix}.1"))
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::service_range;
+    #[test]
+    fn profile_ips_do_not_overlap() {
+        let (cidr, api) = service_range(16443);
+        assert_eq!(cidr, "10.128.118.0/24");
+        assert_eq!(api, "10.128.118.1");
+        assert_ne!(service_range(16444).0, cidr);
+        assert_eq!(service_range(16383).0, "10.255.254.0/24");
+    }
 }

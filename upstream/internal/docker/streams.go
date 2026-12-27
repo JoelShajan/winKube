@@ -27,13 +27,13 @@ func (d *dockerRuntime) Dial(ctx context.Context, id string, port int32) (net.Co
 	if err != nil {
 		return nil, err
 	}
-	for _, b := range i.NetworkSettings.Ports[fmt.Sprintf("%d/tcp", port)] {
-		if b.HostIP == "127.0.0.1" {
-			dialer := net.Dialer{Timeout: 3 * time.Second}
-			return dialer.DialContext(ctx, "tcp", net.JoinHostPort(b.HostIP, b.HostPort))
+	if d.bridge != nil {
+		if _, ok := i.NetworkSettings.Ports[fmt.Sprintf("%d/tcp", port)]; !ok {
+			return nil, fmt.Errorf("undeclared TCP port %d", port)
 		}
+		return d.bridgeDial(ctx, i.NetworkSettings.Networks[d.bridge.name].IPAddress, port)
 	}
-	return nil, fmt.Errorf("TCP port %d is not published. Declare containerPort in the Pod", port)
+	return nil, errors.New("Pod network not initialized")
 }
 
 func (d *dockerRuntime) Logs(ctx context.Context, id string, o contract.LogOptions, out io.Writer) error {
@@ -53,6 +53,9 @@ func (d *dockerRuntime) StreamExec(ctx context.Context, id string, command []str
 	if err := d.authorize(id); err != nil {
 		return 0, err
 	}
+	return d.stream(ctx, id, command, s)
+}
+func (d *dockerRuntime) stream(ctx context.Context, id string, command []string, s contract.Session) (int, error) {
 	if len(command) == 0 {
 		return 0, errors.New("command required")
 	}

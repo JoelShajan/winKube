@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/network"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -21,8 +22,11 @@ func (d *dockerRuntime) filter() string {
 func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainersRequest) (*cri.ListContainersResponse, error) {
 	var rows []struct {
 		ID, Image, ImageID, State string
-		Created                   int64
-		Labels                    map[string]string
+		NetworkSettings           struct {
+			Networks map[string]struct{ IPAddress string }
+		}
+		Created int64
+		Labels  map[string]string
 	}
 	if err := d.call(ctx, "GET", "/containers/json?all=1&filters="+d.filter(), nil, &rows); err != nil {
 		return nil, err
@@ -53,22 +57,20 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 		if f := r.Filter; f != nil && (f.Id != "" && f.Id != c.ID || f.PodSandboxId != "" && f.PodSandboxId != uid || f.State != nil && f.State.State != state) {
 			continue
 		}
-		res.Containers = append(res.Containers, &cri.Container{Id: c.ID, PodSandboxId: uid, Metadata: &cri.ContainerMetadata{Name: c.Labels["io.kubernetes.container.name"], Attempt: uint32(n)}, Labels: map[string]string{contract.PodUID: uid, contract.Cluster: d.owner}, Image: &cri.ImageSpec{Image: c.Image}, ImageRef: c.ImageID, CreatedAt: c.Created * 1e9, State: state})
+		res.Containers = append(res.Containers, &cri.Container{Id: c.ID, PodSandboxId: uid, Annotations: map[string]string{network.PodAddress: c.NetworkSettings.Networks[d.netName()].IPAddress}, Metadata: &cri.ContainerMetadata{Name: c.Labels["io.kubernetes.container.name"], Attempt: uint32(n)}, Labels: map[string]string{contract.PodUID: uid, contract.Cluster: d.owner}, Image: &cri.ImageSpec{Image: c.Image}, ImageRef: c.ImageID, CreatedAt: c.Created * 1e9, State: state})
 	}
 	return res, nil
 }
 
-func bindings(config *cri.PodSandboxConfig, image imageInfo) (map[string]any, map[string]any, error) {
+func exposedPorts(config *cri.PodSandboxConfig, image imageInfo) (map[string]any, error) {
 	ports := map[string]any{}
-	published := map[string]any{}
 	add := func(port int) {
 		key := strconv.Itoa(port) + "/tcp"
 		ports[key] = struct{}{}
-		published[key] = []any{map[string]string{"HostIp": "127.0.0.1", "HostPort": "0"}}
 	}
 	for _, p := range config.PortMappings {
 		if p.Protocol != cri.Protocol_TCP || p.ContainerPort < 1 || p.ContainerPort > 65535 || p.HostPort != 0 {
-			return nil, nil, errors.New("invalid TCP mapping")
+			return nil, errors.New("invalid TCP mapping")
 		}
 		add(int(p.ContainerPort))
 	}
@@ -83,9 +85,9 @@ func bindings(config *cri.PodSandboxConfig, image imageInfo) (map[string]any, ma
 		}
 	}
 	if len(ports) > 64 {
-		return nil, nil, errors.New("too many published ports")
+		return nil, errors.New("too many exposed ports")
 	}
-	return ports, published, nil
+	return ports, nil
 }
 
 func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContainerRequest) (*cri.CreateContainerResponse, error) {
@@ -104,12 +106,12 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	if im.Os != "linux" || im.Architecture != "amd64" {
 		return nil, errors.New("requires linux/amd64 image")
 	}
-	ports, bindings, err := bindings(sandbox, im)
+	ports, err := exposedPorts(sandbox, im)
 	if err != nil {
 		return nil, err
 	}
 	labels := map[string]string{ownerKey: d.owner, podKey: uid, restartKey: fmt.Sprint(cfg.Metadata.Attempt), "io.kubernetes.container.name": cfg.Metadata.Name}
-	host := map[string]any{"PortBindings": bindings, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
+	host := map[string]any{"SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
 		"LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "4m", "max-file": "2"}}}
 	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname}
 	if len(cfg.Command) > 0 {
@@ -159,6 +161,16 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		mounts = append(mounts, volumeMount(m.HostPath, m.ContainerPath, m.Readonly))
 	}
 	host["Mounts"] = mounts
+	if d.bridge == nil {
+		return nil, errors.New("Pod network not initialized")
+	} else {
+		host["NetworkMode"] = d.bridge.name
+		if dns := sandbox.DnsConfig; dns != nil {
+			host["Dns"] = dns.Servers
+			host["DnsSearch"] = dns.Searches
+			host["DnsOptions"] = dns.Options
+		}
+	}
 	body["HostConfig"] = host
 	var created struct{ ID string }
 	path := "/containers/create?name=" + url.QueryEscape("winkube-"+d.owner+"-"+uid)
@@ -213,7 +225,8 @@ type inspection struct {
 		StartedAt, FinishedAt time.Time
 	}
 	NetworkSettings struct {
-		Ports map[string][]struct{ HostIP, HostPort string }
+		Ports    map[string][]struct{ HostIP, HostPort string }
+		Networks map[string]struct{ IPAddress string }
 	}
 }
 

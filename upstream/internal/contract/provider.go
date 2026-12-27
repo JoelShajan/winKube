@@ -17,6 +17,7 @@ const Cluster = "io.winkube.cluster"
 const PodUID = "io.kubernetes.pod.uid"
 
 type Features struct {
+	PodNetwork, Services, DNS                                          bool
 	TCP, Exec, Volume, Files, Resources, RegistryAuth, SecurityContext bool
 }
 type LogOptions struct {

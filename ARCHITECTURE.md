@@ -59,6 +59,18 @@ The Rust supervisor has no image handling or Pod lifecycle policy. A separate cl
 
 See [startup measurements](docs/startup.md) for the latency comparison and method.
 
+## Service networking
+
+Kubernetes allocates Service addresses. Its EndpointSlice controller uses the Pod IP and readiness reported by the worker. During startup, the supervisor grants the node identity list access to Services and EndpointSlices. It does not pass administrator credentials to the provider.
+
+The worker builds a [network plan](upstream/internal/network/plan.go) after successful API and runtime inventory reads. Each endpoint must match a live Pod UID and its address in the selected lab. The plan includes DNS records and TCP or UDP destinations. Its types have no dependency on Docker or the Kubernetes client library.
+
+The [Docker provider](upstream/internal/docker/network.go) creates a bridge per cluster. A new profile derives a /23 bridge from its API port. Kubernetes uses the lower /24 as the Service range. The provider reserves a /25 in the upper half for dynamic workload addresses. The persisted Service range and API certificate survive restarts. A profile without a saved range retains the v0.6.0 range of 10.96.0.0/12. Overlapping bridges cannot run together.
+
+The provider imports the packaged [network helper](upstream/cmd/winkube-netd) into its Linux engine. Each helper runs as a non-root user with all capabilities dropped. It reads only a route snapshot. It has no Docker socket or Kubernetes credentials. The DNS helper handles the lab domain and forwards other queries to the Docker resolver. A Service helper owns each virtual address. Connections use round robin, or source-IP hashing for ClientIP affinity. A separate frontend maps NodePorts to Windows loopback.
+
+Application ports stay unpublished. Port forwarding and probes enter the bridge through a Docker exec stream in the network helper. This prevents Docker's host publication rules from exposing Pod ports to other bridge networks. The bridge is intended for trusted local workloads. It cannot enforce NetworkPolicy.
+
 ## Named clusters
 
 Each named profile stores its own TOML configuration and credentials. Its API port selects the first of three consecutive loopback ports. The background supervisor loads the same profile from its explicit state path. A Windows Job Object limits aggregate commit memory and CPU rate when requested. External engines stay outside that job.

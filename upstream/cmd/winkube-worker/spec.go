@@ -37,6 +37,9 @@ func validate(p *v1.Pod, f contract.Features) error {
 	if s.HostNetwork || s.HostPID || s.HostIPC || s.ShareProcessNamespace != nil || s.RuntimeClassName != nil || s.HostUsers != nil {
 		return errors.New("host namespaces and custom runtimes are unsupported")
 	}
+	if s.DNSConfig != nil || s.DNSPolicy == v1.DNSNone {
+		return errors.New("custom DNS settings are unsupported")
+	}
 	c := s.Containers[0]
 	if _, _, _, err := contract.Image(c.Image); err != nil {
 		return err
@@ -45,8 +48,14 @@ func validate(p *v1.Pod, f contract.Features) error {
 		return errors.New("lifecycle hooks, attached consoles and devices are unsupported")
 	}
 	for _, port := range c.Ports {
-		if port.HostPort != 0 || port.HostIP != "" || port.Protocol != v1.ProtocolTCP {
-			return errors.New("only loopback-published TCP ports are supported")
+		if port.HostPort != 0 || port.HostIP != "" || (port.Protocol != v1.ProtocolTCP && port.Protocol != v1.ProtocolUDP) {
+			return errors.New("only TCP and UDP container ports are supported")
+		}
+		if port.Protocol == v1.ProtocolUDP {
+			if !f.PodNetwork {
+				return capability(false, "UDP networking")
+			}
+			continue
 		}
 		if err := capability(f.TCP, "TCP"); err != nil {
 			return err
@@ -144,7 +153,9 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 		}
 	}
 	for _, port := range c.Ports {
-		add(port.ContainerPort)
+		if port.Protocol != v1.ProtocolUDP {
+			add(port.ContainerPort)
+		}
 	}
 	for _, pr := range []*v1.Probe{c.StartupProbe, c.ReadinessProbe, c.LivenessProbe} {
 		if pr != nil && pr.Exec == nil {

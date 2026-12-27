@@ -9,13 +9,19 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/docker"
+	"github.com/JoelShajan/winKube/internal/network"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
+	discoveryclient "k8s.io/client-go/kubernetes/typed/discovery/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/util/retry"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
@@ -53,7 +59,7 @@ func run(api, engine string, check, clean bool) error {
 		}
 		owner = fmt.Sprintf("%x", sha256.Sum256(ca))[:24]
 	}
-	initCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	initCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	var backend *contract.Provider
 	var err error
@@ -84,10 +90,40 @@ func run(api, engine string, check, clean bool) error {
 	if clean {
 		return w.cleanup(initCtx)
 	}
-	w.client, err = core.NewForConfig(&rest.Config{Host: api, Timeout: 10 * time.Second,
-		TLSClientConfig: rest.TLSClientConfig{CAFile: "pki/ca.crt", CertFile: "pki/worker/node.crt", KeyFile: "pki/worker/node.key"}})
+	clientConfig := &rest.Config{Host: api, Timeout: 10 * time.Second,
+		TLSClientConfig: rest.TLSClientConfig{CAFile: "pki/ca.crt", CertFile: "pki/worker/node.crt", KeyFile: "pki/worker/node.key"}}
+	w.client, err = core.NewForConfig(clientConfig)
 	if err != nil {
 		return err
+	}
+	if provider, ok := backend.Extensions.(network.Provider); ok {
+		cidr := "10.96.0.0/12"
+		if data, readErr := os.ReadFile("pki/service-cidr"); readErr == nil {
+			cidr = strings.TrimSpace(string(data))
+		} else if !os.IsNotExist(readErr) {
+			return readErr
+		}
+		prefix, err := netip.ParsePrefix(cidr)
+		if err != nil {
+			return err
+		}
+		uri, err := url.Parse(api)
+		if err != nil {
+			return err
+		}
+		port, err := strconv.Atoi(uri.Port())
+		if err != nil {
+			return err
+		}
+		discovery, err := discoveryclient.NewForConfig(clientConfig)
+		if err != nil {
+			return err
+		}
+		dns, err := provider.OpenNetwork(initCtx, cidr)
+		if err != nil {
+			return fmt.Errorf("open network: %w", err)
+		}
+		w.network = &networking{provider: provider, discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
 	}
 	server, err := w.server()
 	if err != nil {

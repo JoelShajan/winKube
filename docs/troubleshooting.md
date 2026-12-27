@@ -60,6 +60,10 @@ Check the container state and the Events section. Logs may be unavailable until 
 
 During a rolling update, `kubectl logs deployment/NAME` can select a Pod that is terminating. Run `kubectl get pods` and request the new Pod by name. For a script, wait for deletion of the old Pod before reading logs from the Deployment.
 
+## Service DNS or traffic fails
+
+Run `kubectl get pods -o wide` and `kubectl get endpointslices`. A Service needs a matching selector, a ready backend and a valid target port. Query DNS from a Pod. Windows does not use the lab DNS server. Check the worker log for subnet collisions, missing `winkube-netd` or an occupied NodePort. If two older clusters use the same Service range, stop one and create a new named profile.
+
 ## Port forwarding fails
 
 1. Check that the Pod is running.

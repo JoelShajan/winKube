@@ -1,0 +1,183 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/netip"
+	dedup "slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/JoelShajan/winKube/internal/network"
+	v1 "k8s.io/api/core/v1"
+	discovery "k8s.io/api/discovery/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	discoveryclient "k8s.io/client-go/kubernetes/typed/discovery/v1"
+	"k8s.io/utils/ptr"
+)
+
+type networking struct {
+	provider  network.Provider
+	discovery discoveryclient.DiscoveryV1Interface
+	dns       string
+	apiPort   int
+	cidr      netip.Prefix
+}
+
+func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods map[string]*v1.Pod) error {
+	if w.network == nil {
+		return nil
+	}
+	svcs, err := w.client.Services("").List(ctx, meta.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("list Services: %w", err)
+	}
+	slices, err := w.network.discovery.EndpointSlices("").List(ctx, meta.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("list EndpointSlices: %w", err)
+	}
+	plan := w.network.plan(svcs.Items, slices.Items, owned)
+	for uid, addr := range owned {
+		if addr != "" {
+			addAddress(plan.Records, strings.ReplaceAll(addr, ".", "-")+"."+pods[uid].Namespace+".pod."+network.Domain+".", addr)
+		}
+	}
+	return w.network.provider.ApplyNetwork(ctx, plan)
+}
+
+func addAddress(records map[string]network.Record, key, ip string) {
+	r := records[key]
+	for _, v := range r.Addresses {
+		if v == ip {
+			return
+		}
+	}
+	r.Addresses = append(r.Addresses, ip)
+	records[key] = r
+}
+
+func addLocation(records map[string]network.Record, key, host string, port int32) {
+	r := records[key]
+	target := network.Location{Target: host, Port: uint16(port)}
+	for _, v := range r.SRV {
+		if v == target {
+			return
+		}
+	}
+	r.SRV = append(r.SRV, target)
+	records[key] = r
+}
+
+// Only route to live instances owned by this lab. User-supplied slices
+// cannot redirect traffic to the Windows host or to another Docker network.
+func (n *networking) plan(services []v1.Service, slices []discovery.EndpointSlice, owned map[string]string) network.Plan {
+	p := network.Plan{Records: map[string]network.Record{}, Services: map[string][]network.Listener{}}
+	grouped := map[string][]*discovery.EndpointSlice{}
+	for i := range slices {
+		s := &slices[i]
+		if s.AddressType != discovery.AddressTypeIPv4 || s.DeletionTimestamp != nil {
+			continue
+		}
+		key := s.Namespace + "/" + s.Labels[discovery.LabelServiceName]
+		grouped[key] = append(grouped[key], s)
+	}
+	for _, svc := range services {
+		if svc.DeletionTimestamp != nil {
+			continue
+		}
+		name := svc.Name + "." + svc.Namespace + ".svc." + network.Domain + "."
+		if svc.Spec.Type == v1.ServiceTypeExternalName {
+			p.Records[name] = network.Record{Alias: strings.TrimSuffix(strings.ToLower(svc.Spec.ExternalName), ".") + "."}
+			continue
+		}
+		ip := svc.Spec.ClusterIP
+		headless := ip == v1.ClusterIPNone
+		if !headless {
+			addr, err := netip.ParseAddr(ip)
+			if err != nil || !n.cidr.Contains(addr) {
+				continue
+			}
+			addAddress(p.Records, name, ip)
+		}
+		key := svc.Namespace + "/" + svc.Name
+		var listeners []network.Listener
+		for _, sp := range svc.Spec.Ports {
+			if sp.Protocol != v1.ProtocolTCP && sp.Protocol != v1.ProtocolUDP {
+				continue
+			}
+			l := network.Listener{Port: sp.Port, Protocol: strings.ToLower(string(sp.Protocol)), NodePort: sp.NodePort, ClientIP: svc.Spec.SessionAffinity == v1.ServiceAffinityClientIP}
+			if key == "default/kubernetes" && sp.Port == 443 && sp.Protocol == v1.ProtocolTCP {
+				l.APIPort = n.apiPort
+			}
+			listeners = append(listeners, l)
+			if sp.Name != "" && !headless {
+				addLocation(p.Records, "_"+sp.Name+"._"+l.Protocol+"."+name, name, sp.Port)
+			}
+		}
+		for _, slice := range grouped[key] {
+			for _, ep := range slice.Endpoints {
+				if ptr.Deref(ep.Conditions.Terminating, false) || (!svc.Spec.PublishNotReadyAddresses && !ptr.Deref(ep.Conditions.Ready, true)) {
+					continue
+				}
+				if ep.TargetRef == nil || ep.TargetRef.Kind != "Pod" || ep.TargetRef.Namespace != svc.Namespace {
+					continue
+				}
+				for _, addr := range ep.Addresses {
+					if addr == "" || owned[string(ep.TargetRef.UID)] != addr {
+						continue
+					}
+					host := strings.ReplaceAll(addr, ".", "-") + "." + name
+					if ep.Hostname != nil {
+						host = *ep.Hostname + "." + name
+					}
+					if headless {
+						addAddress(p.Records, name, addr)
+						addAddress(p.Records, host, addr)
+					}
+					for _, port := range slice.Ports {
+						if port.Port == nil || *port.Port < 1 || *port.Port > 65535 {
+							continue
+						}
+						proto := ptr.Deref(port.Protocol, v1.ProtocolTCP)
+						for _, sp := range svc.Spec.Ports {
+							if sp.Name != ptr.Deref(port.Name, "") || proto != sp.Protocol {
+								continue
+							}
+							if headless {
+								if sp.Name != "" {
+									addLocation(p.Records, "_"+sp.Name+"._"+strings.ToLower(string(proto))+"."+name, host, *port.Port)
+								}
+								continue
+							}
+							for j := range listeners {
+								l := &listeners[j]
+								if l.Port == sp.Port && l.Protocol == strings.ToLower(string(proto)) && l.APIPort == 0 {
+									l.Destinations = append(l.Destinations, net.JoinHostPort(addr, strconv.Itoa(int(*port.Port))))
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if !headless && len(listeners) > 0 {
+			for j := range listeners {
+				sort.Strings(listeners[j].Destinations)
+				listeners[j].Destinations = dedup.Compact(listeners[j].Destinations)
+			}
+			p.Services[ip] = listeners
+		}
+	}
+	for _, r := range p.Records {
+		sort.Strings(r.Addresses)
+		sort.Slice(r.SRV, func(i, j int) bool {
+			if r.SRV[i].Target == r.SRV[j].Target {
+				return r.SRV[i].Port < r.SRV[j].Port
+			}
+			return r.SRV[i].Target < r.SRV[j].Target
+		})
+	}
+	return p
+}

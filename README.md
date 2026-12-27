@@ -1,58 +1,64 @@
 # winKube
 
-winKube is an open-source Kubernetes control plane that runs directly on Windows. Use standard kubectl to deploy a web server, scale replicas or run a batch Job.
+winKube is an open-source Kubernetes control plane that runs directly on Windows. Deploy applications with kubectl and connect them by Service name.
 
-The control plane runs without a VM. The optional Docker worker runs Linux x64 images in Docker Desktop. Use one application container per Pod.
+The control plane runs without a VM. The optional Docker worker uses Docker Desktop’s Linux engine for containers and networking.
 
-[Download v0.6.0](https://github.com/JoelShajan/winKube/releases/tag/v0.6.0) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.7.0](https://github.com/JoelShajan/winKube/releases/tag/v0.7.0) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Install on Windows 11 x64
 
-Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.6.0/winKube-0.6.0-windows-x64-setup.exe) or extract `winKube-0.6.0-windows-x64.zip`. Check the download against SHA256SUMS. The preview binaries are unsigned.
+Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.7.0/winKube-0.7.0-windows-x64-setup.exe) or extract `winKube-0.7.0-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
 
-Stop winKube before upgrading. **Review existing Pods before enabling the worker.** Workloads previously blocked by the Nginx restriction can now run. Use [a separate lab](docs/quick-start.md#use-a-separate-lab) for new experiments.
+Stop the previous version before upgrading. Keep `winkube-netd` with the other files. The worker uses it to create the lab network.
 
-## Start a Deployment
+## Connect two applications
 
-Start Docker Desktop in Linux container mode. Open PowerShell in the extracted folder. For an installed copy, omit the `.\` prefix.
+Start Docker Desktop in Linux container mode. Open PowerShell in the extracted folder. For an installed copy, omit the `.\` prefix. Run these commands in a lab where the names `web` and `client` are free.
+
+Deploy two Nginx replicas. Give them a stable Service address.
 
 ```powershell
 .\winkube.exe --cluster default up --engine docker
 $env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
-.\kubectl.exe create deployment web --image=httpd:alpine
+.\kubectl.exe create deployment web --image=nginx:alpine --replicas=2 --port=80
 .\kubectl.exe rollout status deployment/web
+.\kubectl.exe expose deployment web --port=8081 --target-port=80
 ```
 
-Forward a local port to the application.
+Send an HTTP request from a separate Pod.
 
 ```powershell
-.\kubectl.exe port-forward deployment/web 8080:80
+.\kubectl.exe run client --image=busybox:1.37 --restart=Never --command -- sleep 3600
+.\kubectl.exe wait pod/client --for=condition=Ready --timeout=120s
+.\kubectl.exe exec client -- wget -qO- http://web:8081
 ```
 
-Open [localhost:8080](http://localhost:8080). Press Ctrl+C to stop forwarding. The Deployment continues running.
+Look for **Welcome to nginx!** The client resolves `web` through cluster DNS. The Service routes port 8081 to port 80 on a ready Pod.
 
 ```powershell
-.\kubectl.exe logs deployment/web --tail=20
-.\kubectl.exe scale deployment/web --replicas=3
-.\kubectl.exe rollout status deployment/web
-.\kubectl.exe get pods
+.\kubectl.exe get pods -o wide
+.\kubectl.exe get service web
+.\kubectl.exe get endpointslices -l kubernetes.io/service-name=web
 ```
 
-Expect three ready Pods. Remove the example and stop the cluster.
+The Service keeps its address when Pods change. To open the site from Windows, run `.\kubectl.exe port-forward service/web 8080:8081`. Visit [localhost:8080](http://localhost:8080) and press Ctrl+C to stop forwarding.
+
+Remove the example and stop the cluster.
 
 ```powershell
+.\kubectl.exe delete service web
+.\kubectl.exe delete pod client
 .\kubectl.exe delete deployment web
 .\winkube.exe --cluster default down
 ```
 
-Close the window to clear the session setting. Cluster data and keys stay in `%LOCALAPPDATA%\winKube`. Keep this folder private.
+Close the PowerShell window to clear the session setting. Cluster data and keys stay in `%LOCALAPPDATA%\winKube`. Keep this folder private.
 
-## Use your own image
+## Scope
 
-Specify a local image, registry tag or digest. Declare the TCP ports you want to forward. For a local build, set `imagePullPolicy: Never`. Use `winkube capabilities` to check provider features.
+Use trusted Linux x64 images. Each Pod runs one application container. The Docker worker supports IPv4 Pod traffic, ClusterIP, headless Services and local NodePort access. It does not provide a cloud load balancer, NetworkPolicy enforcement, persistent volumes or host mounts.
 
-Use trusted images and disposable data. The worker supports ordinary single-container Pods. It does not provide Service routing, cluster DNS, persistent volumes, privileged workloads or host mounts.
+See the [networking guide](docs/networking.md) for DNS names and port access. See [workload examples](docs/workloads.md) and [troubleshooting](docs/troubleshooting.md).
 
-See [workloads](docs/workloads.md) for a two-port Python Deployment and a Job that reads a Secret. See [troubleshooting](docs/troubleshooting.md) for diagnostics.
-
-This Windows x64 preview includes Kubernetes and kubectl v1.37.4 with etcd v3.7.0. Use it for local development. Upstream [Kubernetes supports Linux control planes](https://kubernetes.io/docs/concepts/windows/intro/).
+This Windows preview includes Kubernetes and kubectl v1.37.4 with etcd v3.7.0. Use it for local development.

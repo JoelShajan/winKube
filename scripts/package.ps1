@@ -20,6 +20,7 @@ try {
     }
     if ((Get-FileHash $nuget).Hash -ne $expected) { throw 'Unexpected NuGet CLI checksum.' }
     foreach ($tool in $tools) { Copy-Item -LiteralPath "$bin/$tool.exe" -Destination $stage }
+    Copy-Item -LiteralPath "$bin/winkube-netd" -Destination $stage
     Copy-Item -LiteralPath "$root/LICENSE","$root/packaging/README.md" -Destination $stage
     & "$PSScriptRoot/notices.ps1" -Bin $bin -Destination "$stage/THIRD-PARTY-NOTICES.txt"
     $zip = Join-Path $out "winKube-$version-windows-x64.zip"

@@ -2,7 +2,9 @@
 
 The v0.6.0 launcher checks the Kubernetes API over mutual TLS. It no longer starts kubectl for each readiness probe. It starts the Docker worker while the default service account is being prepared. If the account is missing, the launcher asks the API to create it. A successful start still requires a ready API, the default account and any requested worker.
 
-## Measurements
+## Measurements for v0.5.0 and v0.6.0
+
+These results predate the v0.7.0 network helpers. See the [Linux reference data](linux-baseline.md) for published measurements and comparison limits.
 
 Times below are from one Windows x64 development PC. Both builds used Kubernetes v1.37.4. Docker Desktop was already running. The fresh run used an empty database in a new profile. The warm result is the mean of the next three starts after stopping that profile. Each mode also had one call while the cluster was running.
 

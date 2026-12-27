@@ -66,6 +66,36 @@ impl Probe {
         matches!(self.status("GET", "/readyz", ""), Ok(200))
     }
 
+    // The worker needs read-only discovery. Its node certificate continues
+    // to govern all Pod and Node writes.
+    pub fn network_access(&self) -> Result<bool> {
+        const BASE: &str = "/apis/rbac.authorization.k8s.io/v1";
+        let role = serde_json::json!({
+            "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole",
+            "metadata":{"name":"winkube-network-reader"},
+            "rules":[
+                {"apiGroups":[""],"resources":["services"],"verbs":["list"]},
+                {"apiGroups":["discovery.k8s.io"],"resources":["endpointslices"],"verbs":["list"]}
+            ]
+        });
+        let binding = serde_json::json!({
+            "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRoleBinding",
+            "metadata":{"name":"winkube-network-reader"},
+            "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"winkube-network-reader"},
+            "subjects":[{"apiGroup":"rbac.authorization.k8s.io","kind":"User","name":"system:node:winkube-local"}]
+        });
+        for (collection, resource) in [("clusterroles", role), ("clusterrolebindings", binding)] {
+            let path = format!("{BASE}/{collection}");
+            if !matches!(
+                self.status("POST", &path, &resource.to_string())?,
+                201 | 409
+            ) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub fn default_account(&self) -> bool {
         const ACCOUNT: &str = "/api/v1/namespaces/default/serviceaccounts/default";
         match self.status("GET", ACCOUNT, "") {

@@ -12,6 +12,7 @@
 
 Build a native Windows control plane. Run upstream components as Windows processes. Keep the control plane outside containers. The control plane must work without a VM, WSL or Docker.
 Keep winELF independent. Keep Pod translation, probes and reconciliation in the worker. Use the CRI v1 service contracts under upstream/internal/contract. Isolate Docker access in its provider. Never put image-specific logic in the worker or supervisor. Examples belong in manifests.
+Keep Service discovery and DNS planning independent of the provider. Test Pod IP and Service isolation across two simultaneous labs.
 Run the packaged Docker workload suite on an isolated Windows profile. Keep user clusters running. Test provider capabilities and reject unsupported settings explicitly.
 
 ## Development

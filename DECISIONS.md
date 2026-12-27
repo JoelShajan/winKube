@@ -77,3 +77,13 @@ Use the existing cluster keys to query the loopback API over verified TLS. The c
 ## 015 · Use the normal worker for the smoke test
 
 Replace the separate Hello World execution path from 009 with a manifest. The old experimental Podman shortcut cannot provide the full worker contract. Require an explicitly enabled worker. Do not start pending user workloads as a side effect of the smoke test.
+
+## 016 · Plan networking in the worker
+
+Use Kubernetes EndpointSlices for Service membership. Check endpoint identities against the provider inventory before routing traffic. Give providers a complete desired network plan. A future winELF provider can implement address allocation and routing directly, independent of Docker's Linux helpers.
+
+## 017 · Use explicit IPv4 addresses on a private bridge
+
+Assign real Pod addresses and make the Kubernetes ClusterIP reachable inside the lab. Use separate address blocks for new profiles. Keep the existing Service range for upgrades. This preserves Service addresses but limits concurrent legacy labs.
+
+A published Docker application port allowed traffic across two test bridges. Keep workload ports and ClusterIPs unpublished. Use a separate frontend for NodePort traffic and a provider stream for forwarding and probes. This adds helper processes and keeps administration off the application network.

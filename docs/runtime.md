@@ -20,11 +20,19 @@ The worker uses generated [CRI v1](https://kubernetes.io/docs/concepts/container
 |---|---|
 | Rust launcher | Process supervision, cluster identity and startup checks |
 | [Worker](../upstream/cmd/winkube-worker) | Pod translation, restart policy, probes, scheduling status and Kubernetes streaming endpoints |
-| [Docker adapter](../upstream/internal/docker) | Image handling, container operations, Docker volumes and loopback port bindings |
+| [Docker adapter](../upstream/internal/docker) | Image handling, container operations, Docker volumes and the network data plane |
 
 The worker calls Version and Status, ImageStatus and PullImage, sandbox run/list/stop/remove, container create/start/list/status/stop/remove and ExecSync. Unused RPCs return Unimplemented. This subset cannot act as a drop-in runtime for an arbitrary kubelet.
 
 The standard CRI stream handoff and log-file contract need more integration for an external runtime. For now the worker uses provider extensions to read logs, execute interactive commands, connect to a TCP port and stage files. The Kubernetes API proxy authenticates to the worker with a separate client certificate.
+
+## Network provider
+
+The optional [network.Provider](../upstream/internal/network/plan.go) interface has no Docker dependency. The worker resolves Kubernetes Services and EndpointSlices into a full snapshot. The provider configures Pod networking and returns Pod addresses through CRI container annotations. The worker publishes these addresses in Pod status.
+
+Implement `OpenNetwork` to return the DNS server for a lab. Accept the sandbox DNS settings and attach the workload to the lab. Supply `network.PodAddress` on each live instance. Implement `ApplyNetwork` to replace routes and records, including deletions. Apply a snapshot only after successful discovery. `CloseNetwork` removes only resources owned by this cluster and must tolerate a repeated call.
+
+The Docker implementation uses the bundled Linux helper. A future winELF provider can use its own TCP/IP stack and consume the same plan without running that helper. Report supported features in `Capabilities()`.
 
 ## Add a provider
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/network"
 	v1 "k8s.io/api/core/v1"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
@@ -23,6 +24,9 @@ func (w *worker) start(ctx context.Context, p *v1.Pod, attempt uint32) *failure 
 	cfg := plan.config
 	cfg.Labels[contract.Cluster] = w.owner
 	plan.sandbox.Labels[contract.Cluster] = w.owner
+	if w.network != nil && p.Spec.DNSPolicy != v1.DNSDefault {
+		plan.sandbox.DnsConfig = &cri.DNSConfig{Servers: []string{w.network.dns}, Searches: []string{p.Namespace + ".svc." + network.Domain, "svc." + network.Domain, network.Domain}, Options: []string{"ndots:5"}}
+	}
 	ref := cfg.Image
 	available := false
 	if plan.policy != v1.PullAlways {
@@ -166,6 +170,11 @@ func (w *worker) cleanup(ctx context.Context) error {
 	for uid, id := range boxes {
 		if err := w.release(ctx, instances[uid], id, 0); err != nil {
 			log.Printf("remove sandbox %s: %v", uid, err)
+			failures = append(failures, err)
+		}
+	}
+	if provider, ok := w.backend.Extensions.(network.Provider); ok {
+		if err := provider.CloseNetwork(ctx); err != nil {
 			failures = append(failures, err)
 		}
 	}

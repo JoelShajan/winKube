@@ -27,6 +27,7 @@ const (
 )
 
 type dockerRuntime struct {
+	bridge *bridge
 	cri.UnimplementedRuntimeServiceServer
 	cri.UnimplementedImageServiceServer
 	mu        sync.Mutex
@@ -134,7 +135,7 @@ func (d *dockerRuntime) Capabilities() contract.Features { return Features() }
 
 // Features describes the adapter, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 func (d *dockerRuntime) Version(context.Context, *cri.VersionRequest) (*cri.VersionResponse, error) {
 	return &cri.VersionResponse{Version: "0.1.0", RuntimeName: "docker", RuntimeVersion: "1.47", RuntimeApiVersion: "v1"}, nil

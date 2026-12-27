@@ -1,0 +1,71 @@
+# Connect Pods with Services and DNS
+
+Start a [Docker-backed lab](quick-start.md) and connect kubectl. The app and client below must be in the same lab. Use names that are free in your namespace.
+
+## Send a request from a second Pod
+
+```powershell
+kubectl create deployment web --image=nginx:alpine --replicas=2 --port=80
+kubectl rollout status deployment/web
+kubectl expose deployment web --port=8081 --target-port=80
+kubectl run client --image=busybox:1.37 --restart=Never --command -- sleep 3600
+kubectl wait pod/client --for=condition=Ready --timeout=120s
+kubectl exec client -- wget -qO- http://web:8081
+```
+
+The client should print the Nginx welcome page. The Service maps port 8081 to port 80. A new TCP connection selects a ready endpoint. An existing connection stays with its backend.
+
+```powershell
+kubectl get pods -o wide
+kubectl get svc web
+kubectl get endpointslices -l kubernetes.io/service-name=web
+```
+
+Compare the Pod IPs with the EndpointSlice addresses. Run `kubectl scale deployment/web --replicas=3` and check them again. The ClusterIP remains stable. The endpoints can change.
+
+## Choose an address
+
+| From | Address | Use |
+|---|---|---|
+| Pod in the same namespace | `web:8081` | Normal application traffic |
+| Pod in another namespace | `web.default:8081` | Reach a Service in the default namespace |
+| Pod in any namespace | `web.default.svc.cluster.local:8081` | Use a fully qualified name |
+| Pod in the same lab | Pod IP and port 80 | Reach one instance directly while that IP is valid |
+| Windows | `kubectl port-forward service/web 8080:8081` | Open localhost:8080 until Ctrl+C |
+
+Use a headless Service with `clusterIP: None` to discover individual backend addresses. Named ports have SRV records. ExternalName creates a CNAME. ClusterFirst Pods use the namespace search path. With `dnsPolicy: Default`, the Docker provider keeps the runtime resolver.
+
+## Access a NodePort
+
+```powershell
+kubectl expose deployment web --name=browser --type=NodePort --port=80
+$port = kubectl get service browser -o 'jsonpath={.spec.ports[0].nodePort}'
+Invoke-WebRequest -NoProxy "http://127.0.0.1:$port/"
+```
+
+Allow time for the Service to appear. NodePorts bind to Windows loopback. If the port is busy, remove the Service and request another port. To diagnose a failed connection, run `winkube logs winkube-worker`. Normal Pod and ClusterIP addresses are internal to the lab.
+
+## Remove the example
+
+```powershell
+kubectl delete service web browser --ignore-not-found
+kubectl delete deployment web
+kubectl delete pod client --grace-period=1
+```
+
+Run `winkube down` to stop the selected lab. This removes the managed runtime resources, including the private bridge, DNS and relay containers. It retains Kubernetes objects and cluster keys.
+
+## Limits
+
+- IPv4, one local worker and one application container per Pod. Use TCP or request/reply UDP. The UDP relay handles one response per datagram. Port forwarding uses TCP.
+- The worker accepts EndpointSlice destinations only for live Pods owned by the lab. Selectorless external IP endpoints, NetworkPolicy enforcement and an external LoadBalancer are unsupported.
+- A Service relay terminates the client connection. Backends see the relay's source address. ClientIP affinity uses a stable hash while the endpoint set is unchanged.
+- All Pods on a lab bridge can contact each other. Namespaces separate names and API objects. Use separate labs for network separation. Do not run hostile code.
+- The Docker worker imports the bundled Linux x64 `winkube-netd` helper. Expect a DNS container, a small relay per ClusterIP and one additional frontend if you use NodePorts. The control plane remains on Windows.
+- The API Service requires valid client credentials. winKube omits the automatic projected service account volume. Do not put your administrator kubeconfig into a workload.
+
+## Cluster address ranges
+
+New labs use a separate Service range based on their API port. The bridge must not overlap another Docker network or an important VPN route. If it does, create a profile with a different API port. An existing v0.6.0 lab retains 10.96.0.0/12. Start one older networked lab at a time. Stop the old version before upgrading.
+
+See the [Kubernetes Service guide](https://kubernetes.io/docs/concepts/services-networking/service/) and [DNS record reference](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/) for the upstream model.

@@ -11,7 +11,7 @@ function Add-LicenseText([string]$Name, [string]$Folder) {
 }
 
 $env:GOTOOLCHAIN = 'go1.26.10'
-$modules = foreach ($exe in Get-ChildItem "$Bin/*.exe" -Exclude winkube.exe) {
+$modules = foreach ($exe in Get-ChildItem -LiteralPath $Bin -File | Where-Object { $_.Name -eq 'winkube-netd' -or ($_.Extension -eq '.exe' -and $_.Name -ne 'winkube.exe') }) {
     foreach ($line in (go version -m $exe.FullName)) {
         if ($line -match '^\s+(mod|dep)\s+(\S+)\s+(v\S+)') { "$($Matches[2])@$($Matches[3])" }
     }

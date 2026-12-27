@@ -37,6 +37,15 @@ impl Supervisor {
             .iter()
             .map(|arg| self.lab.profile.render(arg))
             .collect();
+        if name == SERVER.name {
+            let path = self.lab.dir.join("pki/service-cidr");
+            let cidr = if path.try_exists()? {
+                fs::read_to_string(path)?
+            } else {
+                "10.96.0.0/12".to_string()
+            };
+            arguments.push(format!("--service-cluster-ip-range={}", cidr.trim()));
+        }
         if let Some(backend) = self.lab.backend {
             if name == SERVER.name {
                 arguments.retain(|s| !s.starts_with("--client-ca-file="));
@@ -127,6 +136,9 @@ impl Supervisor {
                 if let Some(engine) = self.lab.backend
                     && self.children.len() == ALL.len()
                 {
+                    if !probe.network_access()? {
+                        continue;
+                    }
                     let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
                     fs::write(self.lab.dir.join("worker.session"), engine.name())?;
                     self.start(&crate::worker::COMPONENT)?;

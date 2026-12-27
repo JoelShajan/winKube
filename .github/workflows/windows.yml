@@ -61,10 +61,10 @@ jobs:
       - name: Check worker formatting and runtime contracts
         working-directory: upstream
         run: |
-          if (gofmt -l cmd/winkube-worker internal) { throw 'Run gofmt on the worker.' }
-          go test -trimpath -mod=readonly -count=1 ./cmd/winkube-worker ./internal/...
+          if (gofmt -l cmd internal) { throw 'Run gofmt on the worker.' }
+          go test -trimpath -mod=readonly -count=1 ./cmd/... ./internal/...
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go vet -mod=readonly ./cmd/winkube-worker ./internal/...
+          go vet -mod=readonly ./cmd/... ./internal/...
       - name: Compile native binaries
         run: ./scripts/build.ps1
       - name: Verify authentication, reconciliation, scheduling and recovery

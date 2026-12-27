@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/JoelShajan/winKube/internal/network"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -113,7 +114,13 @@ func (w *worker) reconcile(ctx context.Context) error {
 	w.mu.Lock()
 	w.routes = routes
 	w.mu.Unlock()
-	return nil
+	owned := map[string]string{}
+	for uid, i := range live {
+		if p := pods[uid]; p != nil && p.DeletionTimestamp == nil && i.State == cri.ContainerState_CONTAINER_RUNNING {
+			owned[uid] = i.Annotations[network.PodAddress]
+		}
+	}
+	return w.syncNetwork(ctx, owned, pods)
 }
 
 func (w *worker) retire(p *v1.Pod, i *cri.Container, box string) error {
@@ -144,6 +151,15 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, s *slot, i *cri.Contain
 	count := prev.RestartCount
 	if s.last == nil {
 		s.last = prev.LastTerminationState.Terminated
+	}
+	if i != nil && i.State == cri.ContainerState_CONTAINER_RUNNING && i.Annotations[network.PodAddress] != p.Status.PodIP {
+		p.Status.PodIP = i.Annotations[network.PodAddress]
+		p.Status.PodIPs = nil
+		if p.Status.PodIP != "" {
+			p.Status.PodIPs = []v1.PodIP{{IP: p.Status.PodIP}}
+		}
+		// Ensure a changed address is sent even when readiness did not change.
+		p.Status.HostIP = ""
 	}
 	status := v1.ContainerStatus{Name: c.Name, Image: c.Image, RestartCount: count}
 	waiting := func(reason, message string) error {
@@ -285,7 +301,7 @@ func (w *worker) report(ctx context.Context, p *v1.Pod, status v1.ContainerStatu
 		conditions = append(conditions, v)
 	}
 	statuses := []v1.ContainerStatus{status}
-	if reflect.DeepEqual(p.Status.Conditions, conditions) && reflect.DeepEqual(p.Status.ContainerStatuses, statuses) && p.Status.Phase == phase {
+	if reflect.DeepEqual(p.Status.Conditions, conditions) && reflect.DeepEqual(p.Status.ContainerStatuses, statuses) && p.Status.Phase == phase && p.Status.HostIP != "" {
 		return nil
 	}
 	p.Status.Conditions = conditions

@@ -182,12 +182,18 @@ pub fn create(
         .context("another cluster is being created")?;
     let path = root.join(format!("lab-{name}"));
     ensure!(!path.try_exists()?, "cluster {name} already exists");
-    let used: Vec<_> = profiles()?.iter().flat_map(|(_, p)| p.ports()).collect();
-    let available =
-        |base: u16| (1024..=65533).contains(&base) && (base..=base + 2).all(|p| !used.contains(&p));
+    let existing = profiles()?;
+    let used: Vec<_> = existing.iter().flat_map(|(_, p)| p.ports()).collect();
+    let available = |base: u16| {
+        (1024..=65533).contains(&base)
+            && (base..=base + 2).all(|p| !used.contains(&p))
+            && existing
+                .iter()
+                .all(|(_, p)| p.api_port % 16384 != base % 16384)
+    };
     let base = match api {
         Some(v) if available(v) => v,
-        Some(_) => bail!("three consecutive unreserved ports required"),
+        Some(_) => bail!("choose three consecutive free ports and a distinct network slot"),
         None => (17000..49000)
             .step_by(3)
             .find(|p| available(*p))
