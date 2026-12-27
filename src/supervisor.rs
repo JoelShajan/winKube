@@ -21,7 +21,7 @@ struct Supervisor {
 impl Supervisor {
     fn start(&mut self, component: &'static Component) -> Result<()> {
         let name = component.name;
-        let log = logs::capture(&self.lab.dir, name)?;
+        let log = logs::capture(&self.lab.dir, name, self.lab.profile.log_mib)?;
         let mut cmd = Command::new(self.lab.bin.join(format!("{name}.exe")));
         for (key, _) in std::env::vars_os() {
             if key
@@ -33,7 +33,12 @@ impl Supervisor {
             }
         }
         let child = cmd
-            .args(component.args)
+            .args(
+                component
+                    .args
+                    .iter()
+                    .map(|arg| self.lab.profile.render(arg)),
+            )
             .current_dir(&self.lab.dir)
             .creation_flags(CREATE_NEW_PROCESS_GROUP)
             .env_remove("KUBECONFIG")
@@ -94,15 +99,40 @@ impl Supervisor {
                 if !self.lab.ready() {
                     continue;
                 }
-                self.start(&CONTROLLER)?;
-                self.start(&SCHEDULER)?;
+                if self.children.len() < ALL.len() {
+                    self.start(&CONTROLLER)?;
+                    self.start(&SCHEDULER)?;
+                }
+                // The API can be ready before the service account controller
+                // creates the default identity required for Pod admission.
+                if !self
+                    .lab
+                    .client()
+                    .args([
+                        "--request-timeout=3s",
+                        "get",
+                        "serviceaccount/default",
+                        "-n",
+                        "default",
+                        "-o",
+                        "name",
+                    ])
+                    .output()?
+                    .status
+                    .success()
+                {
+                    continue;
+                }
                 let mut info = format!("supervisor {}", std::process::id());
                 for (component, child) in &self.children {
                     info.push_str(&format!("\n{} {}", component.name, child.id()));
                 }
                 fs::write(self.lab.dir.join("ready.new"), info)?;
                 fs::rename(self.lab.dir.join("ready.new"), self.lab.dir.join("ready"))?;
-                println!("API ready at {API}. Press Ctrl+C to stop.");
+                println!(
+                    "API ready at {}. Press Ctrl+C to stop.",
+                    self.lab.profile.endpoint()
+                );
                 ready = true;
             }
         }
@@ -145,7 +175,7 @@ pub fn run(lab: Lab) -> Result<()> {
         let _ = fs::remove_file(lab.dir.join(file));
     }
     // Early close would kill the supervisor itself. Windows owns cleanup at exit.
-    std::mem::forget(windows::supervise_descendants()?);
+    std::mem::forget(windows::supervise_descendants(&lab.profile)?);
     let mut host = Supervisor {
         lab,
         _cluster: cluster,

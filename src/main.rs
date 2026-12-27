@@ -1,9 +1,12 @@
 mod cluster;
 mod components;
 mod credentials;
+mod engine;
+mod hello;
 mod kubeconfig;
 mod lifecycle;
 mod logs;
+mod profile;
 mod supervisor;
 mod windows;
 
@@ -18,6 +21,9 @@ struct Cli {
     /// Use a dedicated state directory.
     #[arg(long, global = true)]
     state: Option<PathBuf>,
+    /// Override the selected cluster for this command.
+    #[arg(long, global = true, conflicts_with = "state")]
+    cluster: Option<String>,
     /// Directory containing the upstream executables.
     #[arg(long, global = true)]
     bin_dir: Option<PathBuf>,
@@ -27,6 +33,20 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Create an isolated cluster profile.
+    Create {
+        name: String,
+        #[arg(long)]
+        api_port: Option<u16>,
+        #[arg(long)]
+        cpu_percent: Option<u32>,
+        #[arg(long)]
+        memory_mib: Option<usize>,
+    },
+    /// Show the configured clusters.
+    List,
+    /// Select the cluster used by winkube commands.
+    Use { name: String },
     /// Start the control plane and wait for readiness.
     Up {
         /// Stay in the console until Ctrl+C.
@@ -37,6 +57,11 @@ enum Action {
     Down,
     /// Stop and start the control plane.
     Restart,
+    /// Schedule and run a single Hello World container.
+    Hello {
+        #[arg(long, value_enum,default_value_t=engine::Engine::Docker)]
+        engine: engine::Engine,
+    },
     /// Show the local API status and process IDs.
     Status,
     /// Check the installation, ports and active API.
@@ -68,12 +93,25 @@ fn main() -> Result<()> {
         println!("winkube {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    let standard = cli.state.is_none() && cli.bin_dir.is_none();
-    let dir = match cli.state {
-        Some(path) => path,
-        None => {
-            PathBuf::from(env::var_os("LOCALAPPDATA").context("specify --state")?).join("winKube")
-        }
+    let (dir, default_profile) = match cli.state {
+        Some(path) => (path, false),
+        None => match &cli.action {
+            Action::Create {
+                name,
+                api_port,
+                cpu_percent,
+                memory_mib,
+            } => return profile::create(name.clone(), *api_port, *cpu_percent, *memory_mib),
+            Action::List => return profile::list(),
+            Action::Use { name } => return profile::select(name.clone()),
+            _ => profile::resolve(cli.cluster)?,
+        },
+    };
+    let standard = default_profile && cli.bin_dir.is_none();
+    let profile = if matches!(cli.action, Action::Down | Action::Logs { .. }) {
+        profile::Profile::default()
+    } else {
+        profile::Profile::load(&dir)?
     };
     let bin = match cli.bin_dir {
         Some(path) => path,
@@ -83,6 +121,7 @@ fn main() -> Result<()> {
             .to_owned(),
     };
     let lab = Lab {
+        profile,
         bin: std::path::absolute(bin)?,
         dir: std::path::absolute(dir)?,
     };
@@ -99,6 +138,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Action::Down => lab.change(true, false),
+        Action::Hello { engine } => hello::run(&lab, engine),
         Action::Status => lab.status(),
         Action::Doctor => lab.doctor(),
         Action::Logs { component, tail } => logs::tail(&lab.dir, &component, tail as usize),
@@ -115,5 +155,8 @@ fn main() -> Result<()> {
             std::process::exit(status.code().unwrap_or(1));
         }
         Action::Version => unreachable!(),
+        Action::Create { .. } | Action::Use { .. } | Action::List => {
+            anyhow::bail!("remove --state to manage named profiles")
+        }
     }
 }

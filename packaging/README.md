@@ -2,7 +2,7 @@
 
 winKube is an open-source Kubernetes control plane that runs directly on Windows. Use it to learn Kubernetes or test manifests with a local API server. You can follow a Deployment as it creates a ReplicaSet and Pods.
 
-The control plane runs as native Windows processes. You do not need Docker, WSL or a virtual machine.
+The control plane runs without a VM. The optional Hello World example uses a separate Linux container engine.
 
 
 ## Get started
@@ -21,6 +21,18 @@ When the API is ready, run this command in the same window.
 
 The API returns `ok`. The bundled client uses the lab configuration. Your default kubeconfig stays unchanged.
 
+## Run Hello World
+
+Start Docker Desktop in Linux container mode. Check that the active Docker context points to your local engine. Run this command in the extracted folder, or use `winkube hello` after installation.
+
+```powershell
+.\winkube.exe hello
+```
+
+The scheduler assigns a Pod to a temporary worker. Docker runs the pinned Linux x64 image. Look for `Succeeded (exit 0)` and `Hello from Docker!`. The command removes the container and its Kubernetes resources after the run. The image stays in your engine cache.
+
+The control plane remains on Windows. Docker Desktop uses a Linux VM for the container. Only the Hello World image is supported. The experimental `--engine podman` option requires an active Linux Podman machine.
+
 ## Inspect a Deployment
 
 ```powershell
@@ -29,7 +41,7 @@ The API returns `ok`. The bundled client uses the lab configuration. Your defaul
 .\winkube.exe kubectl describe pod -l app=demo
 ```
 
-The Pod stays **Pending**. This preview has no worker node to run containers. Check the Events section for the scheduler's explanation.
+The Pod stays **Pending**. The temporary Hello World worker does not run arbitrary Deployments. Check the Events section for the scheduler's explanation.
 
 Remove the example when you finish.
 
@@ -53,7 +65,25 @@ Use `.\winkube.exe` in the extracted folder if winKube is outside your PATH.
 
 winKube stores cluster data, logs and administrator keys in `%LOCALAPPDATA%\winKube`. Keep this folder private. For a separate lab, use `--state` with a new directory and use the kubeconfig path printed at startup.
 
-If startup fails, check that loopback ports `16443`, `12379` and `12380` are free. Only one instance can run at a time.
+If startup fails, check that loopback ports `16443`, `12379` and `12380` are free. Named profiles can run on different ports.
+
+## Separate labs
+
+Each named cluster has its own database and certificates. To run two clusters at once, give them different ports. winKube assigns the next available range in its profile list unless you specify one.
+
+```powershell
+winkube create lesson --api-port 18001 --cpu-percent 50 --memory-mib 2048
+winkube use lesson
+winkube up
+winkube list
+winkube kubectl cluster-info
+winkube down
+winkube use default
+```
+
+`use` selects a cluster for winKube commands. It leaves your external kubectl context unchanged. Use `winkube --cluster lesson status` to check another cluster without switching.
+
+The profile is in `%LOCALAPPDATA%\winKubeProfiles\lab-lesson\cluster.toml`. Keep the three port values fixed. Stop the lab before changing `cpu_percent`, `memory_mib` or `log_mib`. The resource caps apply to the Windows control plane. The engine controls container resources separately.
 
 ## Compatibility
 

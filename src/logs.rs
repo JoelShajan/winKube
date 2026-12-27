@@ -6,8 +6,6 @@ use std::{
     path::Path,
 };
 
-const MAX_BYTES: u64 = 4 * 1024 * 1024;
-
 pub fn rotate(dir: &Path, name: &str) -> Result<File> {
     let log = dir.join(format!("{name}.log"));
     if log.try_exists()? {
@@ -16,7 +14,7 @@ pub fn rotate(dir: &Path, name: &str) -> Result<File> {
     Ok(File::create(log)?)
 }
 
-pub fn capture(dir: &Path, name: &'static str) -> Result<io::PipeWriter> {
+pub fn capture(dir: &Path, name: &'static str, max_mib: u64) -> Result<io::PipeWriter> {
     let (mut input, output) = io::pipe()?;
     let mut file = rotate(dir, name)?;
     let dir = dir.to_owned();
@@ -29,7 +27,7 @@ pub fn capture(dir: &Path, name: &'static str) -> Result<io::PipeWriter> {
                 if n == 0 {
                     break;
                 }
-                if bytes >= MAX_BYTES {
+                if bytes >= max_mib * 1024 * 1024 {
                     if let Ok(new) = rotate(&dir, name) {
                         file = new;
                     }

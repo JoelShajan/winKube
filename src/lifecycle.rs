@@ -1,8 +1,4 @@
-use crate::{
-    cluster::Cluster,
-    components::{ALL, API, PORTS},
-    logs,
-};
+use crate::{cluster::Cluster, components::ALL, logs};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     env,
@@ -17,6 +13,7 @@ use std::{
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 pub struct Lab {
+    pub profile: crate::profile::Profile,
     pub bin: PathBuf,
     pub dir: PathBuf,
 }
@@ -48,7 +45,7 @@ impl Lab {
             );
         }
         if ports {
-            for port in PORTS {
+            for port in self.profile.ports() {
                 TcpListener::bind((Ipv4Addr::LOCALHOST, port))
                     .with_context(|| format!("loopback port {port} unavailable"))?;
             }
@@ -56,7 +53,7 @@ impl Lab {
         Ok(())
     }
 
-    fn running(&self) -> Result<bool> {
+    pub fn running(&self) -> Result<bool> {
         if !self.dir.try_exists()? {
             return Ok(false);
         }
@@ -79,7 +76,7 @@ impl Lab {
             if state.is_empty() {
                 println!("Starting");
             } else {
-                println!("Ready {API}\n{state}");
+                println!("Ready {}\n{state}", self.profile.endpoint());
             }
         } else {
             println!("API unavailable");
@@ -92,19 +89,26 @@ impl Lab {
         self.preflight(!active)?;
         println!("Binaries: {}", self.bin.display());
         println!("State: {}", self.dir.display());
+        println!("Ports: {:?}", self.profile.ports());
+        if let Some(percent) = self.profile.cpu_percent {
+            println!("CPU cap: {percent}%");
+        }
+        if let Some(mib) = self.profile.memory_mib {
+            println!("Memory cap: {mib} MiB");
+        }
         if active {
             ensure!(
                 self.ready(),
                 "API unavailable. Run winkube logs kube-apiserver"
             );
-            println!("Authenticated API ready at {API}");
+            println!("Authenticated API ready at {}", self.profile.endpoint());
         } else {
             println!("Loopback ports available. Cluster stopped.");
         }
         Ok(())
     }
 
-    fn lock_command(&self) -> Result<File> {
+    pub fn lock_command(&self) -> Result<File> {
         let command = File::options()
             .create(true)
             .truncate(false)
@@ -144,7 +148,8 @@ impl Lab {
         }
         ensure!(self.ready(), "API unavailable. Run winkube logs");
         println!(
-            "API ready at {API}.\nKubeconfig: {}",
+            "API ready at {}.\nKubeconfig: {}",
+            self.profile.endpoint(),
             self.dir.join("pki/admin.conf").display()
         );
         Ok(())

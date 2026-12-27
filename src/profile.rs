@@ -1,0 +1,249 @@
+use crate::{cluster::Cluster, components::PORTS};
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    pub api_port: u16,
+    pub etcd_port: u16,
+    pub peer_port: u16,
+    pub cpu_percent: Option<u32>,
+    pub memory_mib: Option<usize>,
+    pub log_mib: u64,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            api_port: PORTS[0],
+            etcd_port: PORTS[1],
+            peer_port: PORTS[2],
+            cpu_percent: None,
+            memory_mib: None,
+            log_mib: 4,
+        }
+    }
+}
+
+impl Profile {
+    pub fn ports(&self) -> [u16; 3] {
+        [self.api_port, self.etcd_port, self.peer_port]
+    }
+    pub fn endpoint(&self) -> String {
+        format!("https://127.0.0.1:{}", self.api_port)
+    }
+
+    pub fn load(dir: &Path) -> Result<Self> {
+        let path = dir.join("cluster.toml");
+        if !path.try_exists()? {
+            return Ok(Self::default());
+        }
+        let cfg: Self = toml::from_str(&fs::read_to_string(&path)?)
+            .with_context(|| format!("read {}", path.display()))?;
+        cfg.validate()?;
+        let admin: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("pki/admin.conf"))?)?;
+        ensure!(
+            admin["clusters"][0]["cluster"]["server"] == cfg.endpoint(),
+            "API port changed. Restore the original port or create another cluster."
+        );
+        Ok(cfg)
+    }
+
+    fn validate(&self) -> Result<()> {
+        let mut ports = self.ports();
+        ports.sort();
+        ensure!(
+            ports[0] >= 1024 && ports[0] != ports[1] && ports[1] != ports[2],
+            "choose three distinct ports above 1023"
+        );
+        ensure!(
+            (1..=100).contains(&self.cpu_percent.unwrap_or(100)),
+            "cpu_percent must be 1 to 100"
+        );
+        ensure!(
+            (1024..=1048576).contains(&self.memory_mib.unwrap_or(1024)),
+            "memory_mib must be 1024 to 1048576"
+        );
+        ensure!(
+            (1..=256).contains(&self.log_mib),
+            "log_mib must be 1 to 256"
+        );
+        Ok(())
+    }
+}
+
+fn local() -> Result<PathBuf> {
+    Ok(PathBuf::from(
+        env::var_os("LOCALAPPDATA").context("missing LOCALAPPDATA")?,
+    ))
+}
+
+fn root() -> Result<PathBuf> {
+    Ok(local()?.join("winKubeProfiles"))
+}
+
+fn valid_name(name: &str) -> Result<()> {
+    ensure!(
+        !name.is_empty()
+            && name.len() <= 40
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+        "use 1 to 40 lowercase letters, digits or hyphens, starting with a letter"
+    );
+    Ok(())
+}
+
+fn current() -> Result<String> {
+    let path = root()?.join("current");
+    if path.try_exists()? {
+        Ok(fs::read_to_string(path)?)
+    } else {
+        Ok("default".into())
+    }
+}
+
+pub fn resolve(name: Option<String>) -> Result<(PathBuf, bool)> {
+    let name = match name {
+        Some(v) => v,
+        None => current()?,
+    };
+    valid_name(&name)?;
+    if name == "default" {
+        return Ok((local()?.join("winKube"), true));
+    }
+    let path = root()?.join(format!("lab-{name}"));
+    ensure!(
+        path.join("cluster.toml").is_file(),
+        "unknown cluster: {name}"
+    );
+    Ok((path, false))
+}
+
+pub fn select(name: String) -> Result<()> {
+    resolve(Some(name.clone()))?;
+    let root = root()?;
+    fs::create_dir_all(&root)?;
+    let tmp = root.join(format!("current-{}", std::process::id()));
+    fs::write(&tmp, &name)?;
+    fs::rename(tmp, root.join("current"))?;
+    println!("Selected {name}. Use winkube kubectl for this cluster.");
+    Ok(())
+}
+
+fn profiles() -> Result<Vec<(String, Profile)>> {
+    let mut all = vec![("default".to_owned(), Profile::default())];
+    if root()?.try_exists()? {
+        for entry in fs::read_dir(root()?)? {
+            let entry = entry?;
+            if let Some(name) = entry.file_name().to_string_lossy().strip_prefix("lab-")
+                && entry.path().join("cluster.toml").is_file()
+            {
+                all.push((name.to_owned(), Profile::load(&entry.path())?));
+            }
+        }
+    }
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(all)
+}
+
+pub fn list() -> Result<()> {
+    let current = current()?;
+    for (name, cfg) in profiles()? {
+        let marker = if name == current { "*" } else { " " };
+        println!("{marker} {name}   {}", cfg.endpoint());
+    }
+    Ok(())
+}
+
+pub fn create(
+    name: String,
+    api: Option<u16>,
+    cpu: Option<u32>,
+    memory: Option<usize>,
+) -> Result<()> {
+    valid_name(&name)?;
+    ensure!(name != "default", "default is reserved");
+    let root = root()?;
+    fs::create_dir_all(&root)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("profiles.lock"))?;
+    lock.try_lock()
+        .context("another cluster is being created")?;
+    let path = root.join(format!("lab-{name}"));
+    ensure!(!path.try_exists()?, "cluster {name} already exists");
+    let used: Vec<_> = profiles()?.iter().flat_map(|(_, p)| p.ports()).collect();
+    let available =
+        |base: u16| (1024..=65533).contains(&base) && (base..=base + 2).all(|p| !used.contains(&p));
+    let base = match api {
+        Some(v) if available(v) => v,
+        Some(_) => bail!("three consecutive unreserved ports required"),
+        None => (17000..49000)
+            .step_by(3)
+            .find(|p| available(*p))
+            .context("no available port range")?,
+    };
+    let cfg = Profile {
+        api_port: base,
+        etcd_port: base + 1,
+        peer_port: base + 2,
+        cpu_percent: cpu,
+        memory_mib: memory,
+        log_mib: 4,
+    };
+    cfg.validate()?;
+    let staging = root.join(format!(
+        "new-{}",
+        time::OffsetDateTime::now_utc().unix_timestamp_nanos()
+    ));
+    let cluster = Cluster::open_at(staging.clone(), &cfg.endpoint())?;
+    fs::write(staging.join("cluster.toml"), toml::to_string_pretty(&cfg)?)?;
+    drop(cluster);
+    fs::rename(staging, &path)?;
+    println!(
+        "Created {name} at {}. Run winkube use {name}.",
+        path.display()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_ambiguous_paths() {
+        for name in ["", "..", "C:", "a/b", "a\\b", "White", "-ab"] {
+            assert!(valid_name(name).is_err());
+        }
+        assert!(valid_name("lab-2").is_ok());
+    }
+    #[test]
+    fn unknown_options_fail_closed() {
+        let doc = toml::to_string(&Profile::default()).unwrap();
+        assert!(toml::from_str::<Profile>(&format!("{doc}\nmemry_mib=1024")).is_err());
+    }
+
+    #[test]
+    fn limits_and_ports_are_checked() {
+        let mut cfg = Profile::default();
+        assert!(cfg.validate().is_ok());
+        cfg.cpu_percent = Some(0);
+        assert!(cfg.validate().is_err());
+        cfg.cpu_percent = Some(10);
+        cfg.memory_mib = Some(64);
+        assert!(cfg.validate().is_err());
+        cfg.memory_mib = None;
+        cfg.etcd_port = cfg.api_port;
+        assert!(cfg.validate().is_err());
+    }
+}

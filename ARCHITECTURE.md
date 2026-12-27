@@ -18,7 +18,7 @@ The supervisor checks the binaries and loopback ports before startup. It opens t
 
 The supervisor places itself in a Windows Job Object before it starts child processes. Children inherit job membership at creation. The job handle stays in the parent until process exit. Windows terminates remaining members when the final handle closes. This covers an abrupt supervisor exit.
 
-The launcher starts etcd and the API server. It checks `/readyz` through the matching kubectl with the local admin configuration. After the API responds, it starts the controllers and scheduler. API readiness only covers the server. The native test checks reconciliation and scheduling separately.
+The launcher starts etcd and the API server. It checks `/readyz` through the matching kubectl with the local admin configuration. After the API responds, it starts the controllers and scheduler. It waits for the default service account before it signals readiness. The native test checks reconciliation and scheduling separately.
 
 The launcher serializes lifecycle changes with a command lock. The supervisor watches for a stop request and sends Ctrl+Break to each child group in reverse order. After eight seconds it terminates an unresponsive child. If a component exits unexpectedly, the supervisor restarts the whole control plane. It permits three recoveries per minute. A new session rotates the last log. Each component also rotates at about 4 MiB.
 
@@ -26,6 +26,9 @@ The launcher serializes lifecycle changes with a command lock. The supervisor wa
 
 | File | Responsibility |
 |---|---|
+| `src/engine.rs` | Execute and inspect the pinned container. |
+| `src/hello.rs` | Register a one-use worker and report Pod completion. |
+| `src/profile.rs` | Select and validate cluster profiles. |
 | `src/main.rs` | Parse CLI options and resolve local paths. |
 | `src/components.rs` | Define component arguments and ports. |
 | `src/cluster.rs` | Own the state lock and publish credentials. |
@@ -45,11 +48,15 @@ The Windows directory ACL limits access to the owner and LocalSystem. All proces
 
 ## Worker boundary
 
-Project A stops at the Kubernetes API. An ordinary cluster has zero registered nodes. A Deployment can create a ReplicaSet and Pods. The scheduler needs a suitable Node before it can bind a Pod.
+The control plane starts without a worker. The native integration suite uses a synthetic node to check scheduling. It cannot establish container execution.
 
-The integration test inserts a temporary Node object and writes its Ready condition. It checks the Pod binding through the API. This does not test a kubelet or container execution.
+The explicit `hello` command starts a one-use worker in the client process. It checks the Linux image digest using the selected CLI. It registers a tainted Node with one Pod slot. It submits a Pod with a matching selector and toleration. After the Kubernetes scheduler assigns the Pod, the worker checks the UID and the allowed spec. The engine command is fixed. It cannot take a host mount or a command from the manifest.
 
-A future worker must implement real Pod lifecycle and status. It must handle OS admission, local storage and networking before it can run Linux workloads through winELF. The worker design remains open. See the [upstream OS admission check](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/lifecycle/predicate.go).
+The worker captures engine output and reads the actual exit code and timestamps from container inspection. It sends the result to the Pod status subresource. It removes the temporary resources on success and on normal error paths. An abrupt client or engine failure can interrupt cleanup. There is no kubelet log server or general CRI worker.
+
+## Named clusters
+
+Each named profile stores its own TOML configuration and credentials. Its API port selects the first of three consecutive loopback ports. The background supervisor loads the same profile from its explicit state path. A Windows Job Object limits aggregate commit memory and CPU rate when requested. External engines stay outside that job.
 
 ## Installation boundary
 

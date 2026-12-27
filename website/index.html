@@ -22,11 +22,11 @@
   <main>
     <section class="hero wrap" aria-labelledby="title">
       <div>
-        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.3.0">v0.3.0 preview <span aria-hidden="true">→</span></a>
+        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.4.0">v0.4.0 preview <span aria-hidden="true">→</span></a>
         <h1 id="title">Kubernetes<br>on <em>Windows.</em></h1>
         <p>winKube is an open-source Kubernetes control plane that runs directly on Windows. Use kubectl to test manifests and inspect local Deployments.</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.3.0/winKube-0.3.0-windows-x64.zip">
+          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.4.0/winKube-0.4.0-windows-x64.zip">
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             Download for Windows
           </a>
@@ -47,7 +47,7 @@
     <section id="start" class="section wrap">
       <div>
         <h2>Quick start</h2>
-        <p>Extract the ZIP and open PowerShell in the extracted folder. For a per-user installation, download the <a class="guide" href="https://github.com/JoelShajan/winKube/releases/download/v0.3.0/winKube-0.3.0-windows-x64-setup.exe"><u>offline installer</u></a>. No Docker, WSL or virtual machine is required.</p>
+        <p>Extract the ZIP and open PowerShell in the extracted folder. For a per-user installation, download the <a class="guide" href="https://github.com/JoelShajan/winKube/releases/download/v0.4.0/winKube-0.4.0-windows-x64-setup.exe"><u>offline installer</u></a>. The control plane runs without a VM.</p>
       </div>
       <div class="steps">
         <h3>1. Start the control plane</h3>
@@ -60,6 +60,17 @@
     </section>
     <section id="example" class="section wrap">
       <div>
+        <h2>Run Hello World</h2>
+        <p>Start Docker Desktop in Linux container mode. The control plane stays on Windows. Docker runs the container in its Linux VM.</p>
+      </div>
+      <div class="steps">
+        <h3>Schedule a test Pod</h3>
+        <pre><code>.\winkube.exe hello</code></pre>
+        <p>Look for <code>Hello from Docker!</code> and exit code 0. winKube removes the test Pod and container after the run.</p>
+      </div>
+    </section>
+    <section class="section wrap">
+      <div>
         <h2>Inspect a Deployment</h2>
         <p>See how Kubernetes creates a ReplicaSet and a Pod from a single Deployment.</p>
       </div>
@@ -68,7 +79,7 @@
         <pre><code>.\winkube.exe kubectl create deployment demo --image=nginx:alpine
 .\winkube.exe kubectl get deployment,replicaset,pod
 .\winkube.exe kubectl describe pod -l app=demo</code></pre>
-        <p>The Pod stays <strong>Pending</strong>. This preview has no worker node to run containers. Check the Events section for details.</p>
+        <p>The Pod stays <strong>Pending</strong>. The temporary worker only runs the Hello World example. Check the Events section for details.</p>
         <h3>Remove the example</h3>
         <pre><code>.\winkube.exe kubectl delete deployment demo</code></pre>
         <p>Run <code>.\winkube.exe down</code> to stop winKube. Run the start command again to reopen the same cluster.</p>

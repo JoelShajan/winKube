@@ -21,7 +21,7 @@ use windows_sys::Win32::{
 
 /// Put the supervisor itself in the job before spawning anything. Windows
 /// assigns descendants at birth, including when the supervisor crashes.
-pub fn supervise_descendants() -> Result<OwnedHandle> {
+pub fn supervise_descendants(profile: &crate::profile::Profile) -> Result<OwnedHandle> {
     // SAFETY: Both optional arguments are null. The handle is non-inheritable.
     let raw = unsafe { CreateJobObjectW(null(), null()) };
     if raw.is_null() {
@@ -32,6 +32,30 @@ pub fn supervise_descendants() -> Result<OwnedHandle> {
     // SAFETY: This C structure contains numeric fields and nullable pointers.
     let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if let Some(mib) = profile.memory_mib {
+        limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
+        limits.JobMemoryLimit = mib * 1024 * 1024;
+    }
+    if let Some(percent) = profile.cpu_percent {
+        let rate = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION {
+            ControlFlags: JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
+            Anonymous: JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0 {
+                CpuRate: percent * 100,
+            },
+        };
+        // SAFETY: This job handle is live and rate matches the selected Windows information class.
+        if unsafe {
+            SetInformationJobObject(
+                raw,
+                JobObjectCpuRateControlInformation,
+                (&raw const rate).cast(),
+                size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error()).context("apply CPU rate cap");
+        }
+    }
     // SAFETY: The buffer has the required layout and is live for the duration
     // of both calls. GetCurrentProcess returns a borrowed pseudo-handle.
     let ok = unsafe {

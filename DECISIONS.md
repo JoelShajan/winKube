@@ -28,7 +28,7 @@ Use a real Kubernetes scheduler and real controllers. A test may insert a tempor
 
 Accepted 2026-12-27.
 
-Use a separate kubeconfig. Bind the API and etcd to loopback. Require TLS with distinct trust roots. Keep the cluster directory on local storage. Fixed ports make startup predictable and limit this version to one active instance.
+Use a separate kubeconfig. Bind the API and etcd to loopback. Require TLS with distinct trust roots. Keep the cluster directory on local storage. The default cluster uses a fixed port range. See decision 010 for concurrent clusters.
 
 ## 005 · Release the same tested binaries in both formats
 
@@ -45,3 +45,11 @@ The native offline installer reuses the verified ZIP and the Windows PowerShell 
 ## 008 · Keep worker providers optional
 
 The control plane has no dependency on winELF. Plan for optional providers. A Linux worker can use containerd through CRI. Docker and Podman can host Linux workloads through their engines. Their Windows backends may use a Linux VM. The Windows control plane remains independent of those choices.
+
+## 009 · Restrict the initial worker to Hello World
+
+A user starts a one-use worker with an explicit CLI command. Keep the Windows control plane independent of the engine. Verify a scheduler binding and inspect the container before reporting success. Test real Docker events separately from the scheduler fixture. General Pod execution requires a future worker with lifecycle and networking support.
+
+## 010 · Keep cluster selection local to winKube
+
+Give each named cluster separate state and a port range. Record the active selection in the user's profile. Do not switch an external kubectl context. Apply optional CPU and memory limits to the existing Windows job.

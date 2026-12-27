@@ -1,6 +1,14 @@
 pub const API: &str = "https://127.0.0.1:16443";
 pub const PORTS: [u16; 3] = [16443, 12379, 12380];
 
+impl crate::profile::Profile {
+    pub fn render(&self, arg: &str) -> String {
+        arg.replace("{api}", &self.api_port.to_string())
+            .replace("{etcd}", &self.etcd_port.to_string())
+            .replace("{peer}", &self.peer_port.to_string())
+    }
+}
+
 /// Paths are relative to the cluster's private working directory.
 pub struct Component {
     pub name: &'static str,
@@ -12,11 +20,11 @@ pub const ETCD: Component = Component {
     args: &[
         "--name=winkube",
         "--data-dir=data",
-        "--listen-client-urls=https://127.0.0.1:12379",
-        "--advertise-client-urls=https://127.0.0.1:12379",
-        "--listen-peer-urls=https://127.0.0.1:12380",
-        "--initial-advertise-peer-urls=https://127.0.0.1:12380",
-        "--initial-cluster=winkube=https://127.0.0.1:12380",
+        "--listen-client-urls=https://127.0.0.1:{etcd}",
+        "--advertise-client-urls=https://127.0.0.1:{etcd}",
+        "--listen-peer-urls=https://127.0.0.1:{peer}",
+        "--initial-advertise-peer-urls=https://127.0.0.1:{peer}",
+        "--initial-cluster=winkube=https://127.0.0.1:{peer}",
         "--client-cert-auth",
         "--trusted-ca-file=pki/etcd-ca.crt",
         "--cert-file=pki/etcd.crt",
@@ -33,7 +41,7 @@ pub const SERVER: Component = Component {
     args: &[
         "--bind-address=127.0.0.1",
         "--advertise-address=127.0.0.1",
-        "--secure-port=16443",
+        "--secure-port={api}",
         "--endpoint-reconciler-type=none",
         "--service-cluster-ip-range=10.96.0.0/12",
         "--authorization-mode=Node,RBAC",
@@ -44,7 +52,7 @@ pub const SERVER: Component = Component {
         "--service-account-issuer=https://kubernetes.default.svc.cluster.local",
         "--service-account-key-file=pki/sa.pub",
         "--service-account-signing-key-file=pki/sa.key",
-        "--etcd-servers=https://127.0.0.1:12379",
+        "--etcd-servers=https://127.0.0.1:{etcd}",
         "--etcd-cafile=pki/etcd-ca.crt",
         "--etcd-certfile=pki/storage.crt",
         "--etcd-keyfile=pki/storage.key",
@@ -83,18 +91,20 @@ mod tests {
     #[test]
     fn local_bindings_match_preflight() {
         assert_eq!(API, format!("https://127.0.0.1:{}", PORTS[0]));
+        let cfg = crate::profile::Profile::default();
         assert!(
             SERVER
                 .args
-                .contains(&format!("--secure-port={}", PORTS[0]).as_str())
+                .iter()
+                .any(|arg| cfg.render(arg) == format!("--secure-port={}", PORTS[0]))
         );
         for component in [&SERVER, &SCHEDULER, &CONTROLLER] {
             assert!(component.args.contains(&"--bind-address=127.0.0.1"));
         }
         for (role, port) in [("client", PORTS[1]), ("peer", PORTS[2])] {
             assert!(
-                ETCD.args
-                    .contains(&format!("--listen-{role}-urls=https://127.0.0.1:{port}").as_str())
+                ETCD.args.iter().any(|arg| cfg.render(arg)
+                    == format!("--listen-{role}-urls=https://127.0.0.1:{port}"))
             );
             assert!(
                 ETCD.args.contains(

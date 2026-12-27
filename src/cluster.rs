@@ -25,6 +25,10 @@ impl Cluster {
     }
 
     pub fn open(dir: PathBuf) -> Result<Self> {
+        Self::open_at(dir, components::API)
+    }
+
+    pub fn open_at(dir: PathBuf, endpoint: &str) -> Result<Self> {
         Self::prepare(&dir)?;
         let lock = File::options()
             .create(true)
@@ -35,7 +39,7 @@ impl Cluster {
         if !dir.join("pki").exists() {
             let staging = dir.join("pki.new");
             fs::create_dir(&staging)?;
-            credentials::generate(&staging, components::API)?;
+            credentials::generate(&staging, endpoint)?;
             fs::rename(staging, dir.join("pki"))?;
         }
         Ok(Self { dir, _lock: lock })

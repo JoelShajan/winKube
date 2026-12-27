@@ -10,6 +10,22 @@ permissions:
   contents: read
 
 jobs:
+  image:
+    name: Pinned Linux image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the Hello World image and container restrictions
+        run: |
+          set -euo pipefail
+          image=$(grep -Eo 'docker.io/library/hello-world@sha256:[a-f0-9]{64}' src/engine.rs)
+          docker run --rm --platform linux/amd64 --network none --cap-drop ALL --read-only \
+            --security-opt no-new-privileges --user 65534:65534 --memory 64m --cpus 1 "$image" > greeting.txt
+          grep -Fx 'Hello from Docker!' greeting.txt
+
   quality:
     name: Rust format, Clippy and unit tests
     runs-on: windows-2025
@@ -41,6 +57,8 @@ jobs:
         run: cargo test --locked --release --test native -- --ignored --nocapture
       - name: Check background recovery and reset
         run: ./scripts/test-lifecycle.ps1
+      - name: Test concurrent Windows clusters
+        run: ./scripts/test-profiles.ps1
       - name: Package and verify every file
         run: ./scripts/package.ps1
       - name: Test offline install, rollback and removal
@@ -51,7 +69,9 @@ jobs:
         if: github.ref == 'refs/heads/main'
         with:
           name: windows-x64
-          path: target/packages/*/*
+          path: |
+            target/packages/*/*
+            !target/packages/*/*.pdb
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
