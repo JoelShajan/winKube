@@ -22,6 +22,7 @@ Project B lives in the separate winELF repository. Until a real worker exists, r
 - Keep dependencies small. Document any upstream patch, its version and a removal condition.
 - Isolate unsafe code. Document each safety invariant. Check all OS errors that affect correctness.
 - Bind local services to loopback. Keep credentials out of logs and source control. Use a dedicated kubeconfig.
-- Run the checks in README.md for each change. Add tests for the behavior you change. Record any checks that could not run.
+- Run the applicable checks in CONTRIBUTING.md. Add tests for the behavior you change. Record any checks that could not run.
+- Start the README and website with what winKube is and what users can do with it. Keep both concise. Put contributor instructions and internal plans in separate documents.
 - Update README.md when commands or requirements change. Keep ARCHITECTURE.md aligned with the code. Record significant decisions in DECISIONS.md. Revise this file when development rules change.
 - Treat docs/feasibility.md as historical research. The current project decisions take precedence.

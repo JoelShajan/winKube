@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<package>
+  <metadata>
+    <id>JoelShajan.winKube.Windows.x64</id>
+    <version>0.0.0</version>
+    <authors>JoelShajan</authors>
+    <license type="expression">Apache-2.0</license>
+    <repository type="git" url="https://github.com/JoelShajan/winKube.git" />
+    <description>Experimental Windows x64 control plane for Kubernetes. Includes kubectl. No container worker.</description>
+    <readme>tools/README.md</readme>
+  </metadata>
+  <files>
+    <file src="*.exe" target="tools" />
+    <file src="LICENSE" target="tools/LICENSE" />
+    <file src="README.md" target="tools" />
+    <file src="THIRD-PARTY-NOTICES.txt" target="tools" />
+  </files>
+</package>

@@ -1,0 +1,29 @@
+# Build winKube
+
+Use Windows 11 x64 with PowerShell 7. Install stable Rust with the MSVC toolchain, Visual Studio C++ build tools and the Windows SDK. Install Go 1.21 or later with automatic toolchain downloads enabled. The build selects Go 1.26.10.
+
+## Local checks
+
+Run the following commands from the repository root. The first build needs network access. Stop any local instance before the native test.
+
+```powershell
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+./scripts/build.ps1
+cargo test --release --locked --test native -- --ignored --nocapture
+```
+
+The native test uses temporary cluster state. It checks authentication and Pod scheduling against a temporary Node record. It also checks recovery after the supervisor exits. See [architecture](ARCHITECTURE.md) and [decisions](DECISIONS.md).
+
+The executables are in `target/native`. Run `.\target\native\winkube.exe up` to start a local session.
+
+## Release
+
+1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Check all version references in the user guides.
+2. Run `./scripts/package.ps1` after the native build. It verifies the NuGet CLI checksum. It compares each file in the ZIP and NuGet archives with the staged build.
+3. Check `target/packages/<version>/SHA256SUMS`. Use the ZIP from this folder for a local installation test.
+4. Push the reviewed changes to the private repository. Wait for both Windows jobs on main to pass.
+5. Start the **Private release** workflow on main. Use the successful Windows run ID. Check the version, assets and package visibility after publication.
+
+Never replace a published version. If a registry upload fails, inspect the draft release and registry before retrying. The packages are unsigned.

@@ -1,0 +1,62 @@
+name: Private release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Windows workflow run on main
+        required: true
+        type: string
+permissions: {}
+concurrency: private-release
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Require a successful build from this repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          jq -e --arg repo "$GH_REPO" '.head_repository.full_name == $repo and .head_branch == "main" and
+            .path == ".github/workflows/windows.yml" and .conclusion == "success" and
+            (.event == "push" or .event == "workflow_dispatch")' <<<"$run"
+          echo "BUILD_SHA=$(jq -r .head_sha <<<"$run")" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BUILD_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: packages
+      - name: Verify artifacts and publish the private preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import tomllib;print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          notes="$PWD/packaging/releases/$version.md"
+          test -s "$notes"
+          cd "packages/$version"
+          sed -i 's/\r$//' SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          zip="winKube-$version-windows-x64.zip"
+          pkg="JoelShajan.winKube.Windows.x64.$version.nupkg"
+          test -s "$zip" && test -s "$pkg"
+          gh release create "v$version" --draft --prerelease --target "$BUILD_SHA" \
+            --title "winKube v$version · Windows x64 preview" --notes-file "$notes" "$zip" "$pkg" SHA256SUMS
+          dotnet nuget push "$pkg" --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" --api-key "$GH_TOKEN"
+          gh release edit "v$version" --draft=false --prerelease

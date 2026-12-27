@@ -29,3 +29,7 @@ Use a real Kubernetes scheduler and real controllers. A test may insert a tempor
 Accepted 2026-12-27.
 
 Use a separate kubeconfig. Bind the API and etcd to loopback. Require TLS with distinct trust roots. Keep the cluster directory on local storage. Fixed ports make startup predictable and limit this version to one active instance.
+
+## 005 · Release the same tested binaries in both formats
+
+Use the private repository for GitHub Releases. Provide a portable Windows x64 ZIP and a NuGet tools package. Validate the files in each archive against the build output. Only release artifacts from successful main builds. Keep the project website in Git until publication is requested.
