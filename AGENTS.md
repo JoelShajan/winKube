@@ -1,0 +1,27 @@
+# winKube project instructions
+
+## User preferences
+
+- Use plain technical English. Follow ASD-STE100 for about 80% of the prose. Preserve exact technical names.
+- Use short sentences and active verbs. Give one instruction per step.
+- Avoid formulaic contrasts and repetitive three-part lists.
+- Prioritize maintainability. Give each module one clear responsibility. Keep platform-specific code at the boundary.
+- Clean up processes and temporary files that you create. Preserve the user's files and existing cluster configuration.
+
+## Project boundary
+
+Build a native Windows control plane. Run upstream components as Windows processes. Keep the control plane outside containers. Do not introduce a VM, WSL or Docker dependency.
+Project B lives in the separate winELF repository. Until a real worker exists, report workload execution as unavailable. Use node fixtures only in isolated tests.
+
+## Development
+
+- Commit and push each verified milestone to the private GitHub repository. Review the diff before each push. Check the GitHub Actions result. Fix a failed check before release.
+- Keep the website in this repository. Do not enable Pages or publish to a public registry without the user's approval.
+
+- Use stable Rust and Cargo conventions. Keep Cargo.lock and the upstream Go module checksums under version control.
+- Keep dependencies small. Document any upstream patch, its version and a removal condition.
+- Isolate unsafe code. Document each safety invariant. Check all OS errors that affect correctness.
+- Bind local services to loopback. Keep credentials out of logs and source control. Use a dedicated kubeconfig.
+- Run the checks in README.md for each change. Add tests for the behavior you change. Record any checks that could not run.
+- Update README.md when commands or requirements change. Keep ARCHITECTURE.md aligned with the code. Record significant decisions in DECISIONS.md. Revise this file when development rules change.
+- Treat docs/feasibility.md as historical research. The current project decisions take precedence.

@@ -1,0 +1,31 @@
+# Engineering decisions
+
+## 001 · Run the control plane as Windows processes
+
+Accepted 2026-12-27.
+
+The project requires a Windows-native control plane. Build the upstream Go programs for Windows x64. Keep the orchestration code in Rust. Each component retains its upstream command line and log file. A component failure ends the session.
+
+The earlier [feasibility study](docs/feasibility.md) proposed running K3s in a Linux compatibility environment. That proposal is superseded. Kubernetes lists Linux targets for its [server builds](https://github.com/kubernetes/kubernetes/blob/v1.37.4/hack/lib/golang.sh). Every upstream update requires a Windows integration test.
+
+## 002 · Pin dependencies and test behavior
+
+Accepted 2026-12-27.
+
+Commit Cargo.lock and the Go module checksums. Use matching Kubernetes staging modules because the upstream repository uses local replacements. Build kubectl from the same revision. Keep the upstream packages outside the Rust application.
+
+Determinism means fixed dependency versions and a repeatable acceptance test. Cryptographic key material must stay random. Kubernetes generates object identifiers and timestamps. We do not claim bit-identical binaries.
+
+On 2026-12-27 the initial Windows x64 build and the scripted build produced matching SHA-256 values for the five upstream executables on one machine. Both builds used the local Go cache. This check does not establish cross-machine reproducibility.
+
+## 003 · Keep Project B independent
+
+Accepted 2026-12-27.
+
+Use a real Kubernetes scheduler and real controllers. A test may insert a temporary Node to check scheduling. Never register a placeholder worker during normal startup. Keep Linux compatibility code in the winELF repository.
+
+## 004 · Keep state local to one user
+
+Accepted 2026-12-27.
+
+Use a separate kubeconfig. Bind the API and etcd to loopback. Require TLS with distinct trust roots. Keep the cluster directory on local storage. Fixed ports make startup predictable and limit this version to one active instance.

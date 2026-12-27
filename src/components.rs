@@ -1,0 +1,110 @@
+pub const API: &str = "https://127.0.0.1:16443";
+pub const PORTS: [u16; 3] = [16443, 12379, 12380];
+
+/// Paths are relative to the cluster's private working directory.
+pub struct Component {
+    pub name: &'static str,
+    pub args: &'static [&'static str],
+}
+
+pub const ETCD: Component = Component {
+    name: "etcd",
+    args: &[
+        "--name=winkube",
+        "--data-dir=data",
+        "--listen-client-urls=https://127.0.0.1:12379",
+        "--advertise-client-urls=https://127.0.0.1:12379",
+        "--listen-peer-urls=https://127.0.0.1:12380",
+        "--initial-advertise-peer-urls=https://127.0.0.1:12380",
+        "--initial-cluster=winkube=https://127.0.0.1:12380",
+        "--client-cert-auth",
+        "--trusted-ca-file=pki/etcd-ca.crt",
+        "--cert-file=pki/etcd.crt",
+        "--key-file=pki/etcd.key",
+        "--peer-client-cert-auth",
+        "--peer-trusted-ca-file=pki/etcd-ca.crt",
+        "--peer-cert-file=pki/etcd.crt",
+        "--peer-key-file=pki/etcd.key",
+    ],
+};
+
+pub const SERVER: Component = Component {
+    name: "kube-apiserver",
+    args: &[
+        "--bind-address=127.0.0.1",
+        "--advertise-address=127.0.0.1",
+        "--secure-port=16443",
+        "--endpoint-reconciler-type=none",
+        "--service-cluster-ip-range=10.96.0.0/12",
+        "--authorization-mode=Node,RBAC",
+        "--anonymous-auth=false",
+        "--client-ca-file=pki/ca.crt",
+        "--tls-cert-file=pki/api.crt",
+        "--tls-private-key-file=pki/api.key",
+        "--service-account-issuer=https://kubernetes.default.svc.cluster.local",
+        "--service-account-key-file=pki/sa.pub",
+        "--service-account-signing-key-file=pki/sa.key",
+        "--etcd-servers=https://127.0.0.1:12379",
+        "--etcd-cafile=pki/etcd-ca.crt",
+        "--etcd-certfile=pki/storage.crt",
+        "--etcd-keyfile=pki/storage.key",
+    ],
+};
+
+pub const CONTROLLER: Component = Component {
+    name: "kube-controller-manager",
+    args: &[
+        "--kubeconfig=pki/controller.conf",
+        "--leader-elect=false",
+        "--secure-port=0",
+        "--bind-address=127.0.0.1",
+        "--root-ca-file=pki/ca.crt",
+        "--service-account-private-key-file=pki/sa.key",
+        "--use-service-account-credentials=true",
+    ],
+};
+
+pub const SCHEDULER: Component = Component {
+    name: "kube-scheduler",
+    args: &[
+        "--kubeconfig=pki/scheduler.conf",
+        "--leader-elect=false",
+        "--secure-port=0",
+        "--bind-address=127.0.0.1",
+    ],
+};
+
+pub const ALL: [&Component; 4] = [&ETCD, &SERVER, &CONTROLLER, &SCHEDULER];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_bindings_match_preflight() {
+        assert_eq!(API, format!("https://127.0.0.1:{}", PORTS[0]));
+        assert!(
+            SERVER
+                .args
+                .contains(&format!("--secure-port={}", PORTS[0]).as_str())
+        );
+        for component in [&SERVER, &SCHEDULER, &CONTROLLER] {
+            assert!(component.args.contains(&"--bind-address=127.0.0.1"));
+        }
+        for (role, port) in [("client", PORTS[1]), ("peer", PORTS[2])] {
+            assert!(
+                ETCD.args
+                    .contains(&format!("--listen-{role}-urls=https://127.0.0.1:{port}").as_str())
+            );
+            assert!(
+                ETCD.args.contains(
+                    &format!(
+                        "--{}client-cert-auth",
+                        if role == "peer" { "peer-" } else { "" }
+                    )
+                    .as_str()
+                )
+            );
+        }
+    }
+}
