@@ -31,8 +31,24 @@ func capability(ok bool, feature string) error {
 
 func validate(p *v1.Pod, f contract.Features) error {
 	s := &p.Spec
-	if len(s.Containers) != 1 || len(s.InitContainers) > 0 || len(s.EphemeralContainers) > 0 {
-		return errors.New("one regular container per Pod is supported")
+	if len(s.Containers) == 0 || len(s.EphemeralContainers) > 0 {
+		return errors.New("expected regular containers without ephemeral containers")
+	}
+	if len(s.Containers) > 1 && !f.MultiContainer {
+		return capability(false, "multi-container Pod")
+	}
+	if len(s.InitContainers) > 0 && !f.InitContainers {
+		return capability(false, "init container")
+	}
+	for _, group := range [][]v1.Container{s.InitContainers, s.Containers} {
+		for _, c := range group {
+			if _, err := securityContext(p, c, nil); err != nil {
+				return fmt.Errorf("%s: %w", c.Name, err)
+			}
+			if err := validateContainer(c, f); err != nil {
+				return fmt.Errorf("%s: %w", c.Name, err)
+			}
+		}
 	}
 	if s.HostNetwork || s.HostPID || s.HostIPC || s.ShareProcessNamespace != nil || s.RuntimeClassName != nil || s.HostUsers != nil {
 		return errors.New("host namespaces and custom runtimes are unsupported")
@@ -40,7 +56,16 @@ func validate(p *v1.Pod, f contract.Features) error {
 	if s.DNSConfig != nil || s.DNSPolicy == v1.DNSNone {
 		return errors.New("custom DNS settings are unsupported")
 	}
-	c := s.Containers[0]
+	if psc := s.SecurityContext; psc != nil && !f.SecurityContext && (psc.RunAsUser != nil || psc.RunAsGroup != nil || psc.RunAsNonRoot != nil) {
+		return capability(false, "security context")
+	}
+	return validateVolumes(s, f)
+}
+
+func validateContainer(c v1.Container, f contract.Features) error {
+	if c.RestartPolicy != nil || len(c.RestartPolicyRules) > 0 {
+		return errors.New("per-container restart policies are unsupported")
+	}
 	if _, _, _, err := contract.Image(c.Image); err != nil {
 		return err
 	}
@@ -81,9 +106,7 @@ func validate(p *v1.Pod, f contract.Features) error {
 			return errors.New("unsupported probe type")
 		}
 	}
-	if len(s.ImagePullSecrets) > 0 && !f.RegistryAuth {
-		return capability(false, "registry credentials")
-	}
+
 	for _, resources := range []v1.ResourceList{c.Resources.Requests, c.Resources.Limits} {
 		for key := range resources {
 			if key != v1.ResourceCPU && key != v1.ResourceMemory {
@@ -94,11 +117,7 @@ func validate(p *v1.Pod, f contract.Features) error {
 			}
 		}
 	}
-	if psc := s.SecurityContext; psc != nil {
-		if psc.FSGroup != nil || len(psc.SupplementalGroups) > 0 || psc.SELinuxOptions != nil || psc.WindowsOptions != nil || len(psc.Sysctls) > 0 || psc.AppArmorProfile != nil || psc.SeccompProfile != nil {
-			return errors.New("unsupported Pod security context")
-		}
-	}
+
 	if sc := c.SecurityContext; sc != nil {
 		if enabled(sc.Privileged) || enabled(sc.AllowPrivilegeEscalation) || sc.SELinuxOptions != nil || sc.WindowsOptions != nil || sc.ProcMount != nil || sc.AppArmorProfile != nil || sc.SeccompProfile != nil || (sc.Capabilities != nil && len(sc.Capabilities.Add) > 0) {
 			return errors.New("unsupported security context or elevated privileges")
@@ -107,10 +126,32 @@ func validate(p *v1.Pod, f contract.Features) error {
 			return capability(false, "security context")
 		}
 	}
+
+	for _, m := range c.VolumeMounts {
+		if m.SubPath != "" || m.SubPathExpr != "" || m.RecursiveReadOnly != nil || m.MountPropagation != nil || !path.IsAbs(m.MountPath) || path.Clean(m.MountPath) != m.MountPath || m.MountPath == "/" {
+			return errors.New("unsupported volume mount")
+		}
+	}
+	return nil
+}
+
+func validateVolumes(s *v1.PodSpec, f contract.Features) error {
+	if len(s.ImagePullSecrets) > 0 && !f.RegistryAuth {
+		return capability(false, "registry credentials")
+	}
+	if psc := s.SecurityContext; psc != nil {
+		if psc.SupplementalGroupsPolicy != nil || psc.FSGroupChangePolicy != nil || psc.FSGroup != nil || len(psc.SupplementalGroups) > 0 || psc.SELinuxOptions != nil || psc.WindowsOptions != nil || len(psc.Sysctls) > 0 || psc.AppArmorProfile != nil || psc.SeccompProfile != nil {
+			return errors.New("unsupported Pod security context")
+		}
+	}
 	for _, v := range s.Volumes {
 		switch {
 		case v.Projected != nil && strings.HasPrefix(v.Name, "kube-api-access-"):
 			continue
+		case v.PersistentVolumeClaim != nil:
+			if !f.PersistentVolumes {
+				return capability(false, "persistent volume")
+			}
 		case v.EmptyDir != nil:
 			if !f.Volume {
 				return capability(false, "emptyDir")
@@ -126,12 +167,7 @@ func validate(p *v1.Pod, f contract.Features) error {
 				return errors.New("volume item selection unsupported")
 			}
 		default:
-			return errors.New("only emptyDir, ConfigMap and Secret volumes are supported")
-		}
-	}
-	for _, m := range c.VolumeMounts {
-		if m.SubPath != "" || m.SubPathExpr != "" || m.MountPropagation != nil || !path.IsAbs(m.MountPath) || path.Clean(m.MountPath) != m.MountPath || m.MountPath == "/" {
-			return errors.New("unsupported volume mount")
+			return errors.New("only emptyDir, persistent claim, ConfigMap and Secret volumes are supported")
 		}
 	}
 	return nil
@@ -140,10 +176,12 @@ func validate(p *v1.Pod, f contract.Features) error {
 func enabled(p *bool) bool { return p != nil && *p }
 
 func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
-	c := p.Spec.Containers[0]
 	cfg := &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: string(p.UID), Name: p.Name, Namespace: p.Namespace}, Hostname: p.Spec.Hostname, Labels: map[string]string{contract.PodUID: string(p.UID)}}
 	if cfg.Hostname == "" {
 		cfg.Hostname = strings.TrimRight(p.Name[:min(63, len(p.Name))], ".-")
+	}
+	if len(p.Spec.Containers) > 1 || len(p.Spec.InitContainers) > 0 {
+		cfg.Annotations = map[string]string{contract.SharedSandbox: "true"}
 	}
 	seen := map[int32]bool{}
 	add := func(n int32) {
@@ -152,35 +190,25 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 			seen[n] = true
 		}
 	}
-	for _, port := range c.Ports {
-		if port.Protocol != v1.ProtocolUDP {
-			add(port.ContainerPort)
+	for _, c := range p.Spec.Containers {
+		for _, port := range c.Ports {
+			if port.Protocol != v1.ProtocolUDP {
+				add(port.ContainerPort)
+			}
 		}
-	}
-	for _, pr := range []*v1.Probe{c.StartupProbe, c.ReadinessProbe, c.LivenessProbe} {
-		if pr != nil && pr.Exec == nil {
-			if n, err := probePort(pr, c); err == nil {
-				add(n)
+		for _, pr := range []*v1.Probe{c.StartupProbe, c.ReadinessProbe, c.LivenessProbe} {
+			if pr != nil && pr.Exec == nil {
+				if n, err := probePort(pr, c); err == nil {
+					add(n)
+				}
 			}
 		}
 	}
 	return cfg
 }
 
-func containerConfig(p *v1.Pod, attempt uint32, env map[string]string) (*cri.ContainerConfig, error) {
-	c := p.Spec.Containers[0]
-	res := &cri.LinuxContainerResources{MemoryLimitInBytes: c.Resources.Limits.Memory().Value()}
-	if cpu := c.Resources.Limits.Cpu().MilliValue(); cpu > 0 {
-		res.CpuPeriod = 100000
-		res.CpuQuota = max(int64(1000), cpu*100)
-	}
-	if req := c.Resources.Requests.Cpu().MilliValue(); req > 0 {
-		res.CpuShares = max(int64(2), req*1024/1000)
-	}
+func securityContext(p *v1.Pod, c v1.Container, annotations map[string]string) (*cri.LinuxContainerSecurityContext, error) {
 	sc := &cri.LinuxContainerSecurityContext{NoNewPrivs: true}
-	cfg := &cri.ContainerConfig{Metadata: &cri.ContainerMetadata{Name: c.Name, Attempt: attempt},
-		Image: &cri.ImageSpec{Image: c.Image}, WorkingDir: c.WorkingDir, Labels: map[string]string{contract.PodUID: string(p.UID)},
-		Annotations: map[string]string{}, Linux: &cri.LinuxContainerConfig{Resources: res, SecurityContext: sc}}
 	var uid, gid *int64
 	var nonroot *bool
 	if s := p.Spec.SecurityContext; s != nil {
@@ -208,7 +236,9 @@ func containerConfig(p *v1.Pod, attempt uint32, env map[string]string) (*cri.Con
 		if uid != nil && *uid == 0 {
 			return nil, errors.New("runAsNonRoot conflicts with UID 0")
 		}
-		cfg.Annotations["winkube.local/non-root"] = "true"
+		if annotations != nil {
+			annotations["winkube.local/non-root"] = "true"
+		}
 	}
 	if uid != nil {
 		sc.RunAsUser = &cri.Int64Value{Value: *uid}
@@ -219,6 +249,27 @@ func containerConfig(p *v1.Pod, attempt uint32, env map[string]string) (*cri.Con
 		}
 		sc.RunAsGroup = &cri.Int64Value{Value: *gid}
 	}
+
+	return sc, nil
+}
+
+func containerConfig(p *v1.Pod, c v1.Container, attempt uint32, env map[string]string) (*cri.ContainerConfig, error) {
+	res := &cri.LinuxContainerResources{MemoryLimitInBytes: c.Resources.Limits.Memory().Value()}
+	if cpu := c.Resources.Limits.Cpu().MilliValue(); cpu > 0 {
+		res.CpuPeriod = 100000
+		res.CpuQuota = max(int64(1000), cpu*100)
+	}
+	if req := c.Resources.Requests.Cpu().MilliValue(); req > 0 {
+		res.CpuShares = max(int64(2), req*1024/1000)
+	}
+	annotations := map[string]string{}
+	sc, err := securityContext(p, c, annotations)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &cri.ContainerConfig{Metadata: &cri.ContainerMetadata{Name: c.Name, Attempt: attempt},
+		Image: &cri.ImageSpec{Image: c.Image}, WorkingDir: c.WorkingDir, Labels: map[string]string{contract.PodUID: string(p.UID)},
+		Annotations: annotations, Linux: &cri.LinuxContainerConfig{Resources: res, SecurityContext: sc}}
 	expand := expansion.MappingFuncFor(env)
 	for _, s := range c.Command {
 		cfg.Command = append(cfg.Command, expansion.Expand(s, expand))
@@ -240,25 +291,25 @@ func containerConfig(p *v1.Pod, attempt uint32, env map[string]string) (*cri.Con
 	return cfg, nil
 }
 
-func (w *worker) translate(ctx context.Context, p *v1.Pod, attempt uint32) (*plan, error) {
-	env, err := w.environment(ctx, p)
+func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attempt uint32) (*plan, error) {
+	env, err := w.environment(ctx, p, c)
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := containerConfig(p, attempt, env)
+	cfg, err := containerConfig(p, c, attempt, env)
 	if err != nil {
 		return nil, err
 	}
-	volumes, err := w.volumes(ctx, p)
+	volumes, err := w.volumes(ctx, p, c)
 	if err != nil {
 		return nil, err
 	}
 	var auth *cri.AuthConfig
 	if len(p.Spec.ImagePullSecrets) > 0 {
-		auth, err = w.auth(ctx, p)
+		auth, err = w.auth(ctx, p, c.Image)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return &plan{sandbox: sandbox(p), config: cfg, volumes: volumes, policy: p.Spec.Containers[0].ImagePullPolicy, auth: auth}, nil
+	return &plan{sandbox: sandbox(p), config: cfg, volumes: volumes, policy: c.ImagePullPolicy, auth: auth}, nil
 }

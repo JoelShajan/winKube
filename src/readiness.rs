@@ -5,7 +5,7 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
 };
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpStream},
     path::Path,
     sync::Arc,
@@ -40,6 +40,17 @@ impl Probe {
     }
 
     fn status(&self, method: &str, path: &str, body: &str) -> Result<u16> {
+        self.request(method, path, body, false)
+            .map(|(code, _)| code)
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: &str,
+        read_object: bool,
+    ) -> Result<(u16, serde_json::Value)> {
         let socket = TcpStream::connect_timeout(&self.address, Duration::from_millis(200))?;
         socket.set_read_timeout(Some(Duration::from_secs(2)))?;
         socket.set_write_timeout(Some(Duration::from_secs(2)))?;
@@ -54,12 +65,34 @@ impl Probe {
         )?;
         stream.flush()?;
         let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line)?;
-        Ok(line
+        let mut reader = BufReader::new(stream);
+        reader.read_line(&mut line)?;
+        let code = line
             .split_whitespace()
             .nth(1)
             .context("missing HTTP status")?
-            .parse()?)
+            .parse()?;
+        if !read_object || code != 200 {
+            return Ok((code, serde_json::Value::Null));
+        }
+        let mut length = None;
+        loop {
+            line.clear();
+            anyhow::ensure!(reader.read_line(&mut line)? > 0, "missing response header");
+            if line == "\r\n" {
+                break;
+            }
+            if let Some((k, v)) = line.split_once(':')
+                && k.eq_ignore_ascii_case("content-length")
+            {
+                length = Some(v.trim().parse::<usize>()?);
+            }
+        }
+        let length = length.context("missing bootstrap object length")?;
+        anyhow::ensure!(length <= 65536, "bootstrap object too large");
+        let mut bytes = vec![0; length];
+        reader.read_exact(&mut bytes)?;
+        Ok((code, serde_json::from_slice(&bytes)?))
     }
 
     pub fn ready(&self) -> bool {
@@ -68,8 +101,44 @@ impl Probe {
 
     // The worker needs read-only discovery. Its node certificate continues
     // to govern all Pod and Node writes.
-    pub fn network_access(&self) -> Result<bool> {
+    pub fn worker_access(&self) -> Result<bool> {
         const BASE: &str = "/apis/rbac.authorization.k8s.io/v1";
+        let storage = serde_json::json!({
+            "apiVersion":"storage.k8s.io/v1","kind":"StorageClass",
+            "metadata":{"name":"winkube-local"},"provisioner":"local.winkube.io",
+            "volumeBindingMode":"Immediate","reclaimPolicy":"Delete"
+        });
+        let driver = serde_json::json!({
+            "apiVersion":"storage.k8s.io/v1","kind":"CSIDriver",
+            "metadata":{"name":"local.winkube.io"},"spec":{"attachRequired":false}
+        });
+        for (kind, obj) in [("storageclasses", storage), ("csidrivers", driver)] {
+            if !matches!(
+                self.status(
+                    "POST",
+                    &format!("/apis/storage.k8s.io/v1/{kind}"),
+                    &obj.to_string()
+                )?,
+                201 | 409
+            ) {
+                return Ok(false);
+            }
+        }
+        let provision = serde_json::json!({
+            "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole",
+            "metadata":{"name":"winkube-provisioner"},
+            "rules":[
+                {"apiGroups":[""],"resources":["persistentvolumeclaims"],"verbs":["list"]},
+                {"apiGroups":[""],"resources":["persistentvolumes"],"verbs":["list","create","delete","patch"]},
+                {"apiGroups":["storage.k8s.io"],"resources":["storageclasses"],"resourceNames":["winkube-local"],"verbs":["get"]}
+            ]
+        });
+        let grant = serde_json::json!({
+            "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRoleBinding",
+            "metadata":{"name":"winkube-provisioner"},
+            "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"winkube-provisioner"},
+            "subjects":[{"apiGroup":"rbac.authorization.k8s.io","kind":"User","name":"winkube-provisioner"}]
+        });
         let role = serde_json::json!({
             "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole",
             "metadata":{"name":"winkube-network-reader"},
@@ -84,13 +153,27 @@ impl Probe {
             "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"winkube-network-reader"},
             "subjects":[{"apiGroup":"rbac.authorization.k8s.io","kind":"User","name":"system:node:winkube-local"}]
         });
-        for (collection, resource) in [("clusterroles", role), ("clusterrolebindings", binding)] {
+        for (collection, resource) in [
+            ("clusterroles", role),
+            ("clusterrolebindings", binding),
+            ("clusterroles", provision),
+            ("clusterrolebindings", grant),
+        ] {
             let path = format!("{BASE}/{collection}");
-            if !matches!(
-                self.status("POST", &path, &resource.to_string())?,
-                201 | 409
-            ) {
-                return Ok(false);
+            match self.status("POST", &path, &resource.to_string())? {
+                201 => {}
+                409 => {
+                    let name = resource["metadata"]["name"]
+                        .as_str()
+                        .context("missing RBAC name")?;
+                    let (code, existing) =
+                        self.request("GET", &format!("{path}/{name}"), "", true)?;
+                    anyhow::ensure!(
+                        code == 200 && matches_grant(&existing, &resource),
+                        "unexpected RBAC configuration for {name}"
+                    );
+                }
+                _ => return Ok(false),
             }
         }
         Ok(true)
@@ -112,5 +195,29 @@ impl Probe {
             }
             _ => false,
         }
+    }
+}
+
+fn matches_grant(actual: &serde_json::Value, expected: &serde_json::Value) -> bool {
+    ["rules", "aggregationRule", "roleRef", "subjects"]
+        .iter()
+        .all(|k| actual[*k] == expected[*k])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_grant;
+    use serde_json::json;
+
+    #[test]
+    fn reject_broader_existing_grants() {
+        let role = json!({"rules":[{"verbs":["get"]}]});
+        assert!(matches_grant(&role, &role));
+        assert!(!matches_grant(&json!({"rules":[{"verbs":["*"]}]}), &role));
+        let binding = json!({"roleRef":{"name":"expected"},"subjects":[{"name":"worker"}]});
+        assert!(!matches_grant(
+            &json!({"roleRef":{"name":"other"},"subjects":[{"name":"worker"}]}),
+            &binding
+        ));
     }
 }

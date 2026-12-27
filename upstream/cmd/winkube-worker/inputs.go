@@ -44,8 +44,7 @@ func (w *worker) values(ctx context.Context, ns, name string, secret, optional b
 	return values, nil
 }
 
-func (w *worker) environment(ctx context.Context, p *v1.Pod) (map[string]string, error) {
-	c := p.Spec.Containers[0]
+func (w *worker) environment(ctx context.Context, p *v1.Pod, c v1.Container) (map[string]string, error) {
 	env := map[string]string{}
 	for _, ref := range c.EnvFrom {
 		var name string
@@ -104,14 +103,25 @@ func (w *worker) environment(ctx context.Context, p *v1.Pod) (map[string]string,
 	return env, nil
 }
 
-func (w *worker) volumes(ctx context.Context, p *v1.Pod) (map[string]contract.Volume, error) {
+func (w *worker) volumes(ctx context.Context, p *v1.Pod, c v1.Container) (map[string]contract.Volume, error) {
 	result := map[string]contract.Volume{}
+	mounted := map[string]bool{}
+	for _, m := range c.VolumeMounts {
+		mounted[m.Name] = true
+	}
 	for _, v := range p.Spec.Volumes {
-		if v.Projected != nil {
+		if !mounted[v.Name] || v.Projected != nil {
 			continue
 		}
 		spec := contract.Volume{Name: v.Name}
-		if v.EmptyDir == nil {
+		if pvc := v.PersistentVolumeClaim; pvc != nil {
+			uid, err := w.claim(ctx, p.Namespace, pvc.ClaimName)
+			if err != nil {
+				return nil, err
+			}
+			spec.ClaimUID = uid
+			spec.ReadOnly = pvc.ReadOnly
+		} else if v.EmptyDir == nil {
 			spec.ReadOnly = true
 			var name string
 			var opt *bool
@@ -140,8 +150,8 @@ func (w *worker) volumes(ctx context.Context, p *v1.Pod) (map[string]contract.Vo
 	return result, nil
 }
 
-func (w *worker) auth(ctx context.Context, p *v1.Pod) (*cri.AuthConfig, error) {
-	_, _, registry, err := contract.Image(p.Spec.Containers[0].Image)
+func (w *worker) auth(ctx context.Context, p *v1.Pod, image string) (*cri.AuthConfig, error) {
+	repo, _, registry, err := contract.Image(image)
 	if err != nil {
 		return nil, err
 	}
@@ -156,14 +166,21 @@ func (w *worker) auth(ctx context.Context, p *v1.Pod) (*cri.AuthConfig, error) {
 		if json.Unmarshal(data[".dockerconfigjson"], &cfg) != nil {
 			return nil, errors.New("invalid dockerconfigjson pull secret")
 		}
-		for server, a := range cfg.Auths {
-			host := strings.Split(strings.TrimPrefix(strings.TrimPrefix(server, "https://"), "http://"), "/")[0]
-			if host == "index.docker.io" {
-				host = "docker.io"
+		best, chosen := "", ""
+		for server := range cfg.Auths {
+			key := strings.TrimRight(strings.TrimPrefix(strings.TrimPrefix(server, "https://"), "http://"), "/")
+			if key == "index.docker.io/v1" || key == "index.docker.io" {
+				key = "docker.io"
 			}
-			if host != registry {
+			if key != repo && !strings.HasPrefix(repo, key+"/") {
 				continue
 			}
+			if len(key) > len(best) || (key == best && server < chosen) {
+				best, chosen = key, server
+			}
+		}
+		if chosen != "" {
+			a := cfg.Auths[chosen]
 			if a.Auth != "" {
 				b, err := base64.StdEncoding.DecodeString(a.Auth)
 				if err != nil {

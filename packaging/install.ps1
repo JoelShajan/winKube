@@ -52,11 +52,6 @@ function Update-UserPath([bool]$remove) {
 
 if ($root.Contains(';')) { throw 'Use a path without semicolons.' }
 if ($action -eq 'install') {
-    $sha = [Security.Cryptography.SHA256]::Create()
-    $stream = [IO.File]::OpenRead($env:WINKUBE_ZIP)
-    try { $digest = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
-    finally { $stream.Dispose(); $sha.Dispose() }
-    if ($digest -ne $env:WINKUBE_EXPECTED) { throw 'Invalid payload checksum.' }
     [void][IO.Directory]::CreateDirectory($root)
 }
 if (!(Test-Path -LiteralPath $root)) { throw 'Installation not found.' }
@@ -81,7 +76,15 @@ try {
     } else {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         try {
-            [IO.Compression.ZipFile]::ExtractToDirectory($env:WINKUBE_ZIP,$swap)
+            # Keep the verified file open with read sharing only through extraction.
+            $stream = [IO.File]::OpenRead($env:WINKUBE_ZIP)
+            try {
+                $sha = [Security.Cryptography.SHA256]::Create()
+                try { $digest = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+                finally { $sha.Dispose() }
+                if ($digest -ne $env:WINKUBE_EXPECTED) { throw 'Invalid payload checksum.' }
+                [IO.Compression.ZipFile]::ExtractToDirectory($env:WINKUBE_ZIP,$swap)
+            } finally { $stream.Dispose() }
             foreach ($name in $files) {
                 if (!(Test-Path -LiteralPath (Join-Path $swap $name) -PathType Leaf)) { throw "Missing $name" }
             }

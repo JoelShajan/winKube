@@ -51,7 +51,7 @@ impl Supervisor {
                 arguments.retain(|s| !s.starts_with("--client-ca-file="));
                 arguments.extend(
                     [
-                        "--client-ca-file=pki/worker/clients.crt",
+                        "--client-ca-file=pki/provisioner/clients.crt",
                         "--kubelet-certificate-authority=pki/worker/ca.crt",
                         "--kubelet-client-certificate=pki/worker/proxy.crt",
                         "--kubelet-client-key=pki/worker/proxy.key",
@@ -136,7 +136,7 @@ impl Supervisor {
                 if let Some(engine) = self.lab.backend
                     && self.children.len() == ALL.len()
                 {
-                    if !probe.network_access()? {
+                    if !probe.worker_access()? {
                         continue;
                     }
                     let _ = fs::remove_file(self.lab.dir.join("worker.ready"));

@@ -31,6 +31,9 @@ type dockerRuntime struct {
 	cri.UnimplementedRuntimeServiceServer
 	cri.UnimplementedImageServiceServer
 	mu        sync.Mutex
+	pauseMu   sync.Mutex
+	pauses    map[string]string
+	mounts    map[mountKey]bool
 	sandboxes map[string]*cri.PodSandboxConfig
 	// Only container IDs discovered through the ownership filter or
 	// returned by a successful CreateContainer can be addressed.
@@ -62,7 +65,7 @@ func New(ctx context.Context, owner string) (*contract.Provider, error) {
 		},
 		ResponseHeaderTimeout: 2 * time.Minute,
 	}
-	d := &dockerRuntime{dial: transport.DialContext, owned: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
+	d := &dockerRuntime{pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
 	return contract.Local(d, d, d)
 }
 
@@ -135,7 +138,7 @@ func (d *dockerRuntime) Capabilities() contract.Features { return Features() }
 
 // Features describes the adapter, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 func (d *dockerRuntime) Version(context.Context, *cri.VersionRequest) (*cri.VersionResponse, error) {
 	return &cri.VersionResponse{Version: "0.1.0", RuntimeName: "docker", RuntimeVersion: "1.47", RuntimeApiVersion: "v1"}, nil

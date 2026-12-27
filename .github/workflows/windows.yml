@@ -33,6 +33,15 @@ jobs:
           id=$(docker run -d -p 127.0.0.1:18080:80 --memory 128m --cpus 1 --pids-limit 128 --security-opt no-new-privileges "$image")
           trap 'docker rm -f "$id"' EXIT
           curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18080/ | grep -F 'Welcome to nginx'
+      - name: Check shared storage and Pod loopback with the example images
+        run: |
+          set -euo pipefail
+          volume=$(docker volume create)
+          web=""
+          trap 'if [ -n "$web" ]; then docker rm -f "$web"; fi; docker volume rm "$volume"' EXIT
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges -v "$volume:/data" alpine:3.22 sh -ec 'echo ready > /data/index.html'
+          web=$(docker run -d --cap-drop ALL --security-opt no-new-privileges -v "$volume:/data:ro" busybox:1.37 httpd -f -p 8080 -h /data)
+          docker run --rm --network "container:$web" --cap-drop ALL --security-opt no-new-privileges alpine:3.22 wget -qO- http://127.0.0.1:8080/ | grep -Fx ready
   quality:
     name: Rust format, Clippy and unit tests
     runs-on: windows-2025

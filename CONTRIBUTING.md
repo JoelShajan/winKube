@@ -24,11 +24,15 @@ The executables are in `target/native`. Run `.\target\native\winkube.exe up` to 
 
 Use the Go toolchain from the build script. In `upstream`, run `go test -mod=readonly ./cmd/... ./internal/...` and `go vet -mod=readonly ./cmd/... ./internal/...`. Check formatting with `gofmt -l cmd internal`.
 
-Run `./scripts/test-nginx.ps1` on Windows with Docker Desktop in Linux mode. It uses a private profile on ports 18251–18253. It checks rejection of multi-container Pods, actual container ownership, rollout, HTTP forwarding, logs, scaling, container recovery, cluster restart and cleanup. The fault injection only stops a container whose ID matches the test cluster. Use `-Bin` to test an extracted ZIP. The GitHub Windows runner tests the worker contract and the Linux job checks the example images. The combined run requires a Windows host with a Linux engine.
+Run `./scripts/test-nginx.ps1` on Windows with Docker Desktop in Linux mode. It uses a private profile on ports 18251–18253. It checks rejection of elevated containers, actual container ownership, rollout, HTTP forwarding, logs, scaling, container recovery, cluster restart and cleanup. The fault injection only stops a container whose ID matches the test cluster. Use `-Bin` to test an extracted ZIP. The GitHub Windows runner tests the worker contract and the Linux job checks the example images. The combined run requires a Windows host with a Linux engine.
 
-If another build is active, run `./scripts/build.ps1 -OutputName v0.7.0`. Set `$env:WINKUBE_TEST_BIN` to the absolute output directory for the native Rust test and pass `-Bin target/v0.7.0` to the PowerShell tests and package script.
+If another build is active, run `./scripts/build.ps1 -OutputName v0.8.0`. Set `$env:WINKUBE_TEST_BIN` to the absolute output directory for the native Rust test and pass `-Bin target/v0.8.0` to the PowerShell tests and package script.
 
 Run `./scripts/test-workloads.ps1 -Matrix` against the extracted ZIP. It uses a disposable profile on ports 18651–18653. It requires a local Linux x64 Docker engine and downloads several large official images. The script checks the two documented manifests, resource limits, exec, probes, retries, logs and volume lifetimes. Keep production data out of test manifests. See [the worker contract](docs/runtime.md).
+
+## Pod and storage release check
+
+Run `./scripts/test-pods.ps1 -Bin <extracted-folder>` with a local Linux x64 Docker engine. Keep ports 18851–18853 free. The test runs [the shared storage example](docs/pods.md). It checks node and provisioner permissions, init order and retries, per-container streams, Pod loopback, read-only mounts and recovery. It deletes its own test claims and verifies both reclaim policies.
 
 ## Network release check
 

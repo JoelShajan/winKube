@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
@@ -15,8 +15,31 @@ import (
 
 type failure struct{ reason, message string }
 
-func (w *worker) start(ctx context.Context, p *v1.Pod, attempt uint32) *failure {
-	plan, err := w.translate(ctx, p, attempt)
+// Each Pod uses one CRI sandbox across all starts and retries. A failed
+// creation can be retried without blocking image pulls in other Pods.
+type sandboxRef struct {
+	mu sync.Mutex
+	id string
+}
+
+func (s *sandboxRef) ensure(ctx context.Context, client cri.RuntimeServiceClient, cfg *cri.PodSandboxConfig) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.id == "" {
+		sb, err := client.RunPodSandbox(ctx, &cri.RunPodSandboxRequest{Config: cfg})
+		if err != nil {
+			return "", err
+		}
+		if sb.GetPodSandboxId() == "" {
+			return "", errors.New("empty sandbox identifier")
+		}
+		s.id = sb.PodSandboxId
+	}
+	return s.id, nil
+}
+
+func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Container, attempt uint32) *failure {
+	plan, err := w.translate(ctx, p, c, attempt)
 	if err != nil {
 		return &failure{"CreateContainerConfigError", err.Error()}
 	}
@@ -44,21 +67,19 @@ func (w *worker) start(ctx context.Context, p *v1.Pod, attempt uint32) *failure 
 			return &failure{"ImagePullBackOff", "image pull failed. Check the reference, credentials and registry connection"}
 		}
 	}
-	sb, err := client.RunPodSandbox(ctx, &cri.RunPodSandboxRequest{Config: plan.sandbox})
+	id, err := box.ensure(ctx, client, plan.sandbox)
 	if err != nil {
 		return &failure{"CreatePodSandboxError", "provider could not prepare the sandbox"}
 	}
 	prepared := map[string]string{}
-	for _, mount := range p.Spec.Containers[0].VolumeMounts {
+	for _, mount := range c.VolumeMounts {
 		vol, ok := plan.volumes[mount.Name]
 		if !ok {
 			continue
 		} // the automatically projected API credential is intentionally omitted
 		if prepared[mount.Name] == "" {
-			if vol.ReadOnly {
-				vol.Name = fmt.Sprintf("%s-projection-%d", vol.Name, attempt)
-			}
-			src, err := w.backend.Prepare(ctx, sb.PodSandboxId, ref.Image, vol)
+			vol.Container = c.Name
+			src, err := w.backend.Prepare(ctx, id, ref.Image, vol)
 			if err != nil {
 				return &failure{"FailedMount", "provider could not prepare volume " + vol.Name}
 			}
@@ -66,7 +87,7 @@ func (w *worker) start(ctx context.Context, p *v1.Pod, attempt uint32) *failure 
 		}
 		cfg.Mounts = append(cfg.Mounts, &cri.Mount{ContainerPath: mount.MountPath, HostPath: prepared[mount.Name], Readonly: mount.ReadOnly || vol.ReadOnly})
 	}
-	created, err := client.CreateContainer(ctx, &cri.CreateContainerRequest{PodSandboxId: sb.PodSandboxId, Config: cfg, SandboxConfig: plan.sandbox})
+	created, err := client.CreateContainer(ctx, &cri.CreateContainerRequest{PodSandboxId: id, Config: cfg, SandboxConfig: plan.sandbox})
 	if err != nil {
 		return &failure{"CreateContainerError", "provider rejected container configuration"}
 	}
@@ -79,15 +100,17 @@ func (w *worker) start(ctx context.Context, p *v1.Pod, attempt uint32) *failure 
 
 // Start each Pod independently. A registry timeout must not delay other
 // Pods, their probes or the node heartbeat.
-func (w *worker) launch(s *slot, p *v1.Pod, attempt uint32) {
+func (w *worker) launch(s *slot, p *v1.Pod, c v1.Container, attempt uint32) {
 	ctx, cancel := context.WithTimeout(w.lifetime, 4*time.Minute)
 	done := make(chan *failure, 1)
 	s.cancel = cancel
 	s.pending = done
-	go func() { defer cancel(); done <- w.start(ctx, p, attempt) }()
+	go func() { defer cancel(); done <- w.start(ctx, s.box, p, c, attempt) }()
 }
 
-func (w *worker) inventory(ctx context.Context) (map[string]*cri.Container, map[string]string, error) {
+type members map[string]*cri.Container
+
+func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]string, error) {
 	r := w.backend.Runtime
 	list, err := r.ListContainers(ctx, &cri.ListContainersRequest{Filter: &cri.ContainerFilter{LabelSelector: map[string]string{contract.Cluster: w.owner}}})
 	if err != nil {
@@ -97,7 +120,7 @@ func (w *worker) inventory(ctx context.Context) (map[string]*cri.Container, map[
 	if err != nil {
 		return nil, nil, err
 	}
-	instances := map[string]*cri.Container{}
+	instances := map[string]members{}
 	sandboxes := map[string]string{}
 	for _, sb := range boxes.Items {
 		if uid := sb.Labels[contract.PodUID]; uid != "" && sb.Labels[contract.Cluster] == w.owner {
@@ -106,10 +129,14 @@ func (w *worker) inventory(ctx context.Context) (map[string]*cri.Container, map[
 	}
 	for _, c := range list.Containers {
 		if uid := c.Labels[contract.PodUID]; uid != "" && c.Labels[contract.Cluster] == w.owner {
-			if instances[uid] != nil {
-				return nil, nil, errors.New("multiple managed containers for one Pod UID")
+			name := c.GetMetadata().GetName()
+			if instances[uid] == nil {
+				instances[uid] = members{}
 			}
-			instances[uid] = c
+			if name == "" || instances[uid][name] != nil || (sandboxes[uid] != "" && sandboxes[uid] != c.PodSandboxId) {
+				return nil, nil, errors.New("invalid or duplicate Pod member")
+			}
+			instances[uid][name] = c
 			sandboxes[uid] = c.PodSandboxId
 		}
 	}
@@ -129,8 +156,20 @@ func (w *worker) remove(ctx context.Context, i *cri.Container, grace int64) erro
 	_, err := client.RemoveContainer(ctx, &cri.RemoveContainerRequest{ContainerId: i.Id})
 	return err
 }
-func (w *worker) release(ctx context.Context, i *cri.Container, box string, grace int64) error {
-	if err := w.remove(ctx, i, grace); err != nil {
+func (w *worker) release(ctx context.Context, instances members, box string, grace int64) error {
+	// All containers share one termination deadline.
+	var wg sync.WaitGroup
+	errs := make(chan error, len(instances))
+	for _, i := range instances {
+		wg.Go(func() {
+			if err := w.remove(ctx, i, grace); err != nil {
+				errs <- err
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	if err := <-errs; err != nil {
 		return err
 	}
 	if box == "" {
@@ -153,7 +192,10 @@ func (w *worker) cleanup(ctx context.Context) error {
 				return ctx.Err()
 			}
 		}
-		if s.pending != nil {
+		for _, s := range s.members {
+			if s.pending == nil {
+				continue
+			}
 			s.cancel()
 			select {
 			case <-s.pending:

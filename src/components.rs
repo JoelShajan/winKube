@@ -44,6 +44,7 @@ pub const SERVER: Component = Component {
         "--secure-port={api}",
         "--endpoint-reconciler-type=none",
         "--authorization-mode=Node,RBAC",
+        "--enable-admission-plugins=NodeRestriction",
         "--anonymous-auth=false",
         "--client-ca-file=pki/ca.crt",
         "--tls-cert-file=pki/api.crt",
@@ -89,6 +90,11 @@ mod tests {
 
     #[test]
     fn local_bindings_match_preflight() {
+        assert!(
+            SERVER
+                .args
+                .contains(&"--enable-admission-plugins=NodeRestriction")
+        );
         assert_eq!(API, format!("https://127.0.0.1:{}", PORTS[0]));
         let cfg = crate::profile::Profile::default();
         assert!(

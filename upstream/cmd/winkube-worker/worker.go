@@ -32,7 +32,7 @@ type worker struct {
 	port     int32
 	mu       sync.RWMutex
 	routes   map[string]route
-	slots    map[string]*slot
+	slots    map[string]*podSlot
 }
 
 func checkRuntime(ctx context.Context, p *contract.Provider) error {

@@ -6,7 +6,7 @@
     <authors>JoelShajan</authors>
     <license type="expression">Apache-2.0</license>
     <repository type="git" url="https://github.com/JoelShajan/winKube.git" />
-    <description>Experimental Windows x64 control plane for Kubernetes. Includes kubectl. Connect Linux Pods with Kubernetes Services and DNS using the optional Docker worker.</description>
+    <description>Native Kubernetes control plane for Windows x64 with kubectl. Run multi-container Linux Pods with the optional Docker worker. Includes Service DNS and local persistent volumes.</description>
     <readme>tools/README.md</readme>
   </metadata>
   <files>

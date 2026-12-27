@@ -1,0 +1,118 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	v1 "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+	"time"
+)
+
+// Reconcile one member independently. The caller commits a single Pod status.
+func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s *slot, i *cri.Container, prev v1.ContainerStatus, policy v1.RestartPolicy) (v1.ContainerStatus, error) {
+	if prev.Name == "" {
+		prev = waitingStatus(c, "ContainerCreating", "")
+	}
+	if s.last == nil {
+		s.last = prev.LastTerminationState.Terminated
+	}
+	status := v1.ContainerStatus{Name: c.Name, Image: c.Image, RestartCount: prev.RestartCount}
+	waiting := func(reason, message string) (v1.ContainerStatus, error) {
+		status.State.Waiting = &v1.ContainerStateWaiting{Reason: reason, Message: message}
+		status.LastTerminationState.Terminated = s.last
+		return status, nil
+	}
+	if s.pending != nil {
+		select {
+		case failure := <-s.pending:
+			s.pending = nil
+			if failure != nil {
+				s.backoff(failure.reason, failure.message)
+				return waiting(failure.reason, failure.message)
+			}
+			s.failure = nil
+			if i == nil || i.State == cri.ContainerState_CONTAINER_CREATED {
+				return prev, nil
+			}
+		default:
+			return prev, nil
+		}
+	}
+	if i != nil {
+		status.ContainerID = w.engine + "://" + i.Id
+		status.ImageID = i.ImageRef
+		status.RestartCount = int32(i.Metadata.Attempt)
+		if prev.Image != "" && prev.Image != c.Image {
+			if err := w.remove(ctx, i, 0); err != nil {
+				return prev, err
+			}
+			s.health = health{}
+			return prev, nil
+		}
+		if i.State == cri.ContainerState_CONTAINER_RUNNING {
+			started := time.Unix(0, i.CreatedAt)
+			status.State.Running = &v1.ContainerStateRunning{StartedAt: meta.NewTime(started)}
+			verdict := w.probes(ctx, &s.health, c, i.Id, started)
+			status.Ready = verdict.ready
+			status.Started = &verdict.started
+			status.LastTerminationState.Terminated = s.last
+			if time.Since(started) > 10*time.Minute {
+				s.failures = 0
+			}
+			if verdict.kill {
+				grace := int64(30)
+				if p.Spec.TerminationGracePeriodSeconds != nil {
+					grace = *p.Spec.TerminationGracePeriodSeconds
+				}
+				_, err := w.backend.Runtime.StopContainer(ctx, &cri.StopContainerRequest{ContainerId: i.Id, Timeout: grace})
+				if err != nil {
+					return prev, err
+				}
+			}
+			return status, nil
+		}
+		if i.State == cri.ContainerState_CONTAINER_CREATED {
+			if err := w.remove(ctx, i, 0); err != nil {
+				return prev, err
+			}
+			return prev, nil
+		}
+		info, err := w.backend.Runtime.ContainerStatus(ctx, &cri.ContainerStatusRequest{ContainerId: i.Id})
+		if err != nil {
+			return prev, err
+		}
+		state := info.Status
+		terminated := &v1.ContainerStateTerminated{ContainerID: status.ContainerID, ExitCode: state.ExitCode, Reason: state.Reason,
+			StartedAt: meta.NewTime(time.Unix(0, state.StartedAt)), FinishedAt: meta.NewTime(time.Unix(0, state.FinishedAt))}
+		if !restart(policy, state.ExitCode) {
+			status.State.Terminated = terminated
+			status.LastTerminationState.Terminated = s.last
+			return status, nil
+		}
+		if s.last == nil || s.last.ContainerID != status.ContainerID {
+			s.last = terminated
+			s.backoff("CrashLoopBackOff", fmt.Sprintf("container exited with code %d", state.ExitCode))
+		}
+		if s.failure != nil && time.Now().Before(s.retry) {
+			return waiting(s.failure.reason, s.failure.message)
+		}
+		if err := w.remove(ctx, i, 0); err != nil {
+			return prev, err
+		}
+		status.RestartCount++
+		status.ContainerID = ""
+	} else if prev.ContainerID != "" {
+		if policy == v1.RestartPolicyNever {
+			status.State.Terminated = &v1.ContainerStateTerminated{Reason: "ContainerLost", ExitCode: 137}
+			return status, nil
+		}
+		status.RestartCount++
+	}
+	if time.Now().Before(s.retry) {
+		return waiting(s.failure.reason, s.failure.message)
+	}
+	s.health = health{}
+	w.launch(s, p.DeepCopy(), c, uint32(status.RestartCount))
+	return waiting("ContainerCreating", "")
+}

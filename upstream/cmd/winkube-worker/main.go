@@ -20,6 +20,7 @@ import (
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/docker"
 	"github.com/JoelShajan/winKube/internal/network"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	discoveryclient "k8s.io/client-go/kubernetes/typed/discovery/v1"
 	"k8s.io/client-go/rest"
@@ -86,15 +87,26 @@ func run(api, engine string, check, clean bool) error {
 	if info.RuntimeApiVersion != "v1" {
 		return errors.New("provider must support CRI v1")
 	}
-	w := worker{owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*slot{}}
+	w := worker{owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
 	if clean {
 		return w.cleanup(initCtx)
 	}
-	clientConfig := &rest.Config{Host: api, Timeout: 10 * time.Second,
+	clientConfig := &rest.Config{Host: api, Timeout: 10 * time.Second, QPS: 30, Burst: 60,
 		TLSClientConfig: rest.TLSClientConfig{CAFile: "pki/ca.crt", CertFile: "pki/worker/node.crt", KeyFile: "pki/worker/node.key"}}
 	w.client, err = core.NewForConfig(clientConfig)
 	if err != nil {
 		return err
+	}
+	if backend.Capabilities().PersistentVolumes {
+		storage, ok := backend.Extensions.(contract.PersistentStorage)
+		if !ok {
+			return errors.New("missing provider storage operations")
+		}
+		controller, err := newProvisioner(clientConfig, storage)
+		if err != nil {
+			return err
+		}
+		go controller.run(ctx)
 	}
 	if provider, ok := backend.Extensions.(network.Provider); ok {
 		cidr := "10.96.0.0/12"
@@ -139,7 +151,7 @@ func run(api, engine string, check, clean bool) error {
 	defer server.Close()
 	// The node lifecycle controller may write the initial taint between
 	// creation and the first status update. Refetch before retrying.
-	if err = retry.RetryOnConflict(retry.DefaultBackoff, func() error { return w.heartbeat(ctx) }); err != nil {
+	if err = retry.OnError(retry.DefaultBackoff, func(err error) bool { return apierrors.IsConflict(err) || apierrors.IsForbidden(err) }, func() error { return w.heartbeat(ctx) }); err != nil {
 		return err
 	}
 	defer func() {

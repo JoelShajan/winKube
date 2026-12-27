@@ -31,8 +31,8 @@ func TestProviderGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	for want, mutate := range map[string]func(*v1.Pod){
-		"one regular":     func(p *v1.Pod) { p.Spec.Containers = append(p.Spec.Containers, v1.Container{}) },
-		"host namespaces": func(p *v1.Pod) { p.Spec.HostPID = true },
+		"multi-container Pod": func(p *v1.Pod) { p.Spec.Containers = append(p.Spec.Containers, v1.Container{}) },
+		"host namespaces":     func(p *v1.Pod) { p.Spec.HostPID = true },
 		"elevated": func(p *v1.Pod) {
 			yes := true
 			p.Spec.Containers[0].SecurityContext = &v1.SecurityContext{Privileged: &yes}
@@ -73,7 +73,7 @@ func TestTranslation(t *testing.T) {
 	c.Ports = []v1.ContainerPort{{Name: "api", ContainerPort: 5432, Protocol: v1.ProtocolTCP}}
 	c.ReadinessProbe = &v1.Probe{ProbeHandler: v1.ProbeHandler{TCPSocket: &v1.TCPSocketAction{Port: intstr.FromString("api")}}}
 	c.Resources.Limits = v1.ResourceList{v1.ResourceCPU: resource.MustParse("500m"), v1.ResourceMemory: resource.MustParse("128Mi")}
-	config, err := containerConfig(p, 3, map[string]string{"TOOL": "binary"})
+	config, err := containerConfig(p, *c, 3, map[string]string{"TOOL": "binary"})
 	if err != nil || config.WorkingDir != "/work" || config.Command[0] != "binary" || config.Args[0] != "$HOME" || config.Args[1] != "$(UNSET)" || config.Metadata.Attempt != 3 {
 		t.Fatal(config, err)
 	}
@@ -129,11 +129,11 @@ func TestSecretScopedToRegistry(t *testing.T) {
 		return true, &v1.Secret{Data: map[string][]byte{".dockerconfigjson": []byte(`{"auths":{"example.invalid":{"auth":"YTpi"}}}`)}}, nil
 	})
 	w := worker{client: client}
-	if a, err := w.auth(context.Background(), p); err != nil || a.Username != "a" || a.Password != "b" {
+	if a, err := w.auth(context.Background(), p, p.Spec.Containers[0].Image); err != nil || a.Username != "a" || a.Password != "b" {
 		t.Fatal("credential was not decoded")
 	}
 	p.Spec.Containers[0].Image = "example.invalid.evil/tool:v1"
-	if a, err := w.auth(context.Background(), p); err != nil || a != nil {
+	if a, err := w.auth(context.Background(), p, p.Spec.Containers[0].Image); err != nil || a != nil {
 		t.Fatal("credential scope widened")
 	}
 }
@@ -143,9 +143,9 @@ func TestSecretScopedToRegistry(t *testing.T) {
 type testProvider struct {
 	cri.UnimplementedRuntimeServiceServer
 	cri.UnimplementedImageServiceServer
-	local           bool
-	pulled, started int
-	cfg             *cri.ContainerConfig
+	local                  bool
+	pulled, started, boxes int
+	cfg                    *cri.ContainerConfig
 }
 
 func (p *testProvider) Capabilities() contract.Features { return contract.Features{} }
@@ -173,6 +173,7 @@ func (p *testProvider) PullImage(context.Context, *cri.PullImageRequest) (*cri.P
 	return &cri.PullImageResponse{ImageRef: "test"}, nil
 }
 func (p *testProvider) RunPodSandbox(context.Context, *cri.RunPodSandboxRequest) (*cri.RunPodSandboxResponse, error) {
+	p.boxes++
 	return &cri.RunPodSandboxResponse{PodSandboxId: "test-box"}, nil
 }
 func (p *testProvider) CreateContainer(_ context.Context, r *cri.CreateContainerRequest) (*cri.CreateContainerResponse, error) {
@@ -205,7 +206,7 @@ func TestCRIProvider(t *testing.T) {
 		p := sample()
 		p.Spec.Containers[0].ImagePullPolicy = tc.policy
 		w := worker{backend: b}
-		f := w.start(context.Background(), p, 2)
+		f := w.start(context.Background(), &sandboxRef{}, p, p.Spec.Containers[0], 2)
 		b.Close()
 		if fake.pulled != tc.pulls || fake.started != tc.starts {
 			t.Fatal(tc, f)
@@ -232,5 +233,29 @@ func TestMissingProviderFeatures(t *testing.T) {
 	p.Spec.Volumes = []v1.Volume{{Name: "config", VolumeSource: v1.VolumeSource{ConfigMap: &v1.ConfigMapVolumeSource{}}}}
 	if err := validate(p, contract.Features{}); err == nil || !strings.Contains(err.Error(), "provider lacks") {
 		t.Fatal(err)
+	}
+}
+func TestOneSandboxForAllMembers(t *testing.T) {
+	fake := &testProvider{local: true}
+	backend, err := contract.Local(fake, fake, fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+	w := worker{backend: backend}
+	p := sample()
+	init, peer := p.Spec.Containers[0], p.Spec.Containers[0]
+	init.Name = "seed"
+	peer.Name = "peer"
+	p.Spec.InitContainers = []v1.Container{init}
+	p.Spec.Containers = append(p.Spec.Containers, peer)
+	box := &sandboxRef{}
+	for _, c := range []v1.Container{init, p.Spec.Containers[0], peer, peer} {
+		if f := w.start(context.Background(), box, p, c, 0); f != nil || fake.cfg.Metadata.Name != c.Name {
+			t.Fatal(c.Name, f)
+		}
+	}
+	if fake.boxes != 1 || fake.started != 4 {
+		t.Fatal("unexpected CRI lifecycle", fake.boxes, fake.started)
 	}
 }

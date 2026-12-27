@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+	"reflect"
+
+	"github.com/JoelShajan/winKube/internal/network"
+	v1 "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+)
+
+func waitingStatus(c v1.Container, reason, message string) v1.ContainerStatus {
+	return v1.ContainerStatus{Name: c.Name, Image: c.Image, State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: reason, Message: message}}}
+}
+
+func outcome(statuses []v1.ContainerStatus) (v1.PodPhase, bool) {
+	ready, done, failed, running := true, true, false, false
+	for _, s := range statuses {
+		ready = ready && s.Ready
+		running = running || s.State.Running != nil
+		if t := s.State.Terminated; t == nil {
+			done = false
+		} else if t.ExitCode != 0 {
+			failed = true
+		}
+	}
+	switch {
+	case done && failed:
+		return v1.PodFailed, false
+	case done:
+		return v1.PodSucceeded, false
+	case running:
+		return v1.PodRunning, ready
+	default:
+		return v1.PodPending, false
+	}
+}
+
+func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live members, block error) error {
+	previous := map[string]v1.ContainerStatus{}
+	for _, group := range [][]v1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+		for _, s := range group {
+			previous[s.Name] = s
+		}
+	}
+	sync := func(c v1.Container, policy v1.RestartPolicy) (v1.ContainerStatus, error) {
+		if pod.members[c.Name] == nil {
+			pod.members[c.Name] = &slot{box: &pod.box}
+		}
+		i, prev := live[c.Name], previous[c.Name]
+		if i != nil && prev.ContainerID == w.engine+"://"+i.Id && prev.State.Terminated != nil && prev.Image == c.Image {
+			return prev, nil
+		}
+		return w.syncContainer(ctx, p, c, pod.members[c.Name], i, prev, policy)
+	}
+	next := p.Status
+	next.InitContainerStatuses = nil
+	next.ContainerStatuses = nil
+	next.PodIP = ""
+	next.PodIPs = nil
+	for _, i := range live {
+		if ip := i.Annotations[network.PodAddress]; ip != "" && i.State == cri.ContainerState_CONTAINER_RUNNING {
+			next.PodIP = ip
+			next.PodIPs = []v1.PodIP{{IP: ip}}
+			break
+		}
+	}
+	reason, message := "PodInitializing", ""
+	if block != nil {
+		reason, message = "UnsupportedSpec", block.Error()
+	}
+	initialized := block == nil
+	next.Phase = v1.PodPending
+	initPolicy := p.Spec.RestartPolicy
+	if initPolicy == v1.RestartPolicyAlways {
+		initPolicy = v1.RestartPolicyOnFailure
+	}
+	for _, c := range p.Spec.InitContainers {
+		s := waitingStatus(c, reason, message)
+		if initialized {
+			var err error
+			s, err = sync(c, initPolicy)
+			if err != nil {
+				return err
+			}
+			t := s.State.Terminated
+			initialized = t != nil && t.ExitCode == 0
+			s.Ready = initialized
+			if t != nil && t.ExitCode != 0 {
+				next.Phase = v1.PodFailed
+				reason = "InitFailed"
+			}
+		}
+		next.InitContainerStatuses = append(next.InitContainerStatuses, s)
+	}
+	for _, c := range p.Spec.Containers {
+		s := waitingStatus(c, reason, message)
+		if initialized {
+			var err error
+			s, err = sync(c, p.Spec.RestartPolicy)
+			if err != nil {
+				return err
+			}
+		}
+		next.ContainerStatuses = append(next.ContainerStatuses, s)
+	}
+	ready := false
+	if initialized {
+		next.Phase, ready = outcome(next.ContainerStatuses)
+		reason = "ContainersNotReady"
+		if ready {
+			reason = "ContainersReady"
+		}
+		if next.Phase == v1.PodSucceeded || next.Phase == v1.PodFailed {
+			reason = string(next.Phase)
+		}
+	}
+	return w.report(ctx, p, next, initialized, ready, reason, message)
+}
+
+func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initialized, ready bool, reason, message string) error {
+	now := meta.Now()
+	conditions := []v1.PodCondition{}
+	for _, old := range p.Status.Conditions {
+		if old.Type != v1.PodReady && old.Type != v1.ContainersReady && old.Type != v1.PodInitialized {
+			conditions = append(conditions, old)
+		}
+	}
+	for _, kind := range []v1.PodConditionType{v1.PodInitialized, v1.ContainersReady, v1.PodReady} {
+		v := v1.PodCondition{Type: kind, Status: v1.ConditionFalse, LastTransitionTime: now, Reason: reason, Message: message}
+		if ready {
+			v.Status = v1.ConditionTrue
+		}
+		if kind == v1.PodInitialized && initialized {
+			v.Status = v1.ConditionTrue
+			v.Reason = "Initialized"
+			v.Message = ""
+		}
+		for _, old := range p.Status.Conditions {
+			if old.Type == kind && old.Status == v.Status {
+				v.LastTransitionTime = old.LastTransitionTime
+			}
+		}
+		conditions = append(conditions, v)
+	}
+
+	next.Conditions = conditions
+	next.HostIP = "127.0.0.1"
+	if next.StartTime == nil {
+		next.StartTime = &now
+	}
+	if reflect.DeepEqual(p.Status, next) {
+		return nil
+	}
+	p.Status = next
+	_, err := w.client.Pods(p.Namespace).UpdateStatus(ctx, p, meta.UpdateOptions{})
+	return err
+}

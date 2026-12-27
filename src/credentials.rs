@@ -119,7 +119,7 @@ pub fn generate(dir: &Path, endpoint: &str) -> Result<()> {
 pub fn worker(pki: &Path) -> Result<()> {
     let destination = pki.join("worker");
     if destination.is_dir() {
-        return Ok(());
+        return provisioner(pki);
     }
     let tmp = pki.join(format!("worker-{}", std::process::id()));
     fs::create_dir(&tmp)?;
@@ -141,6 +141,31 @@ pub fn worker(pki: &Path) -> Result<()> {
     let bundle = format!(
         "{}\n{}",
         fs::read_to_string(pki.join("ca.crt"))?,
+        fs::read_to_string(tmp.join("ca.crt"))?
+    );
+    fs::write(tmp.join("clients.crt"), bundle)?;
+    fs::rename(tmp, destination)?;
+    provisioner(pki)
+}
+
+// Existing profiles have no CA private keys. Add a dedicated client issuer
+// without rotating the node, API proxy or any user credentials.
+fn provisioner(pki: &Path) -> Result<()> {
+    let destination = pki.join("provisioner");
+    if destination.is_dir() {
+        return Ok(());
+    }
+    let tmp = pki.join(format!("provisioner-{}", std::process::id()));
+    fs::create_dir(&tmp)?;
+    let ca = Authority::new(&tmp, "ca")?;
+    ca.issue(
+        "client",
+        subject("winkube-provisioner", &[])?,
+        &[Usage::ClientAuth],
+    )?;
+    let bundle = format!(
+        "{}\n{}",
+        fs::read_to_string(pki.join("worker/clients.crt"))?,
         fs::read_to_string(tmp.join("ca.crt"))?
     );
     fs::write(tmp.join("clients.crt"), bundle)?;

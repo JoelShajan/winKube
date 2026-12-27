@@ -20,7 +20,10 @@ func (d *dockerRuntime) filter() string {
 	return url.QueryEscape(string(filter))
 }
 func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainersRequest) (*cri.ListContainersResponse, error) {
+	d.pauseMu.Lock()
+	defer d.pauseMu.Unlock()
 	var rows []struct {
+		Names                     []string
 		ID, Image, ImageID, State string
 		NetworkSettings           struct {
 			Networks map[string]struct{ IPAddress string }
@@ -31,6 +34,30 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 	if err := d.call(ctx, "GET", "/containers/json?all=1&filters="+d.filter(), nil, &rows); err != nil {
 		return nil, err
 	}
+	addresses := map[string]string{}
+	pauses := map[string]string{}
+	for _, row := range rows {
+		uid := row.Labels[pauseKey]
+		if uid == "" || row.Labels[podKey] != "" || row.Labels[ownerKey] != d.owner || !safeID.MatchString(uid) || len(row.ID) != 64 || len(row.Names) == 0 || row.Names[0] != "/"+d.pauseName(uid) {
+			continue
+		}
+		if d.bridge != nil && row.ImageID != d.bridge.image {
+			return nil, errors.New("unexpected sandbox image")
+		}
+		if row.State != "running" && d.bridge != nil {
+			if err := d.call(ctx, "POST", "/containers/"+row.ID+"/start", nil, nil); err != nil {
+				return nil, err
+			}
+		}
+		pauses[uid] = row.ID
+		addresses[uid] = row.NetworkSettings.Networks[d.netName()].IPAddress
+		d.mu.Lock()
+		if d.sandboxes[uid] == nil {
+			d.sandboxes[uid] = &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: uid}}
+		}
+		d.mu.Unlock()
+	}
+	d.pauses = pauses
 	res := &cri.ListContainersResponse{}
 	for _, c := range rows {
 		uid := c.Labels[podKey]
@@ -57,7 +84,11 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 		if f := r.Filter; f != nil && (f.Id != "" && f.Id != c.ID || f.PodSandboxId != "" && f.PodSandboxId != uid || f.State != nil && f.State.State != state) {
 			continue
 		}
-		res.Containers = append(res.Containers, &cri.Container{Id: c.ID, PodSandboxId: uid, Annotations: map[string]string{network.PodAddress: c.NetworkSettings.Networks[d.netName()].IPAddress}, Metadata: &cri.ContainerMetadata{Name: c.Labels["io.kubernetes.container.name"], Attempt: uint32(n)}, Labels: map[string]string{contract.PodUID: uid, contract.Cluster: d.owner}, Image: &cri.ImageSpec{Image: c.Image}, ImageRef: c.ImageID, CreatedAt: c.Created * 1e9, State: state})
+		ip := c.NetworkSettings.Networks[d.netName()].IPAddress
+		if addr, ok := addresses[uid]; ok {
+			ip = addr
+		}
+		res.Containers = append(res.Containers, &cri.Container{Id: c.ID, PodSandboxId: uid, Annotations: map[string]string{network.PodAddress: ip}, Metadata: &cri.ContainerMetadata{Name: c.Labels["io.kubernetes.container.name"], Attempt: uint32(n)}, Labels: map[string]string{contract.PodUID: uid, contract.Cluster: d.owner}, Image: &cri.ImageSpec{Image: c.Image}, ImageRef: c.ImageID, CreatedAt: c.Created * 1e9, State: state})
 	}
 	return res, nil
 }
@@ -94,9 +125,10 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	cfg := r.Config
 	uid := r.PodSandboxId
 	d.mu.Lock()
-	sandbox := d.sandboxes[uid]
+	known := d.sandboxes[uid] != nil
+	sandbox := r.SandboxConfig
 	d.mu.Unlock()
-	if sandbox == nil || cfg == nil || cfg.Image == nil || cfg.Metadata == nil {
+	if !known || sandbox.GetMetadata().GetUid() != uid || cfg == nil || cfg.Image == nil || !safeID.MatchString(cfg.GetMetadata().GetName()) {
 		return nil, errors.New("invalid container or sandbox")
 	}
 	im, err := d.inspectImage(ctx, cfg.Image.Image)
@@ -111,7 +143,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		return nil, err
 	}
 	labels := map[string]string{ownerKey: d.owner, podKey: uid, restartKey: fmt.Sprint(cfg.Metadata.Attempt), "io.kubernetes.container.name": cfg.Metadata.Name}
-	host := map[string]any{"SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
+	host := map[string]any{"CapDrop": []string{"NET_RAW"}, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
 		"LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "4m", "max-file": "2"}}}
 	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname}
 	if len(cfg.Command) > 0 {
@@ -150,12 +182,12 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 			}
 		}
 		if sc.Capabilities != nil {
-			host["CapDrop"] = sc.Capabilities.DropCapabilities
+			host["CapDrop"] = append([]string{"NET_RAW"}, sc.Capabilities.DropCapabilities...)
 		}
 	}
 	var mounts []any
 	for _, m := range cfg.Mounts {
-		if !strings.HasPrefix(m.HostPath, d.volumePrefix(uid)) {
+		if !d.allowedMount(uid, cfg.Metadata.Name, m.HostPath, m.Readonly) {
 			return nil, errors.New("only owned volumes are allowed")
 		}
 		mounts = append(mounts, volumeMount(m.HostPath, m.ContainerPath, m.Readonly))
@@ -163,17 +195,21 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	host["Mounts"] = mounts
 	if d.bridge == nil {
 		return nil, errors.New("Pod network not initialized")
-	} else {
-		host["NetworkMode"] = d.bridge.name
-		if dns := sandbox.DnsConfig; dns != nil {
-			host["Dns"] = dns.Servers
-			host["DnsSearch"] = dns.Searches
-			host["DnsOptions"] = dns.Options
+	} else if sandbox.Annotations[contract.SharedSandbox] == "true" {
+		id := d.pauseID(uid)
+		if id == "" {
+			return nil, errors.New("shared sandbox missing")
 		}
+		host["NetworkMode"] = "container:" + id
+		host["IpcMode"] = "container:" + id
+		delete(body, "Hostname")
+		delete(body, "ExposedPorts")
+	} else {
+		d.networkSettings(sandbox, host)
 	}
 	body["HostConfig"] = host
 	var created struct{ ID string }
-	path := "/containers/create?name=" + url.QueryEscape("winkube-"+d.owner+"-"+uid)
+	path := "/containers/create?name=" + url.QueryEscape("winkube-"+d.owner+"-"+uid+"-"+cfg.Metadata.Name)
 	if err = d.call(ctx, "POST", path, body, &created); err != nil {
 		return nil, err
 	}

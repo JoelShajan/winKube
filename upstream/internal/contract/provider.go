@@ -16,7 +16,10 @@ import (
 const Cluster = "io.winkube.cluster"
 const PodUID = "io.kubernetes.pod.uid"
 
+const SharedSandbox = "io.winkube.shared-sandbox"
+
 type Features struct {
+	MultiContainer, InitContainers, PersistentVolumes                  bool
 	PodNetwork, Services, DNS                                          bool
 	TCP, Exec, Volume, Files, Resources, RegistryAuth, SecurityContext bool
 }
@@ -40,10 +43,20 @@ type File struct {
 
 // Volume is internal provider storage, never an arbitrary user host path.
 type Volume struct {
-	Name     string
-	Files    []File
-	ReadOnly bool
+	Name      string
+	ClaimUID  string
+	Container string
+	Files     []File
+	ReadOnly  bool
 }
+
+// PersistentStorage scopes opaque claim IDs to one cluster. Provision and
+// Reclaim must be idempotent. Prepare must refuse missing backing storage.
+type PersistentStorage interface {
+	Provision(context.Context, string) error
+	Reclaim(context.Context, string) error
+}
+
 type Extensions interface {
 	Capabilities() Features
 	Dial(context.Context, string, int32) (net.Conn, error)

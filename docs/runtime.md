@@ -14,7 +14,7 @@ Kubernetes API ← client-go → Windows worker
                       Docker adapter → local engine
 ```
 
-The worker uses generated [CRI v1](https://kubernetes.io/docs/concepts/containers/cri/) clients for a subset of the protocol. The [contract package](../upstream/internal/contract/provider.go) connects the two services over an in-memory listener. No external gRPC port is open. The Docker adapter uses a logical sandbox per Pod UID. Its sole container provides the network namespace.
+The worker uses generated [CRI v1](https://kubernetes.io/docs/concepts/containers/cri/) clients for a subset of the protocol. The [contract package](../upstream/internal/contract/provider.go) connects the two services over an in-memory listener. No external gRPC port is open. The worker uses one sandbox per Pod UID. The provider supplies shared networking for Pods with multiple members.
 
 | Owner | Responsibilities |
 |---|---|
@@ -33,6 +33,14 @@ The optional [network.Provider](../upstream/internal/network/plan.go) interface 
 Implement `OpenNetwork` to return the DNS server for a lab. Accept the sandbox DNS settings and attach the workload to the lab. Supply `network.PodAddress` on each live instance. Implement `ApplyNetwork` to replace routes and records, including deletions. Apply a snapshot only after successful discovery. `CloseNetwork` removes only resources owned by this cluster and must tolerate a repeated call.
 
 The Docker implementation uses the bundled Linux helper. A future winELF provider can use its own TCP/IP stack and consume the same plan without running that helper. Report supported features in `Capabilities()`.
+
+## Pod and storage capabilities
+
+The optional features `MultiContainer`, `InitContainers` and `PersistentVolumes` are independent. With multiple members, preserve the sandbox address and loopback across individual container exits. The worker sets the `contract.SharedSandbox` annotation when several members need the same namespaces. Report every member with its CRI metadata name, attempt and Pod UID. Include stopped init containers until sandbox removal so their logs remain available.
+
+Implement `contract.PersistentStorage` to support local claims. Scope each claim UID to the cluster. Make provisioning and reclamation safe to repeat. Return an opaque mount source from `Prepare`. Refuse a missing backing volume during mount. A read-only claim must stay read-only. Only reclaim persistent storage on an explicit controller request. Sandbox cleanup removes ephemeral data.
+
+For winELF, ordinary sockets must support Pod loopback. A shared-memory optimization is optional. The worker has no dependency on the transport.
 
 ## Add a provider
 

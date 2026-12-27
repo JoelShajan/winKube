@@ -52,6 +52,9 @@ Check the container state and the Events section. Logs may be unavailable until 
 | `FailedScheduling` | Confirm a node is Ready. Check requests, node selectors and taints. |
 | Image pull failure | Check the exact tag or digest, credentials and registry connectivity. For `Never`, run `docker image inspect <image>` in the selected context. |
 | Missing ConfigMap or Secret | Verify the object name, namespace and referenced key. Use `kubectl get configmaps,secrets` to list names. |
+| Pod stays in Init | Run `kubectl describe pod <name>`. Check `kubectl logs <name> -c <init-name>` for the first incomplete step. |
+| Claim stays Pending | Check `kubectl describe pvc <name>`. Use `storageClassName: winkube-local` and `ReadWriteOnce` with the Docker worker running. |
+| FailedMount | Check the bound claim and PV. Verify the original Docker engine still has the volume. The worker refuses to replace missing data with an empty volume. |
 | Container exits immediately | Check the exit code, command and arguments. For a process that exits successfully by design, use a Job. |
 | Running but not Ready | Check the probe port and path. The process must listen on the container interface. |
 | Unsupported feature | Check the worker log and remove the unsupported field. See [workload scope](workloads.md#scope). |

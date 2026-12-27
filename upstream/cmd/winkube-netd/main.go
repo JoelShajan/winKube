@@ -10,13 +10,21 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/signal"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
 var current atomic.Pointer[network.Config]
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "pause" {
+		done := make(chan os.Signal, 1)
+		signal.Notify(done, syscall.SIGTERM, os.Interrupt)
+		<-done
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "dial" {
 		c, err := net.DialTimeout("tcp4", os.Args[2], 3*time.Second)
 		if err != nil {

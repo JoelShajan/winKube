@@ -49,7 +49,7 @@ The Windows directory ACL limits access to the owner and LocalSystem. All proces
 
 ## Persistent workload worker
 
-`up --engine docker` enables a Windows worker for the session. The supervisor starts it after the API is ready. It uses a separate certificate authority under `pki/worker`. Existing lab credentials remain valid. The API recognizes the worker as `system:node:winkube-local`. The worker accepts HTTPS log, exec and port-forward requests only from the authenticated API proxy on loopback.
+`up --engine docker` enables a Windows worker for the session. The supervisor starts it after the API is ready. It uses a separate certificate authority under `pki/worker`. The API applies Node authorization and NodeRestriction admission. Existing lab credentials remain valid. The API recognizes the worker as `system:node:winkube-local`. The worker accepts HTTPS log, exec and port-forward requests only from the authenticated API proxy on loopback.
 
 The worker reads assigned Pods and compares their UIDs with the local provider inventory. Kubernetes controllers own Deployments and Jobs. The worker handles individual container lifecycle, health checks and Pod status. A failed list operation cannot authorize cleanup.
 
@@ -58,6 +58,16 @@ The [runtime contract](docs/runtime.md) uses Kubernetes CRI v1 clients. The Dock
 The Rust supervisor has no image handling or Pod lifecycle policy. A separate client command, `hello`, submits a sample Pod and reads the result through kubectl. It uses the same worker as any other workload.
 
 See [startup measurements](docs/startup.md) for the latency comparison and method.
+
+## Pod sandbox and storage
+
+The worker validates the complete Pod before it starts any member. A Pod slot owns one CRI sandbox. Each container name has its own attempt count, backoff and probes. The worker runs ordinary init containers in order. It then starts application containers independently and publishes a single Pod status. Log and exec requests include the container name. Port forwarding selects the shared Pod network.
+
+The Docker adapter uses the application network namespace for a single container without init steps. Other Pods use an unprivileged process from the bundled helper image. It holds the network and IPC namespaces until sandbox removal. The adapter keeps its identity separate from application IDs.
+
+The [storage controller](upstream/cmd/winkube-worker/storage.go) runs in the Windows worker when the provider supports persistent storage. Its own client certificate permits claim discovery and PV management. It cannot read Secrets. The node identity checks bindings at mount time. The controller creates prebound PVs for the explicit `winkube-local` class. Kubernetes completes the binding. The CSI source records the driver and claim UID. The worker uses the provider extension for storage operations. There is no external CSI server.
+
+The Docker adapter checks the volume owner, driver and options. It mounts only storage prepared for the selected container. The provider uses separate names for writable scratch storage and each read-only projection. Pod deletion removes scratch data and projections. Storage reclamation requires a separate decision from the PV controller.
 
 ## Service networking
 

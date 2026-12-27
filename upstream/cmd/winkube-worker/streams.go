@@ -45,7 +45,7 @@ func (w *worker) server() (*http.Server, error) {
 func (w *worker) lookup(req *http.Request) (route, bool) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	r, ok := w.routes[req.PathValue("namespace")+"/"+req.PathValue("pod")]
+	r, ok := w.routes[req.PathValue("namespace")+"/"+req.PathValue("pod")+"/"+req.PathValue("container")]
 	return r, ok
 }
 

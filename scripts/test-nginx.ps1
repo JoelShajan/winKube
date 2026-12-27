@@ -80,7 +80,11 @@ try {
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
     Invoke-Cluster up --engine docker
     Invoke-Kube get nodes
-    Invoke-Kube create deployment unsupported --image=nginx:alpine --image=busybox:1.37
+    $blockedSpec=Join-Path $root 'blocked.json'
+    @{apiVersion='v1';kind='Pod';metadata=@{name='unsupported';labels=@{app='unsupported'}};spec=@{containers=@(
+        @{name='web';image='nginx:alpine'},@{name='invalid';image='alpine:3.22';securityContext=@{allowPrivilegeEscalation=$true}}
+    )}} | ConvertTo-Json -Depth 12 | Set-Content $blockedSpec
+    Invoke-Kube create -f $blockedSpec
     $limit=[DateTime]::UtcNow.AddSeconds(40)
     do {
         $blocked=Invoke-Kube get pods -l app=unsupported -o name
@@ -89,7 +93,7 @@ try {
     } until ($blocked)
     Invoke-Kube wait $blocked '--for=jsonpath={.status.containerStatuses[0].state.waiting.reason}=UnsupportedSpec' --timeout=40s
     if (@(Get-Instances).Count) {throw 'Unexpected container for unsupported workload'}
-    Invoke-Kube delete deployment unsupported
+    Invoke-Kube delete pod unsupported
     Invoke-Kube create deployment nginx --image=nginx:alpine
     Invoke-Kube rollout status deployment/nginx --timeout=80s
     Wait-Replicas 1

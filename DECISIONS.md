@@ -87,3 +87,17 @@ Use Kubernetes EndpointSlices for Service membership. Check endpoint identities 
 Assign real Pod addresses and make the Kubernetes ClusterIP reachable inside the lab. Use separate address blocks for new profiles. Keep the existing Service range for upgrades. This preserves Service addresses but limits concurrent legacy labs.
 
 A published Docker application port allowed traffic across two test bridges. Keep workload ports and ClusterIPs unpublished. Use a separate frontend for NodePort traffic and a provider stream for forwarding and probes. This adds helper processes and keeps administration off the application network.
+
+## 018 · Share one runtime sandbox per Pod
+
+Use one CRI sandbox for all init and application containers. Track retries and probe state by container name within each Pod UID. Keep the Docker namespace holder inside the adapter. A future winELF provider can supply the same loopback and port behavior with its own network stack. Shared-memory transport remains optional.
+
+## 019 · Bind local storage to the claim UID
+
+Require an explicit `winkube-local` class. A new claim with the same name must receive fresh storage. Give the provisioner a separate API identity and limit the node to reads for its assigned workloads. Check the PV source and both sides of the binding before mounting. Keep provider handles private.
+
+For the Delete policy, request deletion with UID and resource version preconditions. Hold a finalizer until reclamation succeeds. An interrupted deletion can resume on the next start. The Retain policy leaves the backing data for the user. Never infer permission to reclaim storage from an empty Pod inventory or cluster shutdown.
+
+## 020 · Apply security checks before starting a Pod
+
+Enable NodeRestriction on the API server. Verify existing role rules and bindings before reuse. Check all init and application containers before starting any of them. Disable new privileges and drop NET_RAW for Docker workloads. Use fresh read-only file projections on retries so removed keys cannot persist in the new snapshot.

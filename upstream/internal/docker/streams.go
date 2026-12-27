@@ -28,6 +28,16 @@ func (d *dockerRuntime) Dial(ctx context.Context, id string, port int32) (net.Co
 		return nil, err
 	}
 	if d.bridge != nil {
+		d.mu.Lock()
+		uid := d.owned[id]
+		d.mu.Unlock()
+		if pause := d.pauseID(uid); pause != "" {
+			var box inspection
+			if err := d.call(ctx, "GET", "/containers/"+pause+"/json", nil, &box); err != nil {
+				return nil, err
+			}
+			i = box
+		}
 		if _, ok := i.NetworkSettings.Ports[fmt.Sprintf("%d/tcp", port)]; !ok {
 			return nil, fmt.Errorf("undeclared TCP port %d", port)
 		}

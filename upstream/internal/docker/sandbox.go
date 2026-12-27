@@ -14,13 +14,17 @@ import (
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
-// A single-container sandbox uses the Pod UID as its logical ID. Docker
-// creates the network namespace with the container. Volumes live until
-// sandbox removal so a container restart does not reset emptyDir.
-func (d *dockerRuntime) RunPodSandbox(_ context.Context, r *cri.RunPodSandboxRequest) (*cri.RunPodSandboxResponse, error) {
+// A single member owns its own namespaces. Multiple members join an
+// unprivileged namespace holder that lives until the Pod is removed.
+func (d *dockerRuntime) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest) (*cri.RunPodSandboxResponse, error) {
 	uid := r.GetConfig().GetMetadata().GetUid()
-	if uid == "" || strings.ContainsAny(uid, "/\\") {
+	if !safeID.MatchString(uid) {
 		return nil, errors.New("invalid Pod UID")
+	}
+	if r.Config.Annotations[contract.SharedSandbox] == "true" {
+		if err := d.ensurePause(ctx, uid, r.Config); err != nil {
+			return nil, err
+		}
 	}
 	d.mu.Lock()
 	d.sandboxes[uid] = r.Config
@@ -68,12 +72,13 @@ func (d *dockerRuntime) StopPodSandbox(ctx context.Context, r *cri.StopPodSandbo
 	return &cri.StopPodSandboxResponse{}, nil
 }
 func (d *dockerRuntime) RemovePodSandbox(ctx context.Context, r *cri.RemovePodSandboxRequest) (*cri.RemovePodSandboxResponse, error) {
-	var data struct {
-		Volumes []struct {
-			Name   string
-			Labels map[string]string
-		}
+	if err := d.clearStaging(ctx, r.PodSandboxId); err != nil {
+		return nil, err
 	}
+	if err := d.removePause(ctx, r.PodSandboxId); err != nil {
+		return nil, err
+	}
+	var data struct{ Volumes []volumeInfo }
 	if err := d.call(ctx, "GET", "/volumes?filters="+d.filter(), nil, &data); err != nil {
 		return nil, err
 	}
@@ -87,6 +92,11 @@ func (d *dockerRuntime) RemovePodSandbox(ctx context.Context, r *cri.RemovePodSa
 	}
 	d.mu.Lock()
 	delete(d.sandboxes, r.PodSandboxId)
+	for k := range d.mounts {
+		if k.pod == r.PodSandboxId {
+			delete(d.mounts, k)
+		}
+	}
 	d.mu.Unlock()
 	return &cri.RemovePodSandboxResponse{}, nil
 }
@@ -96,19 +106,7 @@ func (d *dockerRuntime) volumePrefix(uid string) string {
 func volumeMount(src, dest string, ro bool) map[string]any {
 	return map[string]any{"Type": "volume", "Source": src, "Target": dest, "ReadOnly": ro, "VolumeOptions": map[string]any{"NoCopy": true}}
 }
-func (d *dockerRuntime) Prepare(ctx context.Context, uid, image string, v contract.Volume) (string, error) {
-	name := d.volumePrefix(uid) + v.Name
-	var volume struct{ Labels map[string]string }
-	labels := map[string]string{ownerKey: d.owner, podKey: uid}
-	if err := d.call(ctx, "POST", "/volumes/create", map[string]any{"Name": name, "Labels": labels}, &volume); err != nil {
-		return "", err
-	}
-	if volume.Labels[ownerKey] != d.owner || volume.Labels[podKey] != uid {
-		return "", errors.New("volume owner mismatch")
-	}
-	if !v.ReadOnly {
-		return name, nil
-	}
+func (d *dockerRuntime) project(ctx context.Context, name string, labels map[string]string, v contract.Volume) (string, error) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	for _, f := range v.Files {
@@ -125,10 +123,9 @@ func (d *dockerRuntime) Prepare(ctx context.Context, uid, image string, v contra
 	if err := tw.Close(); err != nil {
 		return "", err
 	}
-	// Use a stopped, never-started container for the archive API. No helper
-	// image or host filesystem bind is needed for read-only projections.
+	// Stage files with the trusted helper image. Never start this container.
 	var staging struct{ ID string }
-	request := map[string]any{"Image": image, "Labels": labels, "Entrypoint": []string{"/unused"}, "HostConfig": map[string]any{"Mounts": []any{volumeMount(name, "/wk-data", false)}}}
+	request := map[string]any{"Image": d.bridge.image, "Labels": labels, "Entrypoint": []string{"/unused"}, "HostConfig": map[string]any{"NetworkMode": "none", "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges"}, "Mounts": []any{volumeMount(name, "/wk-data", false)}}}
 	if err := d.call(ctx, "POST", "/containers/create", request, &staging); err != nil {
 		return "", err
 	}
@@ -143,4 +140,21 @@ func (d *dockerRuntime) Prepare(ctx context.Context, uid, image string, v contra
 	}
 	rc.Close()
 	return name, nil
+}
+
+// A worker can exit after creating the archive container. Only remove
+// stopped staging objects for this Pod after all starts have ended.
+func (d *dockerRuntime) clearStaging(ctx context.Context, uid string) error {
+	var rows []helper
+	if err := d.call(ctx, "GET", "/containers/json?all=1&filters="+d.filter(), nil, &rows); err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if r.Labels[ownerKey] == d.owner && r.Labels[podKey] == uid && r.Labels[kindKey] == "projection" && r.Labels[restartKey] == "" && r.State == "created" && len(r.ID) == 64 {
+			if err := d.removeHelper(ctx, r); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

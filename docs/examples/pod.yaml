@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wk-data
+spec:
+  storageClassName: winkube-local
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 64Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: wk-pair
+spec:
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 2
+  initContainers:
+    - name: seed
+      image: alpine:3.22
+      command: [sh, -ec]
+      args:
+        - |
+          if ! test -f /data/index.html; then echo "Hello from winKube" > /data/index.html; fi
+          echo seeded > /work/status
+      volumeMounts:
+        - {name: data, mountPath: /data}
+        - {name: work, mountPath: /work}
+    - name: check
+      image: alpine:3.22
+      command: [sh, -ec, 'grep -qx seeded /work/status && echo verified']
+      volumeMounts:
+        - {name: work, mountPath: /work, readOnly: true}
+  containers:
+    - name: web
+      image: busybox:1.37
+      command: [httpd, -f, -p, "8080", -h, /data]
+      ports:
+        - {containerPort: 8080, name: http}
+      readinessProbe:
+        httpGet: {path: /, port: http}
+        periodSeconds: 2
+      volumeMounts:
+        - {name: data, mountPath: /data, readOnly: true}
+    - name: editor
+      image: alpine:3.22
+      command: [sh, -ec, 'cat /work/status && exec sleep 86400']
+      volumeMounts:
+        - {name: data, mountPath: /data}
+        - {name: work, mountPath: /work}
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: wk-data
+    - name: work
+      emptyDir: {}

@@ -4,11 +4,11 @@ winKube is an open-source Kubernetes control plane that runs directly on Windows
 
 The control plane runs without a VM. The optional Docker worker uses Docker Desktop’s Linux engine for containers and networking.
 
-[Download v0.7.0](https://github.com/JoelShajan/winKube/releases/tag/v0.7.0) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.8.0](https://github.com/JoelShajan/winKube/releases/tag/v0.8.0) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Install on Windows 11 x64
 
-Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.7.0/winKube-0.7.0-windows-x64-setup.exe) or extract `winKube-0.7.0-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
+Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.8.0/winKube-0.8.0-windows-x64-setup.exe) or extract `winKube-0.8.0-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
 
 Stop the previous version before upgrading. Keep `winkube-netd` with the other files. The worker uses it to create the lab network.
 
@@ -55,9 +55,13 @@ Remove the example and stop the cluster.
 
 Close the PowerShell window to clear the session setting. Cluster data and keys stay in `%LOCALAPPDATA%\winKube`. Keep this folder private.
 
+## Keep files across Pod replacements
+
+Use the [shared storage example](docs/pods.md) to run a web server and an editor in one Pod. Two init containers prepare the files. The `winkube-local` storage class keeps the data when you replace the Pod or stop the cluster. Deleting the claim removes the data by default.
+
 ## Scope
 
-Use trusted Linux x64 images. Each Pod runs one application container. The Docker worker supports IPv4 Pod traffic, ClusterIP, headless Services and local NodePort access. It does not provide a cloud load balancer, NetworkPolicy enforcement, persistent volumes or host mounts.
+Use trusted Linux x64 images. Run init containers before your application. Containers in a Pod share an IP address and can mount the same local claim. The Docker worker supports IPv4 Pod traffic, ClusterIP, headless Services and local NodePort access. It does not provide a cloud load balancer, NetworkPolicy enforcement or host mounts.
 
 See the [networking guide](docs/networking.md) for DNS names and port access. See [workload examples](docs/workloads.md) and [troubleshooting](docs/troubleshooting.md).
 
