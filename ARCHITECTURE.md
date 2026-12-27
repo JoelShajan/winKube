@@ -50,3 +50,9 @@ Project A stops at the Kubernetes API. An ordinary cluster has zero registered n
 The integration test inserts a temporary Node object and writes its Ready condition. It checks the Pod binding through the API. This does not test a kubelet or container execution.
 
 A future worker must implement real Pod lifecycle and status. It must handle OS admission, local storage and networking before it can run Linux workloads through winELF. The worker design remains open. See the [upstream OS admission check](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/lifecycle/predicate.go).
+
+## Installation boundary
+
+The setup executable carries the offline ZIP as a trailer. The Rust bootstrapper extracts it to a unique file. Windows PowerShell checks the embedded digest and stages the contents. The installer keeps one prior version under the installation root. Only the default installation changes the current user's PATH. The state directory stays outside this tree.
+
+On first start from an installed folder, winKube can create a default client configuration. It references keys in the private state directory. It does not overwrite an existing config or change a user-selected KUBECONFIG.

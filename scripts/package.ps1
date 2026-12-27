@@ -28,6 +28,8 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
     & $nuget pack "$root/packaging/winkube.nuspec" -Version $version -BasePath $stage -OutputDirectory $out -NoPackageAnalysis -NonInteractive
     if ($LASTEXITCODE) { throw 'NuGet pack failed.' }
+    $setup = Join-Path $out "winKube-$version-windows-x64-setup.exe"
+    & "$PSScriptRoot/build-installer.ps1" -Zip $zip -Output $setup
     $hashes = foreach ($path in $zip,$package) {
         $archive = [IO.Compression.ZipFile]::OpenRead($path)
         try {
@@ -45,6 +47,7 @@ try {
         } finally { $archive.Dispose() }
         "$((Get-FileHash $path).Hash.ToLowerInvariant())  $(Split-Path -Leaf $path)"
     }
+    $hashes += "$((Get-FileHash $setup).Hash.ToLowerInvariant())  $(Split-Path -Leaf $setup)"
     $hashes | Set-Content -Encoding ascii -Path "$out/SHA256SUMS"
     Write-Host "Verified $out"
 } finally {

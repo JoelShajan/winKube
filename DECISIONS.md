@@ -37,3 +37,11 @@ Use the private repository for GitHub Releases. Provide a portable Windows x64 Z
 ## 006 · Keep the supervisor in the user's session
 
 A background process owns the Windows job and the state lock. This needs no system service. The launcher uses the kernel lock to detect a live cluster. Only the supervisor sends shutdown signals to its own child groups. The status file is diagnostic. A reset archives the old database so that an operator can recover it.
+
+## 007 · Install for the current user
+
+The native offline installer reuses the verified ZIP and the Windows PowerShell shipped with Windows 11. It keeps the versioned program files separate from persistent lab state. Rollback changes binaries only. No installation step contacts a registry or requires elevation.
+
+## 008 · Keep worker providers optional
+
+The control plane has no dependency on winELF. Plan for optional providers. A Linux worker can use containerd through CRI. Docker and Podman can host Linux workloads through their engines. Their Windows backends may use a Linux VM. The Windows control plane remains independent of those choices.

@@ -55,8 +55,9 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           zip="winKube-$version-windows-x64.zip"
           pkg="JoelShajan.winKube.Windows.x64.$version.nupkg"
-          test -s "$zip" && test -s "$pkg"
+          setup="winKube-$version-windows-x64-setup.exe"
+          test -s "$setup" && test -s "$zip" && test -s "$pkg"
           gh release create "v$version" --draft --prerelease --target "$BUILD_SHA" \
-            --title "winKube v$version · Windows x64 preview" --notes-file "$notes" "$zip" "$pkg" SHA256SUMS
+            --title "winKube v$version · Windows x64 preview" --notes-file "$notes" "$zip" "$pkg" "$setup" SHA256SUMS
           dotnet nuget push "$pkg" --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" --api-key "$GH_TOKEN"
           gh release edit "v$version" --draft=false --prerelease

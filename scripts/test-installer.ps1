@@ -1,0 +1,63 @@
+#Requires -Version 7.0
+param([string]$PreviousInstaller)
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+$version = (& "$project/target/native/winkube.exe" version).Split(' ')[1]
+$setup = "$project/target/packages/$version/winKube-$version-windows-x64-setup.exe"
+$profileRoot = Join-Path $project ("target/installer-test-" + [guid]::NewGuid().ToString('N'))
+$programs = Join-Path $profileRoot 'test programs'
+$exe = "$programs/bin/winkube.exe"
+$config = "$profileRoot/.kube/config"
+$original = $env:USERPROFILE,$env:LOCALAPPDATA,$env:KUBECONFIG
+function Get-UserPathValue {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+    if (!$key) { return '' }
+    try { return [string]$key.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+    finally { $key.Dispose() }
+}
+$oldPath = Get-UserPathValue
+New-Item -ItemType Directory -Path $profileRoot | Out-Null
+function Invoke-SetupTest {
+    & $setup --target $programs @args
+    if ($LASTEXITCODE) { throw "Setup failed: $args" }
+}
+try {
+    $env:USERPROFILE = $profileRoot
+    $env:LOCALAPPDATA = $profileRoot
+    Remove-Item Env:KUBECONFIG -ErrorAction SilentlyContinue
+    if ($PreviousInstaller) {
+        & $PreviousInstaller --target $programs
+        if ($LASTEXITCODE) { throw 'Cannot stage previous version' }
+    } else {
+        # Simulate an earlier installation without depending on another release.
+        Invoke-SetupTest
+        [IO.File]::WriteAllText("$programs/bin/.winkube-install",('winKube ' + '0' * 64))
+    }
+    $before = Get-Content "$programs/bin/.winkube-install" -Raw
+    Invoke-SetupTest
+    Invoke-SetupTest
+    if ((& $exe version) -ne "winkube $version") { throw 'Wrong version installed' }
+    Invoke-SetupTest --rollback
+    if ((Get-Content "$programs/bin/.winkube-install" -Raw) -ne $before) { throw 'Rollback failed' }
+    Invoke-SetupTest --rollback
+    & $exe up
+    if ($LASTEXITCODE -or !(Test-Path $config)) { throw 'Missing default config' }
+    $ok = & "$programs/bin/kubectl.exe" get --raw=/readyz
+    if ($LASTEXITCODE -or $ok -ne 'ok') { throw 'Installed kubectl could not connect' }
+    Set-Content -LiteralPath $config -Value 'existing user config'
+    & $exe up
+    if ($LASTEXITCODE -or (Get-Content $config) -ne 'existing user config') { throw 'Overwrote kubeconfig' }
+    & $exe down
+    if ($LASTEXITCODE) { throw 'Shutdown failed' }
+    Invoke-SetupTest --uninstall
+    if ((Test-Path $programs) -or !(Test-Path "$profileRoot/winKube/data/member")) { throw 'Unexpected uninstall result' }
+    if ($oldPath -cne (Get-UserPathValue)) { throw 'Isolated install changed user PATH' }
+    Write-Host 'Installer test passed.'
+} finally {
+    if (Test-Path $exe) { & $exe down }
+    $env:USERPROFILE,$env:LOCALAPPDATA,$env:KUBECONFIG = $original
+    $resolved = (Resolve-Path -LiteralPath $profileRoot).Path
+    if ($resolved -eq $profileRoot -and (Split-Path -Leaf $resolved) -match '^installer-test-[a-f0-9]{32}$') {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+}

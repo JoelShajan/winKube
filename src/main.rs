@@ -1,6 +1,7 @@
 mod cluster;
 mod components;
 mod credentials;
+mod kubeconfig;
 mod lifecycle;
 mod logs;
 mod supervisor;
@@ -67,6 +68,7 @@ fn main() -> Result<()> {
         println!("winkube {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    let standard = cli.state.is_none() && cli.bin_dir.is_none();
     let dir = match cli.state {
         Some(path) => path,
         None => {
@@ -86,9 +88,17 @@ fn main() -> Result<()> {
     };
     match cli.action {
         Action::Up { foreground: true } => supervisor::run(lab),
-        Action::Up { foreground: false } => lab.change(false, true),
+        Action::Up { foreground: false } | Action::Restart => {
+            lab.change(matches!(cli.action, Action::Restart), true)?;
+            if standard
+                && lab.bin.join(".winkube-install").is_file()
+                && let Err(error) = kubeconfig::connect(&lab.dir)
+            {
+                eprintln!("Could not configure kubectl: {error:#}. Use winkube kubectl.");
+            }
+            Ok(())
+        }
         Action::Down => lab.change(true, false),
-        Action::Restart => lab.change(true, true),
         Action::Status => lab.status(),
         Action::Doctor => lab.doctor(),
         Action::Logs { component, tail } => logs::tail(&lab.dir, &component, tail as usize),

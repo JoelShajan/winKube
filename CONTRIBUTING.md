@@ -34,7 +34,7 @@ Pop-Location
 
 1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Check all version references in the user guides.
 2. Run `./scripts/package.ps1` after the native build. It verifies the NuGet CLI checksum. It compares each file in the ZIP and NuGet archives with the staged build.
-3. Check `target/packages/<version>/SHA256SUMS`. Use the ZIP from this folder for a local installation test.
+3. Run `./scripts/test-installer.ps1`. Check `target/packages/<version>/SHA256SUMS`. Use the ZIP from this folder for a local installation test.
 4. Push the reviewed changes to the private repository. Wait for both Windows jobs on main to pass.
 5. Start the **Private release** workflow on main. Use the successful Windows run ID. Check the version, assets and package visibility after publication.
 

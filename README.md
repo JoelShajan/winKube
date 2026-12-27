@@ -4,11 +4,23 @@ winKube is an open-source Kubernetes control plane that runs directly on Windows
 
 The control plane runs as native Windows processes. You do not need Docker, WSL or a virtual machine.
 
-[Download for Windows x64](https://github.com/JoelShajan/winKube/releases/tag/v0.2.0) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download for Windows x64](https://github.com/JoelShajan/winKube/releases/tag/v0.3.0) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
-## Get started
+## Install on Windows 11 x64
 
-1. Download `winKube-0.2.0-windows-x64.zip` on Windows 11 x64.
+Download [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.3.0/winKube-0.3.0-windows-x64-setup.exe). Check the SHA-256 value against the release. Run it from PowerShell.
+
+```powershell
+.\winKube-0.3.0-windows-x64-setup.exe
+```
+
+Open a new terminal and run `winkube up`. If PATH has not refreshed, sign out and back in. On a clean profile, `kubectl cluster-info` connects to winKube. If you already have a kubeconfig, use `winkube kubectl cluster-info` to keep your current context.
+
+To upgrade, stop winKube and run the new installer. Use the installer with `--rollback` to switch back one version or `--uninstall` to remove the programs from your user account. Both commands retain cluster data and kubeconfig files.
+
+## Portable ZIP
+
+1. Download `winKube-0.3.0-windows-x64.zip` on Windows 11 x64.
 2. Extract the ZIP and open PowerShell in the extracted folder.
 3. Start the control plane.
 
