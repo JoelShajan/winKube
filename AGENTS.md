@@ -17,7 +17,7 @@ Run the packaged Docker workload suite on an isolated Windows profile. Keep user
 
 ## Development
 
-- Commit and push each verified milestone to the private GitHub repository. Review the diff before each push. Check the GitHub Actions result. Fix a failed check before release.
+- Commit and push each verified milestone to the private GitHub repository. Review the diff before each push. The owner has paused the Windows and Website workflows. Run all checks locally as described in CONTRIBUTING.md until the owner restores hosted checks. Keep the workflows disabled during the pause. Publish only verified private previews and report the package registry status separately.
 - Keep the website in this repository. Do not enable Pages or publish to a public registry without the user's approval.
 
 - Use stable Rust and Cargo conventions. Keep Cargo.lock and the upstream Go module checksums under version control.

@@ -24,7 +24,7 @@ The executables are in `target/native`. Run `.\target\native\winkube.exe up` to 
 
 Use the Go toolchain from the build script. In `upstream`, run `go test -mod=readonly ./cmd/... ./internal/...` and `go vet -mod=readonly ./cmd/... ./internal/...`. Check formatting with `gofmt -l cmd internal`.
 
-Run `./scripts/test-nginx.ps1` on Windows with Docker Desktop in Linux mode. It uses a private profile on ports 18251–18253. It checks rejection of elevated containers, actual container ownership, rollout, HTTP forwarding, logs, scaling, container recovery, cluster restart and cleanup. The fault injection only stops a container whose ID matches the test cluster. Use `-Bin` to test an extracted ZIP. The GitHub Windows runner tests the worker contract and the Linux job checks the example images. The combined run requires a Windows host with a Linux engine.
+Run `./scripts/test-nginx.ps1` on Windows with Docker Desktop in Linux mode. It uses a private profile on ports 18251–18253. It checks rejection of elevated containers, actual container ownership, rollout, HTTP forwarding, logs, scaling, container recovery, cluster restart and cleanup. The fault injection only stops a container whose ID matches the test cluster. Use `-Bin` to test an extracted ZIP. The Windows workflow defines the worker contract checks and the Linux image checks. The combined run requires a Windows host with a Linux engine.
 
 If another build is active, run `./scripts/build.ps1 -OutputName v0.8.0`. Set `$env:WINKUBE_TEST_BIN` to the absolute output directory for the native Rust test and pass `-Bin target/v0.8.0` to the PowerShell tests and package script.
 
@@ -64,7 +64,17 @@ Review README.md, ARCHITECTURE.md and DECISIONS.md every cycle. Change a documen
 1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Check all version references in the user guides.
 2. Run `./scripts/package.ps1` after the native build. It verifies the NuGet CLI checksum. It compares each file in the ZIP and NuGet archives with the staged build.
 3. Run `./scripts/test-installer.ps1`. Check `target/packages/<version>/SHA256SUMS`. Use the ZIP from this folder for a local installation test.
-4. Push the reviewed changes to the private repository. Wait for all Windows, Linux image and website checks on main to pass.
-5. Start the **Private release** workflow on main. Use the successful Windows run ID. Check the version, assets and package visibility after publication.
+4. Run the release checks below. Push the reviewed changes to the private repository when the local checks pass.
+5. Check the version, assets and package visibility after publication. Download the published ZIP, verify its digest and run the Pod test on that copy.
+
+### While hosted checks are paused
+
+Run the Rust and Go checks above. Run the image checks in [windows.yml](.github/workflows/windows.yml) with the local Linux engine. Run the Edge checks locally. Use the extracted ZIP for `test-hello.ps1`, `test-nginx.ps1`, `test-workloads.ps1 -Matrix`, `test-pods.ps1` and `test-network.ps1 -Isolation`.
+
+Create a private draft preview at the exact tested commit. Use the release notes for that version. Attach the ZIP, installer, NuGet package and SHA256SUMS. Verify all uploaded digests before publishing. Record that verification ran locally. Report registry publication separately from the attached NuGet file.
+
+### When hosted checks resume
+
+Wait for all Windows, Linux image and website checks on main to pass. Start the **Private release** workflow on main with the successful Windows run ID.
 
 Never replace a published version. If a registry upload fails, inspect the draft release and registry before retrying. The packages are unsigned.
