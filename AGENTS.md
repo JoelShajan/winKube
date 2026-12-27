@@ -17,6 +17,7 @@ Run the packaged Docker workload suite on an isolated Windows profile. Keep user
 
 ## Development
 
+- Follow [the release plan](ROADMAP.md). Complete multi-node support in 0.8.x. Stay on 0.9.x through the public preview. Wait for the owner's go-ahead before changing visibility or moving to 1.0.0.
 - Commit and push each verified milestone to the private GitHub repository. Review the diff before each push. The owner has paused the Windows and Website workflows. Run all checks locally as described in CONTRIBUTING.md until the owner restores hosted checks. Keep the workflows disabled during the pause. Publish only verified private previews and report the package registry status separately.
 - Keep the website in this repository. Do not enable Pages or publish to a public registry without the user's approval.
 

@@ -59,6 +59,8 @@ Pop-Location
 
 ## Release
 
+Choose the next version from the [release plan](ROADMAP.md). Keep previews private until the owner approves the public launch.
+
 Review README.md, ARCHITECTURE.md and DECISIONS.md every cycle. Change a document only when the feature affects it. Check user guides, examples and the website for changed behavior.
 
 1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Check all version references in the user guides.
