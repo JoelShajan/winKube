@@ -4,7 +4,7 @@ winKube runs the Kubernetes control plane directly on Windows 11 x64. Use the st
 
 The API server, controller manager, scheduler and etcd run as Windows processes. You can use the control plane without Docker, WSL or a virtual machine.
 
-[Download v0.9.3](https://github.com/JoelShajan/winKube/releases/tag/v0.9.3) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.9.4](https://github.com/JoelShajan/winKube/releases/tag/v0.9.4) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Requirements
 
@@ -17,7 +17,7 @@ See [setup and resource notes](docs/quick-start.md#requirements) for disk usage,
 
 ## Install
 
-Download the [offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/winKube-0.9.3-windows-x64-setup.exe) or extract [`winKube-0.9.3-windows-x64.zip`](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/winKube-0.9.3-windows-x64.zip). Compare the file hash with [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/SHA256SUMS). The [release candidate](docs/candidate.md) is unsigned. Use trusted images and test data in a single-user lab.
+Download the [offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64-setup.exe) or extract [`winKube-0.9.4-windows-x64.zip`](https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64.zip). Compare the file hash with [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.4/SHA256SUMS). The [release candidate](docs/candidate.md) is unsigned. Use trusted images and test data in a single-user lab.
 
 For an upgrade, [stop the previous workers and control plane](docs/quick-start.md#upgrade-an-older-lab) first. Keep `winkube-netd` with the other files when you extract the ZIP.
 

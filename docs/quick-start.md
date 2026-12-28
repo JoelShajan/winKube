@@ -6,8 +6,8 @@ Use Windows 11 x64. The release includes kubectl and the control-plane binaries.
 
 | Resource | What to plan for |
 |---|---|
-| Storage | Allow 1 GiB free for a fresh install. The v0.9.3 ZIP expands to about 443 MiB. Setup also needs temporary space. An upgrade keeps one previous installation for rollback. Allow extra space for the cluster database, logs, images and volumes. |
-| Memory | The four native control-plane processes used about 387 MiB at baseline and 515 MiB at the highest sample in the [v0.9.3 exercise](candidate.md#control-plane-exercise). These measurements exclude Windows and the workload runtime. A minimum RAM configuration has not been established. |
+| Storage | Allow 1 GiB free for a fresh install. The v0.9.4 ZIP expands to about 445 MiB. Setup also needs temporary space. An upgrade keeps one previous installation for rollback. Allow extra space for the cluster database, logs, images and volumes. |
+| Memory | The four native control-plane processes used about 445 MiB at baseline and 542 MiB at the highest sample in the [v0.9.4 exercise](candidate.md#control-plane-exercise). These measurements exclude Windows and the workload runtime. A minimum RAM configuration has not been established. |
 | Local ports | The default API uses TCP `16443`. The etcd client and peer listeners use TCP `12379` and `12380`. These listeners use loopback. If a port is busy, [create a separate lab](#use-a-separate-lab) with an available port range. |
 
 ### To run Linux Pods
