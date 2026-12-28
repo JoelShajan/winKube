@@ -3,8 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="winKube is an open-source Kubernetes control plane that runs directly on Windows. Learn Kubernetes and test manifests locally with kubectl.">
-  <title>winKube — Kubernetes on Windows</title>
+  <title>winKube · A native Kubernetes control plane for Windows</title>
+  <meta name="description" content="Run the Kubernetes control plane on Windows 11 without WSL or a VM. Use kubectl to deploy Linux workloads through Docker Desktop or a compatible CRI runtime.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="winKube">
+  <meta property="og:title" content="winKube · A native Kubernetes control plane for Windows">
+  <meta property="og:description" content="Run the Kubernetes control plane on Windows 11 without WSL or a VM. Use kubectl to deploy Linux workloads through Docker Desktop or a compatible CRI runtime.">
+  <meta property="og:url" content="https://joelshajan.github.io/winKube/">
+  <meta property="og:image" content="https://joelshajan.github.io/winKube/share.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="winKube runs the Kubernetes control plane as native Windows processes.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://joelshajan.github.io/winKube/share.png">
   <link rel="canonical" href="https://joelshajan.github.io/winKube/">
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
@@ -16,7 +27,7 @@
     <a class="brand" href="./index.html"><img src="mark.svg" alt="" width="38" height="38">winKube</a>
     <nav aria-label="Main navigation">
       <a href="#start">Quick start</a>
-      <a href="#example">Example</a>
+      <a href="#workloads">Run Pods</a>
       <a class="source" href="https://github.com/JoelShajan/winKube">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
@@ -25,7 +36,7 @@
       <div>
         <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.9.2">v0.9.2 release candidate <span aria-hidden="true">→</span></a>
         <h1 id="title">Kubernetes<br>on <em>Windows.</em></h1>
-        <p>winKube is an open-source Kubernetes control plane that runs directly on Windows. Deploy applications with kubectl and connect them by Service name.</p>
+        <p>Run the Kubernetes control plane as native Windows processes. Learn how Kubernetes works with the standard kubectl client, without installing WSL or a virtual machine.</p>
         <div class="actions">
           <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.9.2/winKube-0.9.2-windows-x64.zip">
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
@@ -48,14 +59,23 @@
     <section id="start" class="section wrap">
       <div>
         <h2>Quick start</h2>
-        <p>Verify the unsigned ZIP against <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.2/SHA256SUMS">SHA256SUMS</a>. Extract it and open PowerShell in the folder. Start Docker Desktop in Linux container mode. The control plane runs on Windows. Docker runs Linux containers in its VM.</p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/external-cri.md">Connect a local CRI runtime</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/network-policy.md">Restrict Pod traffic with NetworkPolicy</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/metrics.md">Monitor usage and autoscale a Deployment</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/nodes.md">Run two nodes on one PC</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/scheduling.md">Find out why a Pod stays Pending</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/pods.md">Share storage in a Pod</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/logging.md">Diagnose a container restart</a></p>
+        <p>Verify the unsigned ZIP against <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.2/SHA256SUMS">SHA256SUMS</a>. Extract it and open PowerShell in the folder. Start with a stopped default lab.</p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/quick-start.md">Installation and upgrade guide</a></p>
+      </div>
+      <div class="steps">
+        <h3>See the control plane in PowerShell</h3>
+        <pre><code>.\winkube.exe --cluster default up
+Get-Process kube-apiserver,kube-controller-manager,kube-scheduler,etcd
+.\winkube.exe --cluster default kubectl get namespaces
+.\winkube.exe --cluster default down</code></pre>
+        <p>Look for four Windows processes and the default Kubernetes namespaces. This example runs without a container engine. The last command stops the lab and keeps its data.</p>
+      </div>
+    </section>
+    <section id="workloads" class="section wrap">
+      <div>
+        <h2>Run Linux Pods</h2>
+        <p>Start Docker Desktop in Linux container mode. Docker runs the containers in its Linux environment. The control plane stays on Windows.</p>
+        <p>Use a lab where the names <code>web</code> and <code>client</code> are free. The commands set <code>KUBECONFIG</code> for this PowerShell session.</p>
       </div>
       <div class="steps">
         <h3>Deploy two replicas and expose a Service</h3>
@@ -88,6 +108,21 @@ $env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
 .\kubectl.exe delete deployment web
 .\winkube.exe --cluster default down</code></pre>
       </div>
+    </section>
+    <section id="guides" class="section wrap">
+      <div>
+        <h2>Explore your lab</h2>
+        <p>See <a href="https://github.com/JoelShajan/winKube/blob/main/docs/candidate.md">what we tested</a> in this release. If an example fails on your PC, <a href="https://github.com/JoelShajan/winKube/issues/new/choose">report an issue</a> with the Windows version and runtime you used.</p>
+      </div>
+      <ul class="guides">
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/external-cri.md">Connect a local CRI runtime</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/network-policy.md">Restrict Pod traffic with NetworkPolicy</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/metrics.md">Monitor usage and autoscale a Deployment</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/nodes.md">Run two nodes on one PC</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/scheduling.md">Find out why a Pod stays Pending</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/pods.md">Share storage in a Pod</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/logging.md">Diagnose a container restart</a></li>
+      </ul>
     </section>
   </main>
   <footer class="wrap">

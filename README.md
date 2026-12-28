@@ -14,15 +14,16 @@ For an upgrade, [stop the previous version](docs/quick-start.md#upgrade-an-older
 
 ## Start the control plane
 
-Open PowerShell in the extracted folder. For an installed copy, omit the `.\` prefix.
+Start with a stopped default lab. Open PowerShell in the extracted folder. For an installed copy, omit the `.\` prefix.
 
 ```powershell
 .\winkube.exe --cluster default up
+Get-Process kube-apiserver,kube-controller-manager,kube-scheduler,etcd
 .\winkube.exe --cluster default kubectl get namespaces
 .\winkube.exe --cluster default down
 ```
 
-This starts the API without a worker. To run Pods, use the example below.
+Look for four native processes and the default Kubernetes namespaces. This example runs without a worker. To run Pods, use the example below.
 
 ## Connect two applications
 

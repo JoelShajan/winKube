@@ -23,7 +23,7 @@ jobs:
         run: |
           $site = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'site')
           # Keep test fixtures and npm dependencies outside the published artifact.
-          foreach ($file in 'index.html', 'style.css', 'copy.js', 'mark.svg', 'stack.svg') {
+          foreach ($file in 'index.html', 'style.css', 'copy.js', 'mark.svg', 'stack.svg', 'share.png') {
             Copy-Item -LiteralPath "website/$file" -Destination $site.FullName
           }
           node website/tests/browser.cjs $site.FullName

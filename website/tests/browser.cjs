@@ -25,6 +25,13 @@ async function check() {
       });
     });
     await page.goto(pathToFileURL(path.join(site, 'index.html')).href);
+    const preview = await page.locator('meta[property="og:image"]').getAttribute('content');
+    const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
+    assert.equal(preview, new URL('share.png', canonical).href);
+    assert.equal(await page.locator('meta[property="og:url"]').getAttribute('content'), canonical);
+    const image = fs.readFileSync(path.join(site, 'share.png'));
+    assert.equal(image.readUInt32BE(16), 1280);
+    assert.equal(image.readUInt32BE(20), 640);
     const url = await page.locator('.primary').getAttribute('href');
     assert.equal(url, `https://github.com/JoelShajan/winKube/releases/download/v${version}/winKube-${version}-windows-x64.zip`);
     assert.ok(guide.includes(`winKube-${version}-windows-x64.zip`));
@@ -36,7 +43,7 @@ async function check() {
         .every(a => document.getElementById(a.hash.slice(1)))));
     }
     const panels = page.locator('.panel');
-    assert.equal(await panels.count(), 4);
+    assert.equal(await panels.count(), 5);
     for (const panel of await panels.all()) {
       const text = await panel.locator('code').textContent();
       assert.ok(guide.includes(text), 'README and website commands differ');
