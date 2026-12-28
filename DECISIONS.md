@@ -12,7 +12,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | [Logs, events and diagnostics](#observability) | 021–023 |
 | [Resource accounting and scheduling](#scheduling) | 025–026 |
 | [Local and distributed nodes](#nodes) | 027–029, 030, 038 |
-| [Metrics and autoscaling](#metrics) | 031–032 |
+| [Metrics and autoscaling](#metrics) | 031–032, 043 |
 | [Network isolation](#policy) | 033–034 |
 | Distribution and release review | 005, 036–037, 039–040 |
 | [Upstream components](#upstream) | 002, 041 |
@@ -266,3 +266,11 @@ If a replacement requires an upstream change, keep the winKube implementation. R
 Keep the built-in resolver for the Docker provider. The [native CoreDNS experiment](docs/coredns.md) used the unmodified Windows binary. The Kubernetes plugin answered a headless Service query from a manual EndpointSlice without a matching runtime Pod. The worker checks the Pod UID and address before publishing that record.
 
 Keep the experiment outside the distribution. A replacement must preserve the lab's ownership checks and isolation. Reconsider a stock DNS server if a required feature justifies a separate Windows process and a protected connection from the Pod network.
+
+<a id="metrics-choice"></a>
+
+## 043 · Keep the worker's resource metrics API
+
+Keep decisions 031 and 032. The [Windows Metrics Server experiment](docs/metrics-server.md) confirmed that unmodified v0.9.2 supports kubectl top and the upstream autoscaler with a kubelet-compatible scrape endpoint. It serves v1beta1 only. The decoder drops a node when its cumulative CPU or memory sample is zero. An idle logical node in winKube has zero workload usage by design.
+
+Keep the adapter in the test tree. Do not invent usage or charge Windows overhead to every logical node to keep it visible. Reconsider replacement when an unmodified release can preserve both API versions and the distinction between idle nodes and missing measurements.
