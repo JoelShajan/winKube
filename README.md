@@ -4,11 +4,11 @@ winKube runs the Kubernetes control plane directly on Windows 11 x64. Use the st
 
 The API server, controller manager, scheduler and etcd run as Windows processes. You can use the control plane without Docker, WSL or a virtual machine. To run Linux containers, start Docker Desktop in Linux container mode or [connect a local CRI v1 runtime](docs/external-cri.md).
 
-[Download v0.9.2](https://github.com/JoelShajan/winKube/releases/tag/v0.9.2) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.9.3](https://github.com/JoelShajan/winKube/releases/tag/v0.9.3) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Install
 
-Download the [offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.2/winKube-0.9.2-windows-x64-setup.exe) or extract [`winKube-0.9.2-windows-x64.zip`](https://github.com/JoelShajan/winKube/releases/download/v0.9.2/winKube-0.9.2-windows-x64.zip). Compare the file hash with [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.2/SHA256SUMS). The [release candidate](docs/candidate.md) is unsigned. Use trusted images and test data in a single-user lab.
+Download the [offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/winKube-0.9.3-windows-x64-setup.exe) or extract [`winKube-0.9.3-windows-x64.zip`](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/winKube-0.9.3-windows-x64.zip). Compare the file hash with [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/SHA256SUMS). The [release candidate](docs/candidate.md) is unsigned. Use trusted images and test data in a single-user lab.
 
 For an upgrade, [stop the previous version](docs/quick-start.md#upgrade-an-older-lab) first. Keep `winkube-netd` with the other files when you extract the ZIP.
 
@@ -78,6 +78,7 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 |---|---|
 | Run a web server and forward a port | [Workloads](docs/workloads.md) |
 | Share files and keep data when a Pod restarts | [Pods and storage](docs/pods.md) |
+| Test enrollment with a separate worker process | [Worker enrollment](docs/worker-enrollment.md) |
 | Move workloads between local nodes | [Node lifecycle](docs/nodes.md) |
 | Find out why a Pod stays Pending | [Scheduling](docs/scheduling.md) |
 | Restrict communication between Pods | [NetworkPolicy](docs/network-policy.md) |
@@ -86,6 +87,6 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 
 ## Scope
 
-This release includes Kubernetes and kubectl v1.37.4 with etcd v3.7.0. Local nodes share one PC. Docker Desktop runs Linux containers in its Linux environment. The [external CRI provider](docs/external-cri.md#supported-features) supports one worker and has a smaller feature set.
+This release includes Kubernetes and kubectl v1.37.4 with etcd v3.7.0. Local nodes share one PC. Worker enrollment is experimental. Separate Windows hosts remain unverified. Docker Desktop runs Linux containers in its Linux environment. The [external CRI provider](docs/external-cri.md#supported-features) supports one worker and has a smaller feature set.
 
 See [troubleshooting](docs/troubleshooting.md) for common problems. Read the [security policy](SECURITY.md) before reporting a vulnerability.

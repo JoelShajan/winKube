@@ -1,43 +1,44 @@
-# Windows release candidate · v0.9.2
+# Windows release candidate · v0.9.3
 
-[Download the release](https://github.com/JoelShajan/winKube/releases/tag/v0.9.2) or read the [quick start](quick-start.md). This preview targets a single Windows 11 x64 computer. Use it for local development and learning.
+[Download the release](https://github.com/JoelShajan/winKube/releases/tag/v0.9.3) or read the [quick start](quick-start.md). Use this preview for local development and learning on Windows 11 x64. Separate Windows hosts remain unverified.
 
 ## Build identity
 
-The public candidate uses the original [v0.9.2 commit](https://github.com/JoelShajan/winKube/commit/386aca8ffb3f7d6c86c2e267e4b271b4c9d7c5b0). The release files and tag are unchanged. The documentation on the main branch includes the publication review.
+The [Windows workflow](https://github.com/JoelShajan/winKube/actions/runs/52320219205) built [commit 5b46187](https://github.com/JoelShajan/winKube/commit/5b46187adefa15b1c18fc166f5c8a15e62c2ad36). The [draft workflow](https://github.com/JoelShajan/winKube/actions/runs/52321246317) packaged those artifacts for release. All downloads are unsigned. Check the file hash against [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/SHA256SUMS).
 
 | Windows x64 file | SHA-256 |
 |---|---|
-| Portable ZIP | `543ed26a3a716beeb7be583c02560d6372968c3420b45c29ef8b033e351d04fb` |
-| Offline installer | `81288f69b60058920a488812966712a60cee4cc88497222a82deeefacc001de1` |
-| NuGet tools package | `a16c31cc8fb9aa8d19a4da7159dbb853c4665b1b0c8832698116909704183f10` |
+| Portable ZIP | `487845e5a16c749d110dd121feb0dae5dcec101fb322017443299da8b8f95247` |
+| Offline installer | `afc85c389869f77d411b85661ae20bbe1794f850a7d4dd4dcd6a7ca18ade922f` |
+| NuGet tools package | `14bf10e89a4adfa9fceb5fc53b3c7b1fcd2af212a403efd517699651e6baaba9` |
 
-## Local verification
+## What the tests covered
 
-The [release checks](../CONTRIBUTING.md#release) ran locally on Windows. Hosted builds were paused. The installer completed an upgrade from v0.9.1 and a rollback. The upgrade test preserved the existing lab credentials, policy and Kubernetes objects.
+The installer completed a local upgrade from v0.9.2, rollback and removal. The portable ZIP and the tools in the NuGet package matched byte for byte.
 
-The packaged tests covered native process recovery, Docker workloads, local node placement, Service isolation between labs, policy changes, persistent claims and autoscaling. Both CPU and memory tests scaled a Deployment from one replica to three and back. The downloaded ZIP passed the external CRI and Pod tests again.
+Two worker processes ran on one Windows PC. They used separate credentials and one Docker Desktop Linux engine. The [enrollment check](../scripts/test-join.ps1) verified traffic in both directions by Pod IP and Service name. After one launcher exited abruptly, its Node stopped renewing its Lease. Kubernetes reported the Ready condition as Unknown. The surviving worker continued to serve its application. Restart restored the peer's traffic. A retired identity could not authenticate against the replacement's running gateway.
 
-The CRI test used a separate server process with different runtime and image pipes. Docker Desktop supplied Linux containers. The test covered a failed provider switch and cleanup after a profile change. Direct compatibility with containerd or winELF remains unverified.
+Local regression checks covered scheduling, persistent claims, logs, metrics and autoscaling. Networking, policy and single-container tests used a smaller Python 3.11 slim Bookworm image. The extended database image matrix was omitted to limit disk use. The CRI test used a separate Docker-backed test server. One concurrent CRI run failed. The partial log did not identify the cause. A standalone repeat and a repeat alongside the Nginx suite passed. Direct compatibility with containerd and winELF is unverified.
 
-### Control plane load
+### Control plane exercise
 
-The test used synthetic Node objects in a disposable lab on one Windows PC. It ran 11 authenticated JSON list requests per checkpoint. Memory is the combined working set of the four control-plane processes. The test ran for 51.3 seconds, excluding startup.
+A local v0.9.3 build processed 250 synthetic Nodes alongside other tests on this PC. Over 121.27 seconds the client issued 1,872 status updates and 117 Node lists. It also created, read and deleted 117 ConfigMaps. The shared request limit was 25 per second.
 
-| Node records | Median list time (ms) | Working set (MiB) |
-|---:|---:|---:|
-| 0 | 7.5 | 442.5 |
-| 10 | 5.5 | 483.4 |
-| 50 | 7.3 | 524.5 |
-| 100 | 9.9 | 533.5 |
-| 250 | 16.8 | 546.2 |
+| Operation | Median (ms) | 95th percentile (ms) |
+|---|---:|---:|
+| List Nodes | 13.41 | 73.47 |
+| Update Node status | 7.44 | 43.24 |
+| Create a ConfigMap | 6.71 | 50.11 |
+| Read a ConfigMap | 4.40 | 31.29 |
+| Delete a ConfigMap | 7.70 | 35.72 |
 
-At 250 records, the 95th percentile list time was 25.2 ms. The status update pass took 11.68 seconds with a limit of 25 requests per second. Median update latency was 8.2 ms. The 95th percentile was 10.2 ms. Restart and verification of all 250 Node identities took 3.7 seconds. The test ran no worker processes or Pods. These numbers describe one machine and cannot establish a workload capacity limit.
+The four native control-plane processes used 386.6 MiB of combined working set at baseline and 515.3 MiB at the highest sample. They averaged 0.275 CPU cores. Restart and verification of all 250 Node identities took 15.63 seconds. This measures API work on one machine. It cannot establish a worker limit or a performance comparison with Linux.
 
 ## Known limits
 
-- Use one trusted Windows account. Use a private directory for restored state. The review did not test cross-account access or interrupted installation.
-- Lab certificates have a one-year lifetime. Automatic renewal is unavailable. Keep manifests and backups of application data outside the lab.
-- Use only trusted Docker contexts. The external CRI client checks pipe ownership. The Docker adapter relies on the local context and Windows pipe permissions.
-- If cleanup fails, restore the original runtime and repeat `down` before starting another worker. Keep the session file intact.
-- The [full stress and security review](preview-review.md) remains open. Sustained workload tests, separate physical hosts and Kubernetes conformance testing are outside this candidate's verification.
+- Keep the lab under a trusted Windows account. See [Lab security](security.md) for runtime access and credential storage.
+- Local certificates last one year. Enrolled worker certificates last 30 days. Automatic renewal is unavailable.
+- [Joined workers](worker-enrollment.md) have different storage and networking requirements. The single-PC checks cannot establish recovery from a network partition or physical host loss.
+- The [full stress and security review](preview-review.md) remains open. Cross-account testing, interrupted installation, sustained application load and Kubernetes conformance remain outside these results.
+
+See the [previous candidate report](https://github.com/JoelShajan/winKube/blob/24c51189db025a205c002ec01cdd7b3dcbf124f1/docs/candidate.md) for the original v0.9.2 measurements.
