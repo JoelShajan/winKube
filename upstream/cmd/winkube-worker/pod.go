@@ -69,6 +69,9 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 	reason, message := "PodInitializing", ""
 	if block != nil {
 		reason, message = "UnsupportedSpec", block.Error()
+		if block == errClaimInUse {
+			reason = "FailedMount"
+		}
 	}
 	initialized := block == nil
 	next.Phase = v1.PodPending
@@ -146,7 +149,7 @@ func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initi
 	}
 
 	next.Conditions = conditions
-	next.HostIP = "127.0.0.1"
+	next.HostIP = w.id.address()
 	if next.StartTime == nil {
 		next.StartTime = &now
 	}

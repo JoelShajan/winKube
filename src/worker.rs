@@ -49,7 +49,7 @@ impl Lab {
         Ok(())
     }
 
-    pub fn resources(&self, json: bool) -> Result<()> {
+    pub fn resources(&self, json: bool, node: Option<&str>) -> Result<()> {
         ensure!(
             self.running()? && self.ready() && active(&self.dir).is_some(),
             "start the cluster with a worker to view resources"
@@ -57,8 +57,13 @@ impl Lab {
         let mut cmd = Command::new(self.bin.join("winkube-worker.exe"));
         cmd.current_dir(&self.dir)
             .arg("--resources")
+            .arg(format!("--nodes={}", self.profile.node.count()))
             .arg(format!("--api={}", self.profile.endpoint()))
             .env("NO_PROXY", "127.0.0.1,localhost");
+        if let Some(name) = node {
+            crate::nodes::validate_name(self.profile.node.count(), name)?;
+            cmd.arg(format!("--node={name}"));
+        }
         if json {
             cmd.arg("--json");
         }

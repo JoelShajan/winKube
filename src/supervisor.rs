@@ -64,8 +64,8 @@ impl Supervisor {
                 arguments.retain(|s| !s.starts_with("--client-ca-file="));
                 arguments.extend(
                     [
-                        "--client-ca-file=pki/provisioner/clients.crt",
-                        "--kubelet-certificate-authority=pki/worker/ca.crt",
+                        "--client-ca-file=pki/node-clients.crt",
+                        "--kubelet-certificate-authority=pki/node-servers.crt",
                         "--kubelet-client-certificate=pki/worker/proxy.crt",
                         "--kubelet-client-key=pki/worker/proxy.key",
                         "--kubelet-preferred-address-types=InternalIP",
@@ -200,19 +200,25 @@ impl Supervisor {
             let _ = child.wait();
             if component.name == crate::worker::COMPONENT.name {
                 let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
-                let _ = self
-                    .lab
-                    .client()
-                    .args([
-                        "--request-timeout=4s",
-                        "delete",
-                        "nodes",
-                        "--field-selector=metadata.name=winkube-local",
-                        "--selector=winkube.local/worker=http",
-                        "--ignore-not-found",
-                        "--wait=false",
-                    ])
-                    .output();
+                for index in 1..=self.lab.profile.node.count() {
+                    let name = crate::nodes::name(index);
+                    let result = self
+                        .lab
+                        .client()
+                        .args([
+                            "--request-timeout=4s",
+                            "delete",
+                            "nodes",
+                            &format!("--field-selector=metadata.name={name}"),
+                            "--selector=winkube.local/worker=http",
+                            "--ignore-not-found",
+                            "--wait=false",
+                        ])
+                        .output();
+                    if !result.is_ok_and(|v| v.status.success()) {
+                        eprintln!("Could not unregister {name}")
+                    }
+                }
             }
         }
     }
@@ -233,7 +239,7 @@ pub fn run(lab: Lab) -> Result<()> {
     })?;
     let cluster = Cluster::open(lab.dir.clone())?;
     if lab.backend.is_some() {
-        crate::credentials::worker(&lab.dir.join("pki"))?;
+        crate::credentials::worker_group(&lab.dir.join("pki"), lab.profile.node.count())?;
     }
     for file in ["stop", "ready"] {
         let _ = fs::remove_file(lab.dir.join(file));

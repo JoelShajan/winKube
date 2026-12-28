@@ -29,10 +29,10 @@ func (s namedEventSink) Create(event *v1.Event) (*v1.Event, error) {
 	return s.EventSink.Create(request)
 }
 
-func startEvents(ctx context.Context, client core.CoreV1Interface) *eventReporter {
+func startEvents(ctx context.Context, client core.CoreV1Interface, name string) *eventReporter {
 	broadcaster := record.NewBroadcaster(record.WithContext(ctx))
 	broadcaster.StartRecordingToSink(namedEventSink{&core.EventSinkImpl{Interface: client.Events("")}})
-	source := v1.EventSource{Component: "winkube-worker", Host: nodeName}
+	source := v1.EventSource{Component: "winkube-worker", Host: name}
 	return &eventReporter{broadcaster.NewRecorder(scheme.Scheme, source), broadcaster.Shutdown}
 }
 
@@ -56,7 +56,7 @@ func (w *worker) event(p *v1.Pod, c v1.Container, attempt uint32, kind, reason, 
 	if kind == v1.EventTypeWarning {
 		level = slog.LevelWarn
 	}
-	slog.Log(context.Background(), level, message, "reason", reason, "namespace", p.Namespace, "pod", p.Name, "uid", string(p.UID), "container", c.Name, "attempt", attempt)
+	slog.Log(context.Background(), level, message, "node", w.id.name(), "reason", reason, "namespace", p.Namespace, "pod", p.Name, "uid", string(p.UID), "container", c.Name, "attempt", attempt)
 }
 
 func (w *worker) startFailed(p *v1.Pod, c v1.Container, attempt uint32, f *failure) {

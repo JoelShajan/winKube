@@ -51,6 +51,9 @@ Check the container state and the Events section. Logs become available when the
 | No nodes | Start the worker with `winkube --cluster default up --engine docker`. The `hello` command only runs a one-use test. |
 | `FailedScheduling` | Compare the [effective request](scheduling.md) with `winkube resources`. Check the Pod slot count, node selectors, affinity and taints. |
 | `FailedAdmission` | The assigned Pod could not fit. Check for a direct `spec.nodeName` assignment. Adjust the request or free capacity and recreate the Pod. |
+| Node shows Maintenance | Run `winkube node start <name>` in the selected lab. A deliberate stop survives a cluster restart. |
+| Drain did not complete | Read the kubectl error. Check unmanaged Pods, local scratch data and disruption budgets. A failed drain can leave the node cordoned. |
+| ReadWriteOnce claim in use | Check assignments with `kubectl get pods -o wide`. The new node must wait for the existing user of the volume to release it. |
 | Node is NotReady | Check `kubectl describe node winkube-local` and the worker log. Verify engine availability and support for CPU quotas, shares and memory limits. |
 | Image pull failure | Check the exact tag or digest, credentials and registry connectivity. For `Never`, run `docker image inspect <image>` in the selected context. |
 | Missing ConfigMap or Secret | Verify the object name, namespace and referenced key. Use `kubectl get configmaps,secrets` to list names. |

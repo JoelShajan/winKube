@@ -49,6 +49,8 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	client := w.backend.Runtime
 	cfg := plan.config
 	cfg.Labels[contract.Cluster] = w.owner
+	cfg.Labels[contract.Node] = w.id.name()
+	plan.sandbox.Labels[contract.Node] = w.id.name()
 	plan.sandbox.Labels[contract.Cluster] = w.owner
 	if w.network != nil && p.Spec.DNSPolicy != v1.DNSDefault {
 		plan.sandbox.DnsConfig = &cri.DNSConfig{Servers: []string{w.network.dns}, Searches: []string{p.Namespace + ".svc." + network.Domain, "svc." + network.Domain, network.Domain}, Options: []string{"ndots:5"}}
@@ -192,7 +194,7 @@ func (w *worker) release(ctx context.Context, instances members, box string, gra
 	return err
 }
 
-func (w *worker) cleanup(ctx context.Context) error {
+func (w *worker) waitForStarts(ctx context.Context) error {
 	for _, s := range w.slots {
 		if s.retiring != nil {
 			select {
@@ -220,6 +222,10 @@ func (w *worker) cleanup(ctx context.Context) error {
 			}
 		}
 	}
+	return nil
+}
+
+func (w *worker) cleanup(ctx context.Context) error {
 	instances, boxes, err := w.inventory(ctx)
 	if err != nil {
 		return err

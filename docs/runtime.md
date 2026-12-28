@@ -34,6 +34,14 @@ The worker reads capacity at preflight and each heartbeat. A failed refresh clos
 
 See [scheduling](scheduling.md) for the profile options and [resource tests](../upstream/cmd/winkube-worker/resources_test.go) for a provider that uses the generated CRI clients without Docker.
 
+## Local multi-node support
+
+Advertise `MultiNode` only if the provider can keep Pods on distinct logical nodes in the same runtime. Preserve `contract.Node` on created containers and report the label during inventory. A missing node label identifies a legacy container from the original node. A conflicting assignment prevents reconciliation.
+
+The [worker group](../upstream/cmd/winkube-worker/nodes.go) reads the provider pool once per heartbeat. It divides capacity before applying node ceilings. The group combines all local Pods for DNS and Service planning. Keep a single shared network and one provisioner per lab. A future winELF adapter can use the same contract.
+
+The [local claim table](../upstream/cmd/winkube-worker/claims.go) reserves a Pod's claims together. More than one Pod can hold a claim on the same node. A Pod on another node waits for release. Each mount still requires a valid PVC and PV binding. The table only coordinates workers in this process. See the [separate-host acceptance plan](distributed-testing.md) for the distributed requirements.
+
 ## Container output
 
 Implement `Logs` with the [provider contract](../upstream/internal/contract/provider.go). Authorize the instance ID. Send timestamped stdout and stderr fragments to the sink in order. Include the original newline when present. Keep each fragment within one line. The worker can copy the data before the callback returns.

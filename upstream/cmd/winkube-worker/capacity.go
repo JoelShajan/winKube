@@ -41,16 +41,34 @@ func (b nodeBudget) apply(c contract.Capacity) (v1.ResourceList, v1.ResourceList
 }
 
 func (w *worker) nodeResources(ctx context.Context) (v1.ResourceList, v1.ResourceList, error) {
-	if err := checkRuntime(ctx, w.backend); err != nil {
-		return nil, nil, err
-	}
-	provider, ok := w.backend.Extensions.(contract.CapacityProvider)
-	if !ok || !w.backend.Capabilities().NodeCapacity {
-		return nil, nil, errors.New("runtime lacks node capacity reporting")
-	}
-	raw, err := provider.Capacity(ctx)
+	raw, err := w.readCapacity(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	return w.budget.apply(raw)
+}
+
+func (w *worker) readCapacity(ctx context.Context) (contract.Capacity, error) {
+	if err := checkRuntime(ctx, w.backend); err != nil {
+		return contract.Capacity{}, err
+	}
+	provider, ok := w.backend.Extensions.(contract.CapacityProvider)
+	if !ok || !w.backend.Capabilities().NodeCapacity {
+		return contract.Capacity{}, errors.New("runtime lacks node capacity reporting")
+	}
+	return provider.Capacity(ctx)
+}
+
+// Split one provider pool before applying per-node ceilings. Keep the
+// remainder on the lowest numbered nodes so allocations stay deterministic.
+func share(raw contract.Capacity, index nodeID, count int) contract.Capacity {
+	divide := func(total int64) int64 {
+		n := int64(count)
+		part := total / n
+		if int64(index) < total%n {
+			part++
+		}
+		return part
+	}
+	return contract.Capacity{CPUMillis: divide(raw.CPUMillis), MemoryBytes: divide(raw.MemoryBytes), MaxPods: divide(raw.MaxPods)}
 }

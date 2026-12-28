@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $version = (& "$Bin/winkube.exe" version).Split(' ')[1]
 $setup = "$project/target/packages/$version/winKube-$version-windows-x64-setup.exe"
+if ($PreviousInstaller) { $PreviousInstaller = (Resolve-Path -LiteralPath $PreviousInstaller).Path }
 $profileRoot = Join-Path $project ("target/installer-test-" + [guid]::NewGuid().ToString('N'))
 $programs = Join-Path $profileRoot 'test programs'
 $exe = "$programs/bin/winkube.exe"
@@ -21,6 +22,9 @@ function Invoke-SetupTest {
     & $setup --target $programs @args
     if ($LASTEXITCODE) { throw "Setup failed: $args" }
 }
+# Windows PowerShell can write its module cache relative to the working
+# directory when the disposable profile has no registered shell folders.
+Push-Location -LiteralPath $profileRoot
 try {
     $env:USERPROFILE = $profileRoot
     $env:LOCALAPPDATA = $profileRoot
@@ -59,6 +63,7 @@ try {
 } finally {
     if (Test-Path $exe) { & $exe down }
     $env:USERPROFILE,$env:LOCALAPPDATA,$env:KUBECONFIG = $original
+    Pop-Location
     $resolved = (Resolve-Path -LiteralPath $profileRoot).Path
     if ($resolved -eq $profileRoot -and (Split-Path -Leaf $resolved) -match '^installer-test-[a-f0-9]{32}$') {
         Remove-Item -LiteralPath $resolved -Recurse -Force

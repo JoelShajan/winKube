@@ -6,6 +6,7 @@ winKube runs a Kubernetes control plane directly on Windows. Use it to test mani
 |---|---|
 | Install winKube and connect kubectl | [Quick start](quick-start.md) |
 | Run a web server and forward two ports | [Deploy an application](workloads.md#deploy-an-application) |
+| Spread replicas and drain a worker on one PC | [Local nodes](nodes.md) |
 | Check node capacity and schedule a waiting Pod | [Resource requests and scheduling](scheduling.md) |
 | Share files in a Pod and keep data across restarts | [Multi-container Pods and storage](pods.md) |
 | Connect Pods by Service name | [Networking and DNS](networking.md) |
@@ -23,6 +24,7 @@ Use trusted images and test data in a local lab.
 | Rust and Go responsibilities | [Source guide](source.md) and [language decision](../DECISIONS.md#languages) |
 | Process boundaries and credentials | [Architecture](../ARCHITECTURE.md) |
 | Worker and provider integration | [Runtime contract](runtime.md) |
+| Plan tests on separate machines | [Distributed acceptance plan](distributed-testing.md) |
 | Build and release checks | [Contributing](../CONTRIBUTING.md) |
 | Performance comparisons | [Startup measurements](startup.md) and [Linux reference data](linux-baseline.md) |
 

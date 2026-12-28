@@ -18,6 +18,10 @@ The review covered the new Pod lifecycle, API permissions and storage boundary. 
 | Registry credentials | The worker selects credentials for each image and respects repository path boundaries. | Registry and path selection tests |
 | Installation | Setup keeps the ZIP open for reading from checksum verification through extraction. | Offline upgrade, rollback and removal test |
 
+## Local node identities
+
+Each [local node](nodes.md) has a distinct client key and serving key. The worker reads assigned Pods with that node's identity. The API restricts access to referenced Secrets and claims. All nodes run under the same Windows account and share the worker process. Use the lab with trusted workloads. The loopback addresses do not accept joins from another PC.
+
 ## Resource limits
 
 Scheduling limits control which requests fit in a lab. A Pod without a request can still use resources. Set container limits when a workload must stay within a CPU or memory budget. The [resource report](scheduling.md) uses the existing node identity and does not require new API permissions.

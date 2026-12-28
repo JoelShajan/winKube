@@ -6,6 +6,7 @@ mod hello;
 mod kubeconfig;
 mod lifecycle;
 mod logs;
+mod nodes;
 mod profile;
 mod readiness;
 mod supervisor;
@@ -82,8 +83,16 @@ enum Action {
         #[arg(long,value_enum,default_value_t=worker::Backend::Docker)]
         engine: worker::Backend,
     },
+    /// Manage individual workers in the selected lab.
+    Node {
+        #[command(subcommand)]
+        action: nodes::Action,
+    },
     /// Show worker capacity, assigned requests and remaining scheduling headroom.
     Resources {
+        /// Select one worker by name.
+        #[arg(long)]
+        node: Option<String>,
         /// Print Kubernetes quantities in JSON.
         #[arg(long)]
         json: bool,
@@ -199,7 +208,8 @@ fn main() -> Result<()> {
         Action::Down => lab.change(true, false),
         Action::Hello { engine } => hello::run(&lab, engine),
         Action::Capabilities { engine } => lab.worker_command(engine, "--capabilities"),
-        Action::Resources { json } => lab.resources(json),
+        Action::Node { action } => nodes::run(&lab, action),
+        Action::Resources { json, node } => lab.resources(json, node.as_deref()),
         Action::Status => lab.status(),
         Action::Doctor => lab.doctor(),
         Action::Diagnose { output } => diagnose::run(&lab, output.as_deref()),

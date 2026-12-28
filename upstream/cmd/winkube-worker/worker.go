@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	v1 "k8s.io/api/core/v1"
@@ -23,6 +22,7 @@ type route struct {
 }
 
 type worker struct {
+	id          nodeID
 	budget      nodeBudget
 	allocatable atomic.Pointer[v1.ResourceList]
 	history     *logHistory
@@ -53,11 +53,17 @@ func checkRuntime(ctx context.Context, p *contract.Provider) error {
 }
 
 func (w *worker) heartbeat(ctx context.Context) error {
+	capacity, allocatable, err := w.nodeResources(ctx)
+	return w.publish(ctx, capacity, allocatable, err, false)
+}
+
+func (w *worker) publish(ctx context.Context, capacity, allocatable v1.ResourceList, checkErr error, maintenance bool) error {
+	name := w.id.name()
 	nodes := w.client.Nodes()
-	n, err := nodes.Get(ctx, nodeName, meta.GetOptions{})
+	n, err := nodes.Get(ctx, name, meta.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		n, err = nodes.Create(ctx, &v1.Node{ObjectMeta: meta.ObjectMeta{Name: nodeName, Labels: map[string]string{
-			v1.LabelHostname: nodeName, v1.LabelOSStable: "linux", v1.LabelArchStable: "amd64",
+		n, err = nodes.Create(ctx, &v1.Node{Spec: v1.NodeSpec{Unschedulable: maintenance}, ObjectMeta: meta.ObjectMeta{Name: name, Labels: map[string]string{
+			v1.LabelHostname: name, v1.LabelOSStable: "linux", v1.LabelArchStable: "amd64",
 			"winkube.local/worker": "http",
 		}}}, meta.CreateOptions{})
 	}
@@ -69,9 +75,6 @@ func (w *worker) heartbeat(ctx context.Context) error {
 	}
 	now := meta.Now()
 	ready := v1.NodeCondition{Type: v1.NodeReady, Status: v1.ConditionTrue, Reason: "RuntimeReady", LastHeartbeatTime: now, LastTransitionTime: now}
-	check, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	capacity, allocatable, checkErr := w.nodeResources(check)
 	if checkErr != nil {
 		if w.allocatable.Load() == nil && len(n.Status.Capacity) == 0 {
 			return checkErr
@@ -83,6 +86,13 @@ func (w *worker) heartbeat(ctx context.Context) error {
 		ready.Reason = "RuntimeUnavailable"
 		ready.Message = "Check runtime availability and resource reporting."
 	}
+	if maintenance {
+		ready.Status = v1.ConditionFalse
+		ready.Reason = "Maintenance"
+		ready.Message = "Worker stopped for maintenance."
+		allocatable = emptyResources()
+		w.allocatable.Store(nil)
+	}
 	for _, old := range n.Status.Conditions {
 		if old.Type == ready.Type && old.Status == ready.Status {
 			ready.LastTransitionTime = old.LastTransitionTime
@@ -91,14 +101,14 @@ func (w *worker) heartbeat(ctx context.Context) error {
 	n.Status.Capacity = capacity
 	n.Status.Allocatable = allocatable
 	n.Status.Conditions = []v1.NodeCondition{ready}
-	n.Status.Addresses = []v1.NodeAddress{{Type: v1.NodeInternalIP, Address: "127.0.0.1"}}
+	n.Status.Addresses = []v1.NodeAddress{{Type: v1.NodeInternalIP, Address: w.id.address()}}
 	n.Status.DaemonEndpoints.KubeletEndpoint.Port = w.port
 	n.Status.NodeInfo.ContainerRuntimeVersion = w.engine + "://cri-v1"
 	n.Status.NodeInfo.OperatingSystem = "linux"
 	n.Status.NodeInfo.Architecture = "amd64"
 	n.Status.NodeInfo.KubeletVersion = "v1.37.4-winkube"
 	_, err = nodes.UpdateStatus(ctx, n, meta.UpdateOptions{})
-	if err == nil && checkErr == nil {
+	if err == nil && checkErr == nil && !maintenance {
 		w.allocatable.Store(&allocatable)
 	}
 	return err

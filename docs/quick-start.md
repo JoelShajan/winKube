@@ -54,6 +54,8 @@ To keep the current shell's kubeconfig unchanged, use the bundled client through
 winkube --cluster default kubectl get nodes
 ```
 
+For a [multi-node lab on one PC](nodes.md), use `--nodes` when creating a named profile. The default is one node.
+
 With the worker running, use `winkube --cluster default resources` to see capacity and assigned requests. The [scheduling lab](scheduling.md) uses a separate profile with a smaller budget.
 
 With an active Docker worker, run `winkube --cluster default hello` to submit a temporary test Pod. The command prints its logs and deletes the Pod. The old standalone Podman demo is no longer available.

@@ -6,7 +6,7 @@
 |---|---|---|
 | 0.8.1 | Improve container logs, Kubernetes events and diagnostics. | Recover logs from the previous attempt. Check log limits, rotation and redaction. Trace a failed Pod from its events. |
 | 0.8.2 | Report node resources and verify scheduling. | Check resource requests against advertised capacity. Test taints, tolerations, affinity and eviction. |
-| 0.8.3 | Run multiple worker nodes in one local cluster. | Place Pods on separate nodes. Drain one node and verify that eligible workloads move. Check node credentials and storage access. |
+| 0.8.3 | Run multiple Kubernetes Nodes on one Windows PC. | Place Pods on separate nodes. Drain one node and verify that eligible workloads move. Check node credentials and storage access. |
 
 ## 0.9.x · Public preview
 
@@ -15,6 +15,9 @@
 | 0.9.0 | Add resource metrics and horizontal Pod autoscaling. | Check `kubectl top` and verify that a workload scales under load. |
 | 0.9.1 | Add NetworkPolicy enforcement and strengthen workload isolation. | Verify allowed and denied traffic across nodes and namespaces. |
 | 0.9.2 | Support external CRI runtimes. | Test runtime selection and capability reporting. Keep winELF optional. |
+| 0.9.3 | Join independent Windows worker hosts to one control plane. | Verify enrollment, cross-host traffic and recovery after host loss on [separate Windows machines](docs/distributed-testing.md). |
+
+Use the upstream Kubernetes node model as the target for 0.9.3. Run an independent worker and runtime on each host. Give each worker its own credentials, heartbeat and capacity report. Test network partitions and storage ownership before claiming distributed support. Keep the single-PC lab available for learning.
 
 Stay on 0.9.x for the public preview. Review the repository history, release assets and installation instructions before changing visibility. Publish the preview and collect feedback. Use further 0.9.x releases for fixes.
 

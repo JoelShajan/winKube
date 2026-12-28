@@ -10,6 +10,9 @@ use std::{
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, clap::Args)]
 #[serde(deny_unknown_fields)]
 pub struct NodeBudget {
+    /// Local worker count. The default is one.
+    #[arg(long,value_parser=clap::value_parser!(u8).range(1..=8))]
+    pub nodes: Option<u8>,
     /// Maximum allocatable CPU in millicores (1000 is one CPU).
     #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
     pub node_cpu_millis: Option<u32>,
@@ -22,12 +25,17 @@ pub struct NodeBudget {
 }
 
 impl NodeBudget {
+    pub fn count(self) -> u8 {
+        self.nodes.unwrap_or(1)
+    }
+
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
 
     pub fn arguments(self) -> impl Iterator<Item = String> {
         [
+            ("nodes", self.nodes.map(u32::from)),
             ("node-cpu-millis", self.node_cpu_millis),
             ("node-memory-mib", self.node_memory_mib),
             ("max-pods", self.max_pods),
@@ -102,6 +110,7 @@ impl Profile {
             .contains(&Some(0)),
             "node scheduling limits must be greater than zero"
         );
+        ensure!((1..=8).contains(&self.node.count()), "nodes must be 1 to 8");
         let mut ports = self.ports();
         ports.sort();
         ensure!(
@@ -304,6 +313,7 @@ mod tests {
         assert_eq!(config.node.arguments().count(), 0);
         assert!(!toml::to_string(&config).unwrap().contains("[node]"));
         config.node = NodeBudget {
+            nodes: None,
             node_cpu_millis: Some(750),
             node_memory_mib: Some(256),
             max_pods: Some(3),
@@ -320,6 +330,16 @@ mod tests {
         assert!(saved.cpu_percent.is_none() && saved.memory_mib.is_none());
         config.node.max_pods = Some(0);
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn worker_count_is_checked() {
+        let mut config = Profile::default();
+        assert_eq!(config.node.count(), 1);
+        for n in [0, 1, 2, 8, 9] {
+            config.node.nodes = Some(n);
+            assert_eq!(config.validate().is_ok(), (1..=8).contains(&n));
+        }
     }
 
     #[test]

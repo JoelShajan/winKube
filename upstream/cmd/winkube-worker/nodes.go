@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/util/retry"
+)
+
+// The original worker keeps its existing certificate, node name and IP.
+type nodeID int
+
+func (id nodeID) name() string {
+	if id == 0 {
+		return nodeName
+	}
+	return fmt.Sprintf("%s-%d", nodeName, id+1)
+}
+func (id nodeID) address() string { return fmt.Sprintf("127.0.0.%d", id+1) }
+func (id nodeID) keys() string {
+	if id == 0 {
+		return "pki/worker"
+	}
+	return fmt.Sprintf("pki/worker-%d", id+1)
+}
+func (id nodeID) config(api string) *rest.Config {
+	return &rest.Config{Host: api, Timeout: 10 * time.Second, QPS: 30, Burst: 60,
+		TLSClientConfig: rest.TLSClientConfig{CAFile: "pki/ca.crt", CertFile: id.keys() + "/node.crt", KeyFile: id.keys() + "/node.key"}}
+}
+
+type workerGroup struct {
+	nodes      []*worker
+	servers    []*http.Server
+	heartbeats chan struct{}
+	claims     claimTable
+}
+
+func (g *workerGroup) heartbeat(ctx context.Context) error {
+	check, cancel := context.WithTimeout(ctx, 4*time.Second)
+	raw, readErr := g.nodes[0].readCapacity(check)
+	cancel()
+	var failures []error
+	for _, w := range g.nodes {
+		capacity, allocatable, err := w.budget.apply(share(raw, w.id, len(g.nodes)))
+		if readErr != nil {
+			err = readErr
+		}
+		// The node controller may add a taint between registration and the
+		// first status update. Refetch before retrying.
+		_, statErr := os.Stat(w.id.name() + ".stopped")
+		maintenance := !os.IsNotExist(statErr)
+		if statErr != nil && maintenance {
+			failures = append(failures, statErr)
+		}
+		update := retry.OnError(retry.DefaultBackoff, func(e error) bool { return apierrors.IsConflict(e) || apierrors.IsForbidden(e) }, func() error {
+			return w.publish(ctx, capacity, allocatable, err, maintenance)
+		})
+		if update != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", w.id.name(), update))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (g *workerGroup) serve(ctx context.Context) error {
+	fail := make(chan error, len(g.nodes))
+	for _, w := range g.nodes {
+		server, err := w.server()
+		if err != nil {
+			return err
+		}
+		listener, err := net.Listen("tcp4", w.id.address()+":0")
+		if err != nil {
+			return err
+		}
+		w.events = startEvents(ctx, w.client, w.id.name())
+		w.port = int32(listener.Addr().(*net.TCPAddr).Port)
+		g.servers = append(g.servers, server)
+		go func() { fail <- server.ServeTLS(listener, w.id.keys()+"/server.crt", w.id.keys()+"/server.key") }()
+	}
+	if err := g.heartbeat(ctx); err != nil {
+		return err
+	}
+	g.heartbeats = make(chan struct{})
+	go func() {
+		defer close(g.heartbeats)
+		tick := time.NewTicker(5 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if err := g.heartbeat(ctx); err != nil && ctx.Err() == nil {
+					log.Print(err)
+				}
+			}
+		}
+	}()
+	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		pass, cancel := context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+		return g.reconcile(pass)
+	}); err != nil {
+		return fmt.Errorf("initial reconciliation: %w", err)
+	}
+	if err := os.WriteFile("worker.ready", []byte(fmt.Sprint(os.Getpid())), 0600); err != nil {
+		return err
+	}
+	defer os.Remove("worker.ready")
+	log.Printf("Registered %d local worker nodes", len(g.nodes))
+	tick := time.NewTicker(600 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-fail:
+			return err
+		case <-tick.C:
+			pass, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			err := g.reconcile(pass)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				log.Printf("reconcile: %v", err)
+			}
+		}
+	}
+}
+
+func (g *workerGroup) close(ctx context.Context) error {
+	for _, server := range g.servers {
+		_ = server.Close()
+	}
+	if g.heartbeats != nil {
+		select {
+		case <-g.heartbeats:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	for _, w := range g.nodes {
+		if err := w.waitForStarts(ctx); err != nil {
+			return err
+		}
+		if w.events != nil {
+			w.events.close()
+		}
+	}
+	return g.nodes[0].cleanup(ctx)
+}

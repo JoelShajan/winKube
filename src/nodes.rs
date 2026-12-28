@@ -1,0 +1,151 @@
+//! User-directed lifecycle commands use stock kubectl and its eviction API.
+use crate::{lifecycle::Lab, worker};
+use anyhow::{Context, Result, ensure};
+use clap::Subcommand;
+
+#[derive(Subcommand)]
+pub enum Action {
+    /// Show node conditions, addresses and versions.
+    List,
+    /// Prevent new scheduler placements.
+    Cordon { name: String },
+    /// Allow scheduling on a running node.
+    Uncordon { name: String },
+    /// Cordon and evict eligible Pods using the Kubernetes eviction API.
+    Drain { name: String },
+    /// Drain a node and suspend its workload processing until start.
+    Stop { name: String },
+    /// Resume a stopped node and allow scheduling.
+    Start { name: String },
+}
+
+pub fn name(index: u8) -> String {
+    if index == 1 {
+        "winkube-local".into()
+    } else {
+        format!("winkube-local-{index}")
+    }
+}
+
+pub fn validate_name(count: u8, target: &str) -> Result<()> {
+    ensure!(
+        (1..=count).any(|i| name(i) == target),
+        "unknown worker. Run winkube node list"
+    );
+    Ok(())
+}
+
+fn kubectl(lab: &Lab, args: &[&str]) -> Result<()> {
+    let status = lab.client().args(args).status().context("start kubectl")?;
+    ensure!(
+        status.success(),
+        "node operation failed. Check winkube node list before retrying"
+    );
+    Ok(())
+}
+
+pub fn run(lab: &Lab, action: Action) -> Result<()> {
+    ensure!(
+        lab.running()? && lab.ready() && worker::active(&lab.dir).is_some(),
+        "start a cluster with a worker first"
+    );
+    let target = match &action {
+        Action::List => {
+            return kubectl(
+                lab,
+                &[
+                    "get",
+                    "nodes",
+                    "-l",
+                    "winkube.local/worker=http",
+                    "-o",
+                    "wide",
+                ],
+            );
+        }
+        Action::Cordon { name }
+        | Action::Uncordon { name }
+        | Action::Drain { name }
+        | Action::Stop { name }
+        | Action::Start { name } => name.as_str(),
+    };
+    validate_name(lab.profile.node.count(), target)?;
+    let _lock = lab.lock_command()?;
+    let response = lab
+        .client()
+        .args(["get", "node", target, "-o", "json", "--request-timeout=5s"])
+        .output()?;
+    ensure!(
+        response.status.success(),
+        "could not read the selected node"
+    );
+    let node: serde_json::Value = serde_json::from_slice(&response.stdout)?;
+    ensure!(
+        node["metadata"]["labels"]["winkube.local/worker"] == "http",
+        "node is not managed by winKube"
+    );
+    let marker = lab.dir.join(format!("{target}.stopped"));
+    let stopped = marker.try_exists()?;
+    let drain = || kubectl(lab, &["drain", target, "--timeout=60s"]);
+    match action {
+        Action::Cordon { .. } => kubectl(lab, &["cordon", target]),
+        Action::Uncordon { .. } => {
+            ensure!(!stopped, "use node start to resume this worker");
+            kubectl(lab, &["uncordon", target])
+        }
+        Action::Drain { .. } => drain(),
+        Action::Stop { .. } => {
+            if !stopped {
+                drain()?;
+                // Persist only an acknowledged drain. Never force unmanaged Pods off a node.
+                std::fs::File::create_new(&marker)?.sync_all()?;
+            }
+            kubectl(
+                lab,
+                &[
+                    "wait",
+                    "node",
+                    target,
+                    "--for=jsonpath={.status.conditions[?(@.type==\"Ready\")].reason}=Maintenance",
+                    "--timeout=30s",
+                ],
+            )
+        }
+        Action::Start { .. } => {
+            if stopped {
+                std::fs::remove_file(&marker)?;
+            }
+            kubectl(
+                lab,
+                &[
+                    "wait",
+                    "node",
+                    target,
+                    "--for=condition=Ready",
+                    "--timeout=30s",
+                ],
+            )?;
+            kubectl(lab, &["uncordon", target])
+        }
+        Action::List => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn target_must_be_a_configured_worker() {
+        for bad in [
+            "winkube-local-1",
+            "winkube-local-0",
+            "winkube-local-3",
+            "--all",
+            "other",
+        ] {
+            assert!(validate_name(2, bad).is_err());
+        }
+        assert!(validate_name(2, "winkube-local").is_ok());
+        assert!(validate_name(2, "winkube-local-2").is_ok());
+    }
+}

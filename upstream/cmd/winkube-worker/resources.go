@@ -101,24 +101,43 @@ func (r resourceReport) print(out io.Writer, asJSON bool) error {
 
 // This read-only command uses the existing node identity and no runtime
 // connection. Keep namespace and node filtering consistent with reconcile.
-func showResources(api string, asJSON bool, out io.Writer) error {
+func showResources(api string, count int, target string, asJSON bool, out io.Writer) error {
 	endpoint, err := url.Parse(api)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() != "127.0.0.1" || endpoint.Port() == "" || endpoint.User != nil || endpoint.Path != "" || endpoint.RawQuery != "" {
 		return errors.New("expected local cluster API")
 	}
-	client, err := core.NewForConfig(nodeConfig(api))
-	if err != nil {
-		return err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	n, err := client.Nodes().Get(ctx, nodeName, meta.GetOptions{})
-	if err != nil {
-		return err
+	var reports []resourceReport
+	for index := range count {
+		id := nodeID(index)
+		if target != "" && id.name() != target {
+			continue
+		}
+		client, err := core.NewForConfig(id.config(api))
+		if err != nil {
+			return err
+		}
+		n, err := client.Nodes().Get(ctx, id.name(), meta.GetOptions{})
+		if err != nil {
+			return err
+		}
+		pods, err := client.Pods("").List(ctx, meta.ListOptions{FieldSelector: "spec.nodeName=" + id.name()})
+		if err != nil {
+			return err
+		}
+		reports = append(reports, summarize(n, pods.Items))
 	}
-	pods, err := client.Pods("").List(ctx, meta.ListOptions{FieldSelector: "spec.nodeName=" + nodeName})
-	if err != nil {
-		return err
+	if len(reports) == 0 {
+		return errors.New("unknown worker")
 	}
-	return summarize(n, pods.Items).print(out, asJSON)
+	if asJSON && len(reports) > 1 {
+		return json.NewEncoder(out).Encode(reports)
+	}
+	for _, r := range reports {
+		if err := r.print(out, asJSON); err != nil {
+			return err
+		}
+	}
+	return nil
 }

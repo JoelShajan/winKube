@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
-	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -21,11 +20,8 @@ import (
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/docker"
 	"github.com/JoelShajan/winKube/internal/network"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	discoveryclient "k8s.io/client-go/kubernetes/typed/discovery/v1"
-	"k8s.io/client-go/rest"
-	"k8s.io/client-go/util/retry"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -43,9 +39,14 @@ func main() {
 	flag.UintVar(&budget.pods, "max-pods", 0, "maximum allocatable Pod slots")
 	resources := flag.Bool("resources", false, "summarize assigned resource requests")
 	asJSON := flag.Bool("json", false, "print the resource report as JSON")
+	count := flag.Int("nodes", 1, "number of local worker nodes")
+	target := flag.String("node", "", "worker for resource report")
 	flag.Parse()
+	if *count < 1 || *count > 8 {
+		log.Fatal("worker count must be 1 to 8")
+	}
 	if *resources {
-		if err := showResources(*api, *asJSON, os.Stdout); err != nil {
+		if err := showResources(*api, *count, *target, *asJSON, os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -59,12 +60,12 @@ func main() {
 		}
 		return
 	}
-	if err := run(*api, *engine, *check, *clean, *size, budget); err != nil {
+	if err := run(*api, *engine, *check, *clean, *size, budget, *count); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget) error {
+func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count int) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var owner string
@@ -113,13 +114,14 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget) e
 	if clean {
 		return w.cleanup(initCtx)
 	}
-	clientConfig := nodeConfig(api)
+	if count > 1 && !backend.Capabilities().MultiNode {
+		return errors.New("provider lacks multi-node support")
+	}
+	clientConfig := w.id.config(api)
 	w.client, err = core.NewForConfig(clientConfig)
 	if err != nil {
 		return err
 	}
-	w.events = startEvents(ctx, w.client)
-	defer w.events.close()
 	if backend.Capabilities().PersistentVolumes {
 		storage, ok := backend.Extensions.(contract.PersistentStorage)
 		if !ok {
@@ -160,79 +162,23 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget) e
 		}
 		w.network = &networking{provider: provider, discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
 	}
-	server, err := w.server()
-	if err != nil {
-		return err
-	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		return err
-	}
-	w.port = int32(listener.Addr().(*net.TCPAddr).Port)
-	fail := make(chan error, 1)
-	go func() { fail <- server.ServeTLS(listener, "pki/worker/server.crt", "pki/worker/server.key") }()
-	defer server.Close()
-	// The node lifecycle controller may write the initial taint between
-	// creation and the first status update. Refetch before retrying.
-	if err = retry.OnError(retry.DefaultBackoff, func(err error) bool { return apierrors.IsConflict(err) || apierrors.IsForbidden(err) }, func() error { return w.heartbeat(ctx) }); err != nil {
-		return err
-	}
+	group := &workerGroup{nodes: []*worker{&w}}
 	defer func() {
+		stop()
 		stopCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		stop()
-		if err := w.cleanup(stopCtx); err != nil {
+		if err := group.close(stopCtx); err != nil {
 			log.Printf("cleanup: %v", err)
 		}
 	}()
-	log.Printf("Worker %s registered on loopback port %d", nodeName, w.port)
-	go func() {
-		t := time.NewTicker(7 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if err := w.heartbeat(ctx); err != nil {
-					log.Print(err)
-				}
-			}
-		}
-	}()
-	// A restarted node can have Ready Pods in etcd whose instances no
-	// longer exist. Invalidate those IDs before acknowledging startup.
-	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		pass, cancel := context.WithTimeout(ctx, 90*time.Second)
-		defer cancel()
-		return w.reconcile(pass)
-	}); err != nil {
-		return fmt.Errorf("initial reconciliation: %w", err)
-	}
-	if err = os.WriteFile("worker.ready", []byte(fmt.Sprint(os.Getpid())), 0600); err != nil {
-		return err
-	}
-	defer os.Remove("worker.ready")
-	tick := time.NewTicker(600 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case err := <-fail:
+	for index := 1; index < count; index++ {
+		id := nodeID(index)
+		client, err := core.NewForConfig(id.config(api))
+		if err != nil {
 			return err
-		case <-tick.C:
-			pass, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			err := w.reconcile(pass)
-			cancel()
-			if err != nil && ctx.Err() == nil {
-				log.Printf("reconcile: %v", err)
-			}
 		}
+		group.nodes = append(group.nodes, &worker{id: id, client: client, budget: budget, owner: owner, lifetime: ctx, backend: backend,
+			engine: info.RuntimeName, slots: map[string]*podSlot{}, network: w.network, history: w.history})
 	}
-}
-
-func nodeConfig(api string) *rest.Config {
-	return &rest.Config{Host: api, Timeout: 10 * time.Second, QPS: 30, Burst: 60,
-		TLSClientConfig: rest.TLSClientConfig{CAFile: "pki/ca.crt", CertFile: "pki/worker/node.crt", KeyFile: "pki/worker/node.key"}}
+	return group.serve(ctx)
 }

@@ -1,0 +1,124 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/JoelShajan/winKube/internal/contract"
+	v1 "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+type nodeView struct {
+	pods  map[string]*v1.Pod
+	live  map[string]members
+	boxes map[string]string
+}
+
+// Complete every node-scoped read before deciding that a sandbox is orphaned.
+// A node credential never lists or updates Pods assigned to another node.
+func (g *workerGroup) observe(ctx context.Context) ([]nodeView, map[string]*v1.Pod, error) {
+	views := make([]nodeView, len(g.nodes))
+	all := map[string]*v1.Pod{}
+	owner := map[string]int{}
+	for i, w := range g.nodes {
+		name := w.id.name()
+		list, err := w.client.Pods("").List(ctx, meta.ListOptions{FieldSelector: "spec.nodeName=" + name})
+		if err != nil {
+			return nil, nil, fmt.Errorf("list pods for %s: %w", name, err)
+		}
+		v := nodeView{pods: map[string]*v1.Pod{}, live: map[string]members{}, boxes: map[string]string{}}
+		for uid := range w.slots {
+			owner[uid] = i
+		}
+		for j := range list.Items {
+			p := &list.Items[j]
+			uid := string(p.UID)
+			if p.Spec.NodeName != name || uid == "" || all[uid] != nil {
+				return nil, nil, errors.New("inconsistent Pod ownership")
+			}
+			v.pods[uid], all[uid], owner[uid] = p, p, i
+		}
+		views[i] = v
+	}
+	primary := g.nodes[0]
+	live, boxes, err := primary.inventory(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for uid, items := range live {
+		if p := all[uid]; p != nil {
+			for _, c := range items {
+				name := c.Labels[contract.Node]
+				if name == "" {
+					name = nodeName
+				} // single-node inventory from older versions
+				if name != p.Spec.NodeName {
+					return nil, nil, errors.New("container belongs to another node")
+				}
+			}
+		}
+	}
+	for uid, box := range boxes {
+		idx, ok := owner[uid]
+		if !ok {
+			if err := primary.release(ctx, live[uid], box, 0); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		views[idx].boxes[uid] = box
+		views[idx].live[uid] = live[uid]
+	}
+	if g.claims == nil {
+		g.claims = claimTable{}
+	}
+	// A deleted Pod can still have an asynchronous stop or a mounted
+	// container. Keep its claim until both have disappeared.
+	for uid := range g.claims {
+		p := all[uid]
+		_, known := owner[uid]
+		if !known || (p != nil && finished(p) && !running(live[uid])) {
+			delete(g.claims, uid)
+		}
+	}
+	// Restore ownership after a worker restart before accepting new mounts.
+	for uid, p := range all {
+		if len(live[uid]) != 0 && (!finished(p) || running(live[uid])) && !g.claims.reserve(p) {
+			return nil, nil, errors.New("conflicting live volume ownership")
+		}
+	}
+	return views, all, nil
+}
+
+func (g *workerGroup) reconcile(ctx context.Context) error {
+	views, pods, err := g.observe(ctx)
+	if err != nil {
+		return err
+	}
+	primary := g.nodes[0]
+	if h := primary.history; h != nil && time.Now().After(h.sweep) {
+		alive := map[string]bool{}
+		for uid := range pods {
+			alive[logKey(uid)] = true
+		}
+		if err := h.prune(func(key string) bool { return !alive[key[:32]] }); err != nil {
+			log.Print("Pod log maintenance failed")
+		}
+		h.sweep = time.Now().Add(time.Minute)
+	}
+	owned := map[string]string{}
+	var failures []error
+	for i, w := range g.nodes {
+		if err := w.reconcile(ctx, &views[i], g.claims, owned); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	if len(failures) != 0 {
+		return errors.Join(failures...)
+	}
+	return primary.syncNetwork(ctx, owned, pods)
+}

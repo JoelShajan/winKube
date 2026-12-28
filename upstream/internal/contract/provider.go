@@ -15,11 +15,13 @@ import (
 )
 
 const Cluster = "io.winkube.cluster"
+const Node = "io.winkube.node"
 const PodUID = "io.kubernetes.pod.uid"
 
 const SharedSandbox = "io.winkube.shared-sandbox"
 
 type Features struct {
+	MultiNode                                                          bool
 	NodeCapacity                                                       bool
 	MultiContainer, InitContainers, PersistentVolumes                  bool
 	PodNetwork, Services, DNS                                          bool

@@ -13,11 +13,12 @@ import (
 )
 
 type podSlot struct {
-	box      sandboxRef
-	members  map[string]*slot
-	retiring <-chan error
-	rejected bool
-	admitted bool
+	box          sandboxRef
+	members      map[string]*slot
+	retiring     <-chan error
+	rejected     bool
+	admitted     bool
+	mountBlocked bool
 }
 
 type slot struct {
@@ -65,36 +66,12 @@ func (s *podSlot) cancelStarts() bool {
 	return pending
 }
 
-func (w *worker) reconcile(ctx context.Context) error {
-	list, err := w.client.Pods("").List(ctx, meta.ListOptions{FieldSelector: "spec.nodeName=" + nodeName})
-	if err != nil {
-		return err
-	}
-	live, boxes, err := w.inventory(ctx)
-	if err != nil {
-		return err
-	}
-	pods := map[string]*v1.Pod{}
-	for i := range list.Items {
-		p := &list.Items[i]
-		if p.Spec.NodeName == nodeName {
-			pods[string(p.UID)] = p
-		}
-	}
+func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTable, owned map[string]string) error {
+	pods, live, boxes := view.pods, view.live, view.boxes
 	budget := w.allocatable.Load()
 	var rejected map[string]v1.ResourceName
 	if budget != nil {
 		rejected = w.admission(pods, live, *budget)
-	}
-	if w.history != nil && time.Now().After(w.history.sweep) {
-		alive := map[string]bool{}
-		for uid := range pods {
-			alive[logKey(uid)] = true
-		}
-		if err := w.history.prune(func(key string) bool { return !alive[key[:32]] }); err != nil {
-			log.Print("Pod log maintenance failed")
-		}
-		w.history.sweep = time.Now().Add(time.Minute)
 	}
 	for uid, s := range w.slots {
 		if pods[uid] != nil && pods[uid].DeletionTimestamp == nil {
@@ -176,7 +153,15 @@ func (w *worker) reconcile(ctx context.Context) error {
 		}
 		s.rejected = false
 		if budget != nil && !finished(p) {
-			if err := w.syncPod(ctx, p, s, i, nil); err != nil && !apierrors.IsNotFound(err) {
+			var block error
+			if !claims.reserve(p) {
+				block = errClaimInUse
+				if !s.mountBlocked {
+					w.event(p, v1.Container{}, 0, v1.EventTypeWarning, "FailedMount", block.Error())
+				}
+			}
+			s.mountBlocked = block != nil
+			if err := w.syncPod(ctx, p, s, i, block); err != nil && !apierrors.IsNotFound(err) {
 				return err
 			}
 		}
@@ -202,7 +187,6 @@ func (w *worker) reconcile(ctx context.Context) error {
 	w.mu.Lock()
 	w.routes = routes
 	w.mu.Unlock()
-	owned := map[string]string{}
 	for uid, items := range live {
 		if p := pods[uid]; p != nil && p.DeletionTimestamp == nil {
 			for _, i := range items {
@@ -213,7 +197,7 @@ func (w *worker) reconcile(ctx context.Context) error {
 			}
 		}
 	}
-	return w.syncNetwork(ctx, owned, pods)
+	return nil
 }
 
 func (w *worker) retire(p *v1.Pod, i members, box string) error {

@@ -52,7 +52,7 @@ The Windows directory ACL limits access to the owner and LocalSystem. All proces
 
 ## Persistent workload worker
 
-`up --engine docker` enables a Windows worker for the session. The supervisor starts it after the API is ready. It uses a separate certificate authority under `pki/worker`. The API applies Node authorization and NodeRestriction admission. Existing lab credentials remain valid. The API recognizes the worker as `system:node:winkube-local`. The worker accepts HTTPS log, exec and port-forward requests only from the authenticated API proxy on loopback.
+`up --engine docker` enables a Windows worker for the session. The supervisor starts it after the API is ready. It uses a separate certificate authority under `pki/worker`. The API applies Node authorization and NodeRestriction admission. Existing lab credentials remain valid. Each local node uses a distinct `system:node:<name>` client certificate. The worker accepts HTTPS log, exec and port-forward requests only from the authenticated API proxy on loopback.
 
 The worker reads assigned Pods and compares their UIDs with the local provider inventory. Kubernetes controllers own Deployments and Jobs. The worker handles individual container lifecycle, health checks and Pod status. A failed list operation cannot authorize cleanup.
 
@@ -62,9 +62,19 @@ The Rust supervisor has no image handling or Pod lifecycle policy. A separate cl
 
 See [startup measurements](docs/startup.md) for the latency comparison and method.
 
+## Local worker group
+
+One native [worker process](upstream/cmd/winkube-worker/nodes.go) manages up to eight logical nodes in a lab. Each node owns a Kubernetes client, Pod state and a mutually authenticated streaming endpoint on its own loopback address. The first node retains its original keys. The supervisor builds trust bundles from the configured issuers at startup. The API proxy authenticates to each endpoint with its dedicated client certificate.
+
+The [inventory coordinator](upstream/cmd/winkube-worker/ownership.go) reads assigned Pods through each node identity. It checks ownership before distributing containers to node controllers. A failed list stops that pass before orphan cleanup or network changes. The primary identity reads Services and EndpointSlices. The provider receives one combined plan. A single storage controller provisions volumes. The group reserves ReadWriteOnce claims until the previous node releases them.
+
+The [lifecycle commands](src/nodes.rs) use kubectl and the existing lab credentials. A successful stop records a local maintenance marker after drain. The worker uses it when reporting Ready and allocatable capacity. A start clears the marker before waiting for readiness. Cluster shutdown removes the managed registrations. Node keys and explicit stop markers survive shutdown.
+
+All logical nodes share a host and worker process. A distributed cluster requires independent agents and a different network and storage design. See [separate-host verification](docs/distributed-testing.md).
+
 ## Node resources and scheduling
 
-A worker provider implements [capacity discovery](upstream/internal/contract/provider.go). The Docker adapter reads CPU and memory from the local engine. The [worker](upstream/cmd/winkube-worker/capacity.go) applies optional profile ceilings and publishes Node capacity and allocatable resources through a status update. This preserves labels, taints and the cordon setting. The worker refreshes capacity with its heartbeat. A failure after registration marks the node NotReady, sets allocatable values to zero and suspends new admissions until recovery.
+A worker provider implements [capacity discovery](upstream/internal/contract/provider.go). The Docker adapter reads CPU and memory from the local engine. The [worker](upstream/cmd/winkube-worker/capacity.go) splits the provider pool across configured nodes, applies optional per-node ceilings and publishes Node capacity and allocatable resources through a status update. This preserves labels, taints and the cordon setting. The worker refreshes capacity with its heartbeat. A failure after registration marks the node NotReady, sets allocatable values to zero and suspends new admissions until recovery.
 
 The upstream scheduler selects a node and tracks assigned Pod requests. The worker performs a [final fit check](upstream/cmd/winkube-worker/admission.go) for new bindings, including Pods that specify a node directly. It accounts for running workloads before considering new assignments. It leaves existing workloads in place if capacity drops. Controller-managed taint eviction and scheduler preemption remain upstream responsibilities.
 

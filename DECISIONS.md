@@ -11,6 +11,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | Permissions and isolation | 004, 019–020 |
 | [Logs, events and diagnostics](#observability) | 021–023 |
 | [Resource accounting and scheduling](#scheduling) | 025–026 |
+| [Local and distributed nodes](#nodes) | 027–029 |
 
 Decisions 009 and 011 describe the first workload demos. Decisions 013, 015 and 018 replace their execution limits.
 
@@ -161,3 +162,21 @@ Build reports from an allowlist of known status fields. Treat event messages and
 **Reason.** A direct node assignment can bypass scheduler placement. Reject an oversized assignment before the provider prepares an image, sandbox or mount. Preserve admitted workloads during a capacity decrease. Leave placement decisions, priority preemption and taint eviction to Kubernetes.
 
 **Verification.** The [scheduling suite](scripts/test-scheduling.ps1) compares the report with the provider and tests both successful and blocked placements. It drains a Deployment and verifies that the replacement starts after the node is uncordoned.
+
+<a id="nodes"></a>
+
+## 027 · Support several local Nodes in one lab
+
+Run one native worker process with separate node clients, independent Pod state and node-specific streaming endpoints. Keep the original node name and keys for existing profiles. Divide one provider capacity sample among the configured nodes. Assign any remainder in node order. This prevents the scheduler from counting the host once for each node.
+
+Use the Kubernetes eviction API through kubectl for drain. Respect disruption budgets. Do not force deletion of standalone Pods. Persist a maintenance marker only after a successful drain. A stopped node reports zero allocatable resources. Keep other nodes available.
+
+## 028 · Coordinate shared resources once per lab
+
+Complete all node-scoped assignment reads before removing any orphaned sandbox. Verify the runtime's node label against the assigned Pod. Build one Service and DNS plan for the lab. Reserve ReadWriteOnce claims by namespace and name. Validate the bound claim UID separately at mount time. Allow a replacement on another local node to use the original volume only after release.
+
+## 029 · Treat separate Windows hosts as a distinct milestone
+
+The local design tests Kubernetes placement and planned maintenance. One process failure can stop every local worker. A shared engine cannot demonstrate independent host recovery. The [0.9.x plan](ROADMAP.md) therefore includes independently runnable workers on Windows hosts, each with its own runtime and credentials.
+
+Follow the upstream node model for enrollment and heartbeats. Keep etcd and the engine private. Require routable Pod networks and explicit storage locality. Test worker loss separately from drain. The [acceptance plan](docs/distributed-testing.md) defines the evidence required before claiming distributed support.

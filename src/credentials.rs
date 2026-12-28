@@ -121,7 +121,7 @@ pub fn worker(pki: &Path) -> Result<()> {
     if destination.is_dir() {
         return provisioner(pki);
     }
-    let tmp = pki.join(format!("worker-{}", std::process::id()));
+    let tmp = pki.join(format!("issuing-primary-{}", std::process::id()));
     fs::create_dir(&tmp)?;
     let ca = Authority::new(&tmp, "ca")?;
     ca.issue(
@@ -173,6 +173,41 @@ fn provisioner(pki: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Each extra worker has a distinct node identity and serving key. Rebuild
+/// trust bundles from configured nodes without persisting a signing key.
+pub fn worker_group(pki: &Path, count: u8) -> Result<()> {
+    worker(pki)?;
+    let mut clients = fs::read_to_string(pki.join("provisioner/clients.crt"))?;
+    let mut servers = fs::read_to_string(pki.join("worker/ca.crt"))?;
+    for index in 2..=count {
+        let name = crate::nodes::name(index);
+        let dir = pki.join(format!("worker-{index}"));
+        if !dir.is_dir() {
+            let tmp = pki.join(format!("issuing-{index}-{}", std::process::id()));
+            fs::create_dir(&tmp)?;
+            let ca = Authority::new(&tmp, "ca")?;
+            let mut node = subject(&format!("system:node:{name}"), &[])?;
+            node.distinguished_name
+                .push(DnType::OrganizationName, "system:nodes");
+            ca.issue("node", node, &[Usage::ClientAuth])?;
+            ca.issue(
+                "server",
+                subject(&name, &[&format!("127.0.0.{index}")])?,
+                &[Usage::ServerAuth],
+            )?;
+            fs::rename(tmp, &dir)?;
+        }
+        let cert = fs::read_to_string(dir.join("ca.crt"))?;
+        clients.push('\n');
+        clients.push_str(&cert);
+        servers.push('\n');
+        servers.push_str(&cert);
+    }
+    fs::write(pki.join("node-clients.crt"), clients)?;
+    fs::write(pki.join("node-servers.crt"), servers)?;
+    Ok(())
+}
+
 // Reserve the lower /24 for virtual Services. A provider can use the
 // adjacent /24 for workload addresses without sharing service addresses.
 pub fn service_range(port: u16) -> (String, String) {
@@ -184,6 +219,25 @@ pub fn service_range(port: u16) -> (String, String) {
 #[cfg(test)]
 mod network_tests {
     use super::service_range;
+    #[test]
+    fn node_keys_are_distinct_and_stable() -> anyhow::Result<()> {
+        use std::fs;
+        let temp = tempfile::tempdir()?;
+        let pki = temp.path();
+        super::generate(pki, crate::components::API)?;
+        super::worker_group(pki, 3)?;
+        let key = fs::read(pki.join("worker-2/node.key"))?;
+        assert_ne!(key, fs::read(pki.join("worker/node.key"))?);
+        assert_ne!(key, fs::read(pki.join("worker-3/node.key"))?);
+        assert!(!pki.join("worker-2/ca.key").exists());
+        let ca = fs::read_to_string(pki.join("worker-3/ca.crt"))?;
+        assert!(fs::read_to_string(pki.join("node-servers.crt"))?.contains(&ca));
+        super::worker_group(pki, 2)?;
+        assert_eq!(key, fs::read(pki.join("worker-2/node.key"))?);
+        assert!(!fs::read_to_string(pki.join("node-clients.crt"))?.contains(&ca));
+        Ok(())
+    }
+
     #[test]
     fn profile_ips_do_not_overlap() {
         let (cidr, api) = service_range(16443);

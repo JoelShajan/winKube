@@ -92,7 +92,7 @@ These values constrain scheduling. To limit a running application, set CPU and m
 ## Scope
 
 - The Docker provider reads the Linux engine's capacity. Its 110-slot ceiling leaves address space for network helpers. Actual workload density depends on available resources. Several labs can share the same engine. Each scheduler sees only its own lab's reservations.
-- This release supports one local node. A drain evicts eligible Pods. Replacement Pods wait until the node is schedulable again. An untolerated `NoExecute` taint can evict a running Pod.
+- In a [multi-node lab](nodes.md), each node receives a share of the engine capacity. The configured ceilings apply to each share. A drain evicts eligible Pods. In a one-node lab, replacements wait until the node is schedulable again. An untolerated `NoExecute` taint can evict a running Pod.
 - Use per-container CPU and memory requests. Replace Pods to change resource settings. Pod-level resource budgets and in-place resizing are unsupported.
 - The report is a snapshot. It does not measure CPU utilization, free RAM or node pressure. Metrics and pressure-based eviction are outside this release.
 

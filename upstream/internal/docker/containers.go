@@ -88,7 +88,7 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 		if addr, ok := addresses[uid]; ok {
 			ip = addr
 		}
-		res.Containers = append(res.Containers, &cri.Container{Id: c.ID, PodSandboxId: uid, Annotations: map[string]string{network.PodAddress: ip}, Metadata: &cri.ContainerMetadata{Name: c.Labels["io.kubernetes.container.name"], Attempt: uint32(n)}, Labels: map[string]string{contract.PodUID: uid, contract.Cluster: d.owner}, Image: &cri.ImageSpec{Image: c.Image}, ImageRef: c.ImageID, CreatedAt: c.Created * 1e9, State: state})
+		res.Containers = append(res.Containers, &cri.Container{Id: c.ID, PodSandboxId: uid, Annotations: map[string]string{network.PodAddress: ip}, Metadata: &cri.ContainerMetadata{Name: c.Labels["io.kubernetes.container.name"], Attempt: uint32(n)}, Labels: map[string]string{contract.PodUID: uid, contract.Cluster: d.owner, contract.Node: c.Labels[contract.Node]}, Image: &cri.ImageSpec{Image: c.Image}, ImageRef: c.ImageID, CreatedAt: c.Created * 1e9, State: state})
 	}
 	return res, nil
 }
@@ -142,7 +142,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	if err != nil {
 		return nil, err
 	}
-	labels := map[string]string{ownerKey: d.owner, podKey: uid, restartKey: fmt.Sprint(cfg.Metadata.Attempt), "io.kubernetes.container.name": cfg.Metadata.Name}
+	labels := map[string]string{ownerKey: d.owner, podKey: uid, contract.Node: cfg.Labels[contract.Node], restartKey: fmt.Sprint(cfg.Metadata.Attempt), "io.kubernetes.container.name": cfg.Metadata.Name}
 	host := map[string]any{"CapDrop": []string{"NET_RAW"}, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
 		"LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": fmt.Sprintf("%dm", d.logMiB), "max-file": "2"}}}
 	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname}
