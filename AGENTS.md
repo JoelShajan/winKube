@@ -18,8 +18,8 @@ Run the packaged Docker workload suite on an isolated Windows profile. Keep user
 ## Development
 
 - Follow [the release plan](ROADMAP.md). Stay on 0.9.x for the public preview. The owner decides when to move to 1.0.0.
-- Commit and push each verified milestone to GitHub. Review the diff before each push. The owner has paused the Windows and Website workflows. Run all checks locally as described in CONTRIBUTING.md until the owner restores hosted checks. Keep the workflows disabled during the pause. Publish only verified prereleases and report the package registry status separately.
-- Keep the website in this repository. Do not enable Pages or publish to a public registry without the user's approval.
+- Commit and push each verified milestone to GitHub. Review the diff before each push. Run the local checks in CONTRIBUTING.md. Verify the Windows and Website workflows on GitHub before a release. Publish only verified prereleases and report the package registry status separately.
+- Keep the site in `website/`. GitHub Pages publishes the tested site from `main`. Keep package registry publication separate and obtain the owner's approval before publishing to a registry.
 
 - Follow the code documentation guidance in CONTRIBUTING.md. Keep package contracts and safety comments current when behavior changes.
 - Use stable Rust and Cargo conventions. Keep Cargo.lock and the upstream Go module checksums under version control.

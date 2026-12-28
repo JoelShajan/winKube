@@ -6,6 +6,7 @@ const { chromium } = require('playwright-core');
 
 async function check() {
   const root = path.resolve(__dirname, '../..');
+  const site = process.argv[2] || path.join(root, 'website');
   const read = (name) => fs.readFileSync(path.join(root, name), 'utf8').replaceAll('\r', '');
   const version = read('Cargo.toml').match(/^version = "([^"]+)"/m)[1];
   const guide = read('README.md');
@@ -23,7 +24,7 @@ async function check() {
         value: { writeText: async text => { window.lastCopy = text; } }
       });
     });
-    await page.goto(pathToFileURL(path.join(root, 'website/index.html')).href);
+    await page.goto(pathToFileURL(path.join(site, 'index.html')).href);
     const url = await page.locator('.primary').getAttribute('href');
     assert.equal(url, `https://github.com/JoelShajan/winKube/releases/download/v${version}/winKube-${version}-windows-x64.zip`);
     assert.ok(guide.includes(`winKube-${version}-windows-x64.zip`));

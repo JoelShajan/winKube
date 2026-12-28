@@ -4,7 +4,7 @@ winKube runs the Kubernetes control plane directly on Windows 11 x64. Use the st
 
 The API server, controller manager, scheduler and etcd run as Windows processes. You can use the control plane without Docker, WSL or a virtual machine. To run Linux containers, start Docker Desktop in Linux container mode or [connect a local CRI v1 runtime](docs/external-cri.md).
 
-[Download v0.9.2](https://github.com/JoelShajan/winKube/releases/tag/v0.9.2) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.9.2](https://github.com/JoelShajan/winKube/releases/tag/v0.9.2) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Install
 

@@ -18,4 +18,36 @@ jobs:
           persist-credentials: false
       - run: npm ci --ignore-scripts --no-fund --no-audit
         working-directory: website/tests
-      - run: node website/tests/browser.cjs
+      - name: Stage the public site
+        shell: pwsh
+        run: |
+          $site = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'site')
+          # Keep test fixtures and npm dependencies outside the published artifact.
+          foreach ($file in 'index.html', 'style.css', 'copy.js', 'mark.svg', 'stack.svg') {
+            Copy-Item -LiteralPath "website/$file" -Destination $site.FullName
+          }
+          node website/tests/browser.cjs $site.FullName
+      - name: Upload the tested site
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: browser
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

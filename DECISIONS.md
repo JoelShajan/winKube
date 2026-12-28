@@ -14,7 +14,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | [Local and distributed nodes](#nodes) | 027–029, 030 |
 | [Metrics and autoscaling](#metrics) | 031–032 |
 | [Network isolation](#policy) | 033–034 |
-| Distribution and release review | 005, 036 |
+| Distribution and release review | 005, 036–037 |
 
 Decisions 009 and 011 describe the first workload demos. Decisions 013, 015 and 018 replace their execution limits.
 
@@ -50,7 +50,7 @@ Use a separate kubeconfig. Bind the API and etcd to loopback. Require TLS with d
 
 ## 005 · Release the same tested binaries in both formats
 
-Use GitHub Releases for distribution. See decision 036 for public candidates. Provide a portable Windows x64 ZIP and a NuGet tools package. Validate the files in each archive against the build output. Only release artifacts from successful main builds. Keep the project website in Git until publication is requested.
+Use GitHub Releases for distribution. See decision 036 for public candidates. Provide a portable Windows x64 ZIP and a NuGet tools package. Validate the files in each archive against the build output. Only release artifacts from successful main builds. See decision 037 for website hosting.
 
 ## 006 · Keep the supervisor in the user's session
 
@@ -225,3 +225,9 @@ Keep optional extensions separate. A future winELF build can implement [the exte
 Make the v0.9.2 prerelease available for local development. Keep its original tag and checksums so a user can verify the exact build that passed the local tests. Record the test scope and known limits in the [candidate report](docs/candidate.md). Update source documentation on main without replacing release files.
 
 Keep website hosting and package registry publication separate from repository visibility. The manual workflow prepares a draft for review. The full stress and security review remains on the 0.9.x plan.
+
+## 037 · Publish the tested site on GitHub Pages
+
+Serve the [website](https://joelshajan.github.io/winKube/) from the same repository as the release instructions. The Website workflow stages public files and checks that the PowerShell examples match the README. Only the deployment job on `main` has permission to publish. A pull request can test a change without updating the live site.
+
+Keep the Windows build separate. A website change can deploy without rebuilding Kubernetes or publishing a package.

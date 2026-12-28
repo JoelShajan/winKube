@@ -84,7 +84,7 @@ Use `./scripts/measure-startup.ps1 -Docker` for a startup comparison. Record the
 
 ## Website
 
-Open `website/index.html` in a browser. It requires no server. The browser test uses Microsoft Edge and Node.js 18 or later.
+The [public website](https://joelshajan.github.io/winKube/) runs on GitHub Pages. Open `website/index.html` in a browser for local development. It requires no server. The browser test uses Microsoft Edge and Node.js 18 or later.
 
 ```powershell
 Push-Location website/tests
@@ -92,6 +92,8 @@ npm ci --ignore-scripts
 node browser.cjs
 Pop-Location
 ```
+
+The [Website workflow](.github/workflows/site.yml) tests the staged site in Edge. Keep asset paths relative to the project directory. Add each new public file to the staging list. Pull requests run the tests. A successful run on `main` deploys the tested files to Pages.
 
 ## Release
 
@@ -105,14 +107,12 @@ Review README.md, ARCHITECTURE.md and DECISIONS.md every cycle. Change a documen
 4. Run the release checks below. Push the reviewed changes to the repository when the local checks pass.
 5. Check the version, assets and package visibility after publication. Download the published ZIP, verify its digest and run the Pod test on that copy.
 
-### While hosted checks are paused
+### Local verification
 
 Run the Rust and Go checks above. Run the image checks in [windows.yml](.github/workflows/windows.yml) with the local Linux engine. Run the Edge checks locally. Use the extracted ZIP for `test-cri.ps1`, `test-policy.ps1`, `test-metrics.ps1`, `test-nodes.ps1`, `test-scheduling.ps1`, `test-logging.ps1`, `test-hello.ps1`, `test-nginx.ps1`, `test-workloads.ps1 -Matrix`, `test-pods.ps1` and `test-network.ps1 -Isolation`.
 
-Create a draft prerelease at the exact tested commit. Use the release notes for that version. Attach the ZIP, installer, NuGet package and SHA256SUMS. Verify all uploaded digests before publishing. Record that verification ran locally. Report registry publication separately from the attached NuGet file.
+### GitHub checks and release draft
 
-### When hosted checks resume
-
-Wait for all Windows, Linux image and website checks on main to pass. Start **Prepare release draft** on main with the successful Windows run ID. Test the downloaded artifacts locally and verify all four checksums on GitHub before publishing the draft. Package registry publication is a separate operation.
+Wait for the Windows and Website workflows to pass on the release commit on `main`. If a path filter skipped a workflow, run it manually on `main`. Start **Prepare release draft** on main with the successful Windows run ID. Test the downloaded artifacts locally. Verify the ZIP, installer, NuGet package and SHA256SUMS against the draft before publishing. Package registry publication is a separate operation.
 
 Never replace a published version. If a registry upload fails, inspect the draft release and registry before retrying. The packages are unsigned.
