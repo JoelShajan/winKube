@@ -43,7 +43,7 @@ The load ran for 120.33 seconds with a shared limit of 25 requests per second. R
 
 ## Known limits
 
-- [Independent hosts](distributed-testing.md), network partitions and storage failover remain unverified. The external CRI fixture does not establish compatibility with containerd or winELF.
+- Independent hosts, network partitions and storage failover remain unverified. The external CRI fixture used a Docker-backed test server. Other runtime implementations remain unverified.
 - Local certificate replacement is [manual](security.md#renew-local-certificates). Retire and revoke peers first. Worker certificates last 30 days.
 - Access checks ran under one Windows account. Separate-account verification, actual disk exhaustion, loss of power during setup and Kubernetes conformance remain open.
 - See the [previous report](https://github.com/JoelShajan/winKube/blob/45d50012d5c12bcb356bb02e3bfc06ca06d2a0bc/docs/candidate.md) for the v0.9.3 measurements.

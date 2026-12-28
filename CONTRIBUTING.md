@@ -2,7 +2,7 @@
 
 Use [GitHub issues](https://github.com/JoelShajan/winKube/issues) for reproducible bugs and feature requests. Follow the [security policy](SECURITY.md) for private reports. Remove credentials and personal paths from examples.
 
-For a code change, start from `main` and keep the pull request focused on one behavior. Include a regression test for a bug fix. Explain how to reproduce the result and list checks that you could not run. For a documentation change, check the commands and links you edit.
+Create a topic branch from `main` and open a pull request. The repository owner merges changes. Keep each pull request focused on one behavior. Include a regression test for a bug fix. Explain how to reproduce the result and list checks that you could not run. For a documentation change, check the commands and links you edit.
 
 ## Code documentation
 
@@ -48,7 +48,7 @@ Run `./scripts/test-workloads.ps1 -Matrix` against the extracted ZIP. Add `-Disc
 
 ## Joined worker checks
 
-Run `./scripts/test-join.ps1 -Bin <extracted-folder> -Failure` in PowerShell 7.3 or later. Reserve ports 19410–19412 and 19420 on loopback. The test starts the standard CLI and independent worker processes. It terminates the test worker launcher, checks heartbeat loss, then checks recovery. A second enrollment with the same name must reject the old key while the replacement stays healthy. This uses a single Docker Desktop Linux engine. See [separate hosts](docs/distributed-testing.md) before claiming cross-host support.
+Run `./scripts/test-join.ps1 -Bin <extracted-folder> -Failure` in PowerShell 7.3 or later. Reserve ports 19410–19412 and 19420 on loopback. The test starts the standard CLI and independent worker processes. It terminates the test worker launcher, checks heartbeat loss, then checks recovery. A second enrollment with the same name must reject the old key while the replacement stays healthy. This uses a single Docker Desktop Linux engine. Coverage is limited to a single PC.
 
 Run `./scripts/test-control-plane-load.ps1 -Bin <extracted-folder>` on ports 19280–19282 for the [bounded synthetic exercise](docs/preview-review.md#repeatable-control-plane-exercise). Keep these measurements separate from workload capacity.
 
@@ -62,7 +62,7 @@ Run `./scripts/test-metrics.ps1 -Bin <extracted-folder>` with ports 19010–1901
 
 ## Local multi-node release check
 
-Run `./scripts/test-nodes.ps1 -Bin <extracted-folder>` with ports 18980–18982 free. It checks replica placement, streaming, shared Service routing, node certificate scope and volume exclusion. It stops and restarts a node and checks registration after deleting a Node object. Run the [separate-host plan](docs/distributed-testing.md) only when testing distributed support.
+Run `./scripts/test-nodes.ps1 -Bin <extracted-folder>` with ports 18980–18982 free. It checks replica placement, streaming, shared Service routing, node certificate scope and volume exclusion. It stops and restarts a node and checks registration after deleting a Node object.
 
 ## Scheduling release check
 
@@ -103,14 +103,14 @@ The [Website workflow](.github/workflows/site.yml) tests the staged site in Edge
 
 ## Release
 
-Choose the next version from the [release plan](ROADMAP.md). Use a prerelease on GitHub throughout the 0.9.x series.
+The [0.9.x series](ROADMAP.md) uses GitHub prereleases.
 
 Review README.md, ARCHITECTURE.md and DECISIONS.md every cycle. Change a document only when the feature affects it. Check user guides, examples and the website for changed behavior.
 
 1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Update the packaged guide. Keep the public README and website links on the last verified download until the new release is available.
 2. Run `./scripts/package.ps1` after the native build. It verifies the NuGet CLI checksum. It compares each file in the ZIP and NuGet archives with the staged build.
 3. Run `./scripts/test-installer-recovery.ps1` and `./scripts/test-installer.ps1`. Keep `build-info.json` with the staged binaries until packaging finishes. The notice generator checks its lock and binary digests against the staged build. Check `target/packages/<version>/SHA256SUMS`. Use the ZIP from this folder for a local installation test.
-4. Run the release checks below. Push the reviewed changes to the repository when the local checks pass.
+4. Run the release checks below. Open a pull request from the release branch after the local checks pass. Wait for the repository owner to merge it.
 5. Check the version, assets and package visibility after publication. Download the published ZIP, verify its digest and run the Pod and enrollment tests on that copy. Then update the README and website links together.
 
 ### Local verification

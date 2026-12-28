@@ -1,6 +1,6 @@
 # Native CoreDNS experiment
 
-Keep the existing resolver for the Docker provider. Stock [CoreDNS 1.15.0](https://github.com/coredns/coredns/releases/tag/v1.15.0) ran as a Windows x64 process with winKube v0.9.4. The test used the official executable unchanged. CoreDNS has its own Kubernetes watches. It can publish records without the worker's runtime ownership check.
+The Docker provider uses the built-in resolver. Stock [CoreDNS 1.15.0](https://github.com/coredns/coredns/releases/tag/v1.15.0) ran as a Windows x64 process with winKube v0.9.4. The test used the official executable unchanged. CoreDNS has its own Kubernetes watches. It can publish records without the worker's runtime ownership check.
 
 ## What ran
 
@@ -14,7 +14,7 @@ The [test](../scripts/coredns/test.ps1) creates two disposable winKube profiles.
 
 The [relay](../scripts/coredns/relay.py) only forwards DNS messages. It runs as an unprivileged Linux Pod and connects through `host.docker.internal`. It uses one authenticated TLS session and serializes requests. It receives a short-lived client key for DNS. No Kubernetes credential is needed for forwarding.
 
-The [configuration](../scripts/coredns/identity.ps1) enables the [Kubernetes plugin](https://coredns.io/plugins/kubernetes/) with `pods verified` and requires a [verified TLS client](https://coredns.io/plugins/tls/). A dedicated service account can list and watch Services, EndpointSlices, Pods and namespaces. The test checks that it cannot read Secrets. Its 15-minute token lasts for a test run. A permanent integration would need credential rotation.
+The [configuration](../scripts/coredns/identity.ps1) enables the [Kubernetes plugin](https://coredns.io/plugins/kubernetes/) with `pods verified` and requires a [verified TLS client](https://coredns.io/plugins/tls/). A dedicated service account can list and watch Services, EndpointSlices, Pods and namespaces. The test checks that it cannot read Secrets. Its 15-minute token lasts for a test run.
 
 ## Results
 
@@ -46,30 +46,6 @@ CoreDNS used 39.7–40.0 MiB of working set at sampling time, excluding the rela
 
 In each run, the client primed both headless answers before the backend failed a readiness probe. After kubectl observed Ready=False, the first poll had no address on both uncached paths. With the five-second cache, the built-in answer was empty on the first poll. The candidate first returned an empty answer 1.44 seconds after polling began. This excludes the time spent waiting for kubectl and starting the probe.
 
-These are observations on one Windows 11 PC with Docker Desktop. They include Python overhead. The relay path includes the Linux bridge and a TLS connection to Windows. An earlier single cached batch had a 47.458 ms relay median that did not recur in the repeated run. Its cause is unknown. Use these numbers to assess this prototype only.
+These are observations on one Windows 11 PC with Docker Desktop. They include Python overhead. The relay path includes the Linux bridge and a TLS connection to Windows. An earlier single cached batch had a 47.458 ms relay median that did not recur in the repeated run. Its cause is unknown.
 
-## What adoption would require
-
-The Docker provider still needs a path from isolated bridges to Windows loopback. A production relay would need concurrent requests, bounded retries and credential renewal. A native CoreDNS process would also need supervision. The verified archive was 22.9 MiB and the executable was 76.0 MiB. The existing network helper remains necessary for Service traffic, policy and port forwarding.
-
-One alternative is to publish a filtered zone from the worker to an unmodified CoreDNS instance. This preserves the worker's record generation and adds zone synchronization. Revisit it if a concrete feature justifies that cost. The test did not switch the default resolver, handle external domains through CoreDNS, test resolver search paths through the relay or establish performance under load.
-
-## Repeat on Windows 11 x64
-
-Use PowerShell 7.4 or later, Docker Desktop in Linux container mode and a [native build](../CONTRIBUTING.md#build-on-windows). Use the desktop-linux Docker context. Leave TCP ports 19320–19322, 19329 and 19330–19332 free. The optional `-Loopback` measurement needs Python 3.10 or later on Windows. The Pod tests use a pinned Python image.
-
-From the repository root, download the official Windows archive and check its SHA-256 before extraction.
-
-```powershell
-$dir = New-Item -ItemType Directory -Path "target/dns-$([guid]::NewGuid().ToString('N'))"
-$url = 'https://github.com/coredns/coredns/releases/download/v1.15.0/coredns_1.15.0_windows_amd64.zip'
-Invoke-WebRequest $url -OutFile "$dir/core.zip"
-if ((Get-FileHash "$dir/core.zip").Hash -ne '873a0a73edba0930c05ec58f4c62cf1e6d19a4564a38e7914bd305e15912f52b') {
-    throw 'Unexpected archive digest'
-}
-Expand-Archive "$dir/core.zip" -DestinationPath $dir
-./scripts/coredns/test.ps1 -CoreDNS "$dir/coredns.exe" -Loopback
-./scripts/coredns/test.ps1 -CoreDNS "$dir/coredns.exe" -Loopback -Cache
-```
-
-The script checks the executable hash before launch. It stops the resolver, shuts down the temporary labs and checks Docker for remaining lab objects. It leaves the archive and executable in the download directory for reuse. Docker can retain the Python image.
+The archive was 22.9 MiB. The executable was 76.0 MiB. The test covered the cluster domain with explicit queries. It did not measure external resolution, search paths through the relay or performance under load.

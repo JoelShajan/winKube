@@ -47,4 +47,4 @@ The API can store a Service even when the provider cannot route it. Check the fe
 
 The worker checks the pipe owner and calls `Version`, `Status` and `ImageStatus`. Both `RuntimeReady` and `NetworkReady` must be true. The handler must match the advertised list when one is present. Use a local pipe owned by your account, SYSTEM or the built-in Administrators group. Do not put credentials in the URI.
 
-The [integration test](../scripts/test-cri.ps1) runs real Linux containers through a separate Docker-backed CRI server. It exercises the protocol on Windows. Compatibility with a specific containerd or winELF build requires a test with that build. See the [runtime contract](runtime.md) for implementation details.
+The [integration test](../scripts/test-cri.ps1) runs real Linux containers through a separate Docker-backed CRI server. It exercises the protocol on Windows. Results apply only to that test server. See the [runtime contract](runtime.md) for implementation details.

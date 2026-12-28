@@ -10,7 +10,7 @@ Build winKube as described in [Contributing](../CONTRIBUTING.md). Start a local 
 ./scripts/test-join.ps1 -Bin target/native
 ```
 
-The check uses private test directories, a loopback gateway and a shared Docker bridge. It creates a second worker process and exercises direct traffic, Service DNS and remote command execution. The worker has its own client and server certificates. Add `-Failure` to stop the disposable launcher abruptly. The check waits for Kubernetes to report a lost heartbeat and tests recovery on the same PC. Record separately any results from the [multi-machine test](distributed-testing.md).
+The check uses private test directories, a loopback gateway and a shared Docker bridge. It creates a second worker process and exercises direct traffic, Service DNS and remote command execution. The worker has its own client and server certificates. Add `-Failure` to stop the disposable launcher abruptly. The check waits for Kubernetes to report a lost heartbeat and tests recovery on the same PC. Multi-host recovery remains unverified.
 
 ## Prepare the hosts
 

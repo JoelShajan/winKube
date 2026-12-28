@@ -33,7 +33,7 @@ The external client reads the assigned CRI log file and uses `ExecSync` for comm
 
 Implement `contract.CapacityProvider` and advertise `NodeCapacity` before registering a worker. Return positive CPU millicores, memory bytes and a Pod slot ceiling. Use the total pool available to this provider. The scheduler tracks assigned requests separately. Honor cancellation and return an error when the figures are unavailable.
 
-The worker reads capacity at preflight and each heartbeat. A failed refresh closes admission until the provider recovers. The `Resources` capability covers container resource settings separately. For a future winELF provider, report the CPU and memory available to its workloads. Only enable `Resources` when the provider can honor the translated settings.
+The worker reads capacity at preflight and each heartbeat. A failed refresh closes admission until the provider recovers. The `Resources` capability covers container resource settings separately. Only enable `Resources` when the provider can honor the translated settings.
 
 See [scheduling](scheduling.md) for the profile options and [resource tests](../upstream/cmd/winkube-worker/resources_test.go) for a provider that uses the generated CRI clients without Docker.
 
@@ -41,15 +41,15 @@ See [scheduling](scheduling.md) for the profile options and [resource tests](../
 
 Set `ResourceMetrics` only when the provider implements CRI v1 `ContainerStats`. Authorize each runtime ID and return the same ID in `attributes.id`. Supply timestamped cumulative `cpu.usage_core_nano_seconds` and `memory.working_set_bytes`. Use distinct IDs when a container restarts. The [collector](../upstream/internal/metrics/collector.go) computes the CPU rate and publishes only complete Pod samples.
 
-The [Docker adapter](../upstream/internal/docker/stats.go) uses a single engine statistics read per sample. It subtracts inactive file cache when available. A future provider can report counters from its own process accounting. Follow the [resource metrics pipeline](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/) for measurement semantics.
+The [Docker adapter](../upstream/internal/docker/stats.go) uses a single engine statistics read per sample. It subtracts inactive file cache when available. Follow the [resource metrics pipeline](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/) for measurement semantics.
 
 ## Local multi-node support
 
 Advertise `MultiNode` only if the provider can keep Pods on distinct logical nodes in the same runtime. Preserve `contract.Node` on created containers and report the label during inventory. A missing node label identifies a legacy container from the original node. A conflicting assignment prevents reconciliation.
 
-The [worker group](../upstream/cmd/winkube-worker/nodes.go) reads the provider pool once per heartbeat. It divides capacity before applying node ceilings. The group combines all local Pods for DNS and Service planning. Keep a single shared network and one provisioner per lab. A future winELF adapter can use the same contract.
+The [worker group](../upstream/cmd/winkube-worker/nodes.go) reads the provider pool once per heartbeat. It divides capacity before applying node ceilings. The group combines all local Pods for DNS and Service planning. Keep a single shared network and one provisioner per lab.
 
-The [local claim table](../upstream/cmd/winkube-worker/claims.go) reserves a Pod's claims together. More than one Pod can hold a claim on the same node. A Pod on another node waits for release. Each mount still requires a valid PVC and PV binding. The table only coordinates workers in this process. See the [separate-host acceptance plan](distributed-testing.md) for the distributed requirements.
+The [local claim table](../upstream/cmd/winkube-worker/claims.go) reserves a Pod's claims together. More than one Pod can hold a claim on the same node. A Pod on another node waits for release. Each mount still requires a valid PVC and PV binding. The table only coordinates workers in this process.
 
 ## Container output
 
@@ -57,7 +57,7 @@ Implement `Logs` with the [provider contract](../upstream/internal/contract/prov
 
 Use `Tail = -1` for all retained output. Zero starts at the end. Honor the start time and follow flag. Stop on context cancellation or the first sink error. A byte limit can end a follow request even when the container keeps running. Make completed output available until container removal.
 
-The worker writes CRI records for the previous attempt. It owns retention and log selection. A winELF adapter can supply the same records without implementing the Kubernetes HTTP handler or creating Docker log files.
+The worker writes CRI records for the previous attempt. It owns retention and log selection.
 
 ## Network provider
 
@@ -65,7 +65,7 @@ The optional [network.Provider](../upstream/internal/network/plan.go) interface 
 
 Implement `OpenNetwork` to return the DNS server for a lab. Accept the sandbox DNS settings and attach the workload to the lab. Supply `network.PodAddress` on each live instance. Implement `ApplyNetwork` to replace routes and records, including deletions. Apply a snapshot only after successful discovery. `CloseNetwork` removes only resources owned by this cluster and must tolerate a repeated call.
 
-The Docker implementation uses the bundled Linux helper. A future winELF provider can use its own TCP/IP stack and consume the same plan without running that helper. Report supported features in `Capabilities()`.
+The Docker implementation uses the bundled Linux helper. Report supported features in `Capabilities()`.
 
 ## Pod and storage capabilities
 
@@ -73,26 +73,22 @@ The optional features `MultiContainer`, `InitContainers` and `PersistentVolumes`
 
 Implement `contract.PersistentStorage` to support local claims. Scope each claim UID to the cluster. Make provisioning and reclamation safe to repeat. Return an opaque mount source from `Prepare`. Refuse a missing backing volume during mount. A read-only claim must stay read-only. Only reclaim persistent storage on an explicit controller request. Sandbox cleanup removes ephemeral data.
 
-For winELF, ordinary sockets must support Pod loopback. A shared-memory optimization is optional. The worker has no dependency on the transport.
-
 ## Network policies
 
 The worker translates Kubernetes policies to [provider-neutral rules](../upstream/internal/network/policy.go). Each selected Pod has separate ingress and egress directions. An isolated direction allows new connections only if a rule matches. Ports refer to the final destination. The Service plan includes permitted destinations for each original source IP.
 
-A provider must advertise `NetworkPolicy` only when it can enforce direct Pod traffic and Service traffic. Apply the desired rules before starting a selected Pod. Reconcile label changes and policy removal for running Pods. Do not start an affected workload when a required filter cannot be installed. A future winELF provider can enforce this plan in its own network stack.
+A provider must advertise `NetworkPolicy` only when it can enforce direct Pod traffic and Service traffic. Apply the desired rules before starting a selected Pod. Reconcile label changes and policy removal for running Pods. Do not start an affected workload when a required filter cannot be installed.
 
 ## Connect a CRI service
 
-A runtime such as winELF can use the existing external client. Implement the calls above and retain the labels sent with each request. Return the sandbox UID and cluster label on discovery. Accept a Windows `log_directory` and a relative `log_path`. Use `stdout` and `stderr` records with CRI `P` and `F` flags. Apply the Linux security context, including the runtime default seccomp profile. Reject settings the runtime cannot enforce. The [test server](../upstream/test/cripipe) shows the protocol used by the local integration test.
+Implement the calls above and retain the labels sent with each request. Return the sandbox UID and cluster label on discovery. Accept a Windows `log_directory` and a relative `log_path`. Use `stdout` and `stderr` records with CRI `P` and `F` flags. Apply the Linux security context, including the runtime default seccomp profile. Reject settings the runtime cannot enforce. The [test server](../upstream/test/cripipe) shows the protocol used by the local integration test.
 
 Use distinct IDs for different attempts. Return `NotFound` from `ContainerStats` for an unknown ID when the runtime supports statistics. Return `Unimplemented` to omit metrics. See [external capabilities](external-cri.md#supported-features).
 
-## Add a provider with extensions
+## Provider extensions
 
-1. Supply runtime and image clients through `contract.Provider`. For an external process, use an authenticated local transport with access restricted to the user. Keep the in-process transport private.
-2. Return the supported features in `Capabilities()`. The zero value disables optional features. The worker rejects requests for unavailable capabilities before container creation. Check `winkube capabilities` for the bundled adapter.
-3. Store the cluster and Pod UID labels on owned objects. Scope inventory queries to that cluster. Preserve attempt numbers across discovery. Remove only owned objects. A container restart must retain Pod storage until sandbox removal.
-4. Implement supported stream and staging operations. Keep any provider-specific path or engine handle outside the Pod translator. Never interpret a user mount as a host filesystem path.
-5. Register the provider in the worker factory. Add its selection to the launcher. Run the [contract tests](../upstream/cmd/winkube-worker/worker_test.go) with the new provider. Test log delivery, exit status and cleanup on real workloads before release.
+`contract.Provider` supplies the runtime and image clients. The worker checks `Capabilities()` before creating containers. Optional features are disabled by default. Run `winkube capabilities` to inspect the bundled adapter.
+
+The provider scopes inventory and cleanup to objects it owns. It preserves the cluster and Pod UID labels, attempt numbers and Pod storage across container restarts. Provider-specific paths and engine handles stay outside the Pod translator. The [worker tests](../upstream/cmd/winkube-worker/worker_test.go) cover this boundary.
 
 The external client needs no additional provider registration. Install and manage the runtime separately.
