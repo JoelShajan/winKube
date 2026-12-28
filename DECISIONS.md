@@ -7,7 +7,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | [Rust and Go](#languages) | 001, 002, 011, 024 |
 | Windows processes, profiles and installation | 001–007, 010, 014 |
 | Runtime providers and Pod execution | 008, 012–013, 015, 018, 035 |
-| Networking and local storage | 016–019 |
+| Networking and local storage | 016–019, 042 |
 | Permissions and isolation | 004, 019–020 |
 | [Logs, events and diagnostics](#observability) | 021–023 |
 | [Resource accounting and scheduling](#scheduling) | 025–026 |
@@ -15,6 +15,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | [Metrics and autoscaling](#metrics) | 031–032 |
 | [Network isolation](#policy) | 033–034 |
 | Distribution and release review | 005, 036–037, 039–040 |
+| [Upstream components](#upstream) | 002, 041 |
 
 Decisions 009 and 011 describe the first workload demos. Decisions 013, 015 and 018 replace their execution limits.
 
@@ -251,3 +252,17 @@ Replace a stopped lab's local certificates under exclusive ownership. Keep the o
 Confirm container exit, Pod readiness gates and source timestamps before reporting completion, readiness or resource usage. Bind each stream to the current Pod and container attempt. Invalidate cached policy when the namespace changes. Expire Service routes if reconciliation cannot refresh them.
 
 Check the content of an installation before accepting a same-version repair or rollback. Verify the checksum manifest and both hosted workflows against the intended release commit. Record compiler identities and resolved dependencies in the packaged notices.
+
+<a id="upstream"></a>
+
+## 041 · Use upstream components unchanged
+
+Use verified releases or compile pinned upstream source without changes. Use supported configuration and public interfaces. Keep adapters in winKube. This rule applies to experiments and every shipped build. Do not patch upstream source or executables, carry a fork or apply a build overlay.
+
+If a replacement requires an upstream change, keep the winKube implementation. Reconsider it when a released version supports the required behavior. Check compatibility and maintenance cost before replacing a working component. This keeps upgrades independent of private patches.
+
+## 042 · Keep DNS records in the worker's network plan
+
+Keep the built-in resolver for the Docker provider. The [native CoreDNS experiment](docs/coredns.md) used the unmodified Windows binary. The Kubernetes plugin answered a headless Service query from a manual EndpointSlice without a matching runtime Pod. The worker checks the Pod UID and address before publishing that record.
+
+Keep the experiment outside the distribution. A replacement must preserve the lab's ownership checks and isolation. Reconsider a stock DNS server if a required feature justifies a separate Windows process and a protected connection from the Pod network.

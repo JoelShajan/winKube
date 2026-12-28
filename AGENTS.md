@@ -11,6 +11,7 @@
 ## Project boundary
 
 Build a native Windows control plane. Run upstream components as Windows processes. Keep the control plane outside containers. The control plane must work without a VM, WSL or Docker.
+Use upstream components unchanged. Never patch upstream source or binaries, maintain a fork, or apply a build-time overlay. Use released binaries or build pinned upstream source. Configure components through supported options and public interfaces. If a replacement requires an upstream change, keep the winKube implementation. Apply this rule to prototypes and releases. See [decision 041](DECISIONS.md#upstream).
 Keep winELF independent. Keep Pod translation, probes and reconciliation in the worker. Use the CRI v1 service contracts under upstream/internal/contract. Isolate Docker access in its provider. Never put image-specific logic in the worker or supervisor. Examples belong in manifests.
 Keep Service discovery and DNS planning independent of the provider. Test Pod IP and Service isolation across two simultaneous labs.
 Run the packaged Docker workload suite on an isolated Windows profile. Keep user clusters running. Test provider capabilities and reject unsupported settings explicitly.
@@ -23,7 +24,7 @@ Run the packaged Docker workload suite on an isolated Windows profile. Keep user
 
 - Follow the code documentation guidance in CONTRIBUTING.md. Keep package contracts and safety comments current when behavior changes.
 - Use stable Rust and Cargo conventions. Keep Cargo.lock and the upstream Go module checksums under version control.
-- Keep dependencies small. Document any upstream patch, its version and a removal condition.
+- Keep dependencies small. Pin upstream versions and verify downloaded artifacts before use.
 - Isolate unsafe code. Document each safety invariant. Check all OS errors that affect correctness.
 - Bind local services to loopback. Keep credentials out of logs and source control. Use a dedicated kubeconfig.
 - Run the applicable checks in CONTRIBUTING.md. Add tests for the behavior you change. Record any checks that could not run.
