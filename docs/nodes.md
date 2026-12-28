@@ -14,9 +14,9 @@ winkube --cluster lab node list
 winkube --cluster lab resources
 ```
 
-Look for `winkube-local` and `winkube-local-2` in the Ready state. The first node keeps the original name. Additional nodes use the suffixes `-2` through `-8`. Select the count when you create a profile. The default is one. Use a separate profile for a different node count.
+Look for `winkube-local` and `winkube-local-2` in the Ready state. The first node keeps the original name. Additional nodes use sequential suffixes starting at `-2`. Select the count when you create a profile. The default is one. Use a separate profile for a different node count.
 
-Each node gets a share of the runtime capacity. With two nodes on a 12-CPU engine, each reports 6 CPUs. Profile limits apply to each share. Stopping one node leaves the other node's share unchanged.
+The worker checks the count against the provider's available Pod slots, CPU and memory before issuing node credentials. Each node needs a positive share and at least one Pod slot. Larger groups increase startup and API work. Each node gets a share of the runtime capacity. With two nodes on a 12-CPU engine, each reports 6 CPUs. Profile limits apply to each share. Stopping one node leaves the other node's share unchanged.
 
 ```powershell
 winkube --cluster lab resources --node winkube-local-2 --json

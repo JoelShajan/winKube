@@ -65,6 +65,8 @@ impl Supervisor {
                 arguments.extend(
                     [
                         "--client-ca-file=pki/node-clients.crt",
+                        "--proxy-client-cert-file=pki/metrics/proxy.crt",
+                        "--proxy-client-key-file=pki/metrics/proxy.key",
                         "--kubelet-certificate-authority=pki/node-servers.crt",
                         "--kubelet-client-certificate=pki/worker/proxy.crt",
                         "--kubelet-client-key=pki/worker/proxy.key",
@@ -163,6 +165,18 @@ impl Supervisor {
                 {
                     continue;
                 }
+                let port = if self.lab.backend.is_some() {
+                    let ready = fs::read_to_string(self.lab.dir.join("worker.ready"))?;
+                    let port = ready
+                        .split_whitespace()
+                        .nth(1)
+                        .context("missing metrics port")?
+                        .parse::<u16>()?;
+                    (port != 0).then_some(port)
+                } else {
+                    None
+                };
+                probe.metrics(&self.lab.dir, port)?;
                 let mut info = format!("supervisor {}", std::process::id());
                 for (component, child) in &self.children {
                     info.push_str(&format!("\n{} {}", component.name, child.id()));
@@ -238,7 +252,8 @@ pub fn run(lab: Lab) -> Result<()> {
         let _ = send.send(());
     })?;
     let cluster = Cluster::open(lab.dir.clone())?;
-    if lab.backend.is_some() {
+    if let Some(engine) = lab.backend {
+        lab.worker_command(engine, "--check")?;
         crate::credentials::worker_group(&lab.dir.join("pki"), lab.profile.node.count())?;
     }
     for file in ["stop", "ready"] {

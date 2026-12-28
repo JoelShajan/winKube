@@ -7,9 +7,8 @@ $binPath=(Resolve-Path $Bin).Path
 $w=Join-Path $binPath winkube.exe
 $k=Join-Path $binPath kubectl.exe
 $state="$root/winKubeProfiles/lab-pods"
-$original=$env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG
-if (!$env:DOCKER_CONFIG){$env:DOCKER_CONFIG=Join-Path $env:USERPROFILE '.docker'}
-$env:LOCALAPPDATA=$env:USERPROFILE=$env:HOME=$root
+$original=$env:KUBECONFIG,$env:KUBECACHEDIR
+$env:KUBECACHEDIR=Join-Path $root 'cache'
 $env:KUBECONFIG="$state/pki/admin.conf"
 $owner=$null
 function Invoke-Kube {
@@ -27,7 +26,7 @@ function Wait-TestPod($Name,$Phase){
     Invoke-Kube wait "pod/$Name" "--for=jsonpath={.status.phase}=$Phase" --timeout=150s
 }
 function Invoke-Lab {
-    & $w --cluster pods @args
+    & $w --state $state @args
     if($LASTEXITCODE){throw "Lab command failed: $args"}
 }
 function Get-Pair {
@@ -55,7 +54,11 @@ function Test-Grant($Identity,$Verb,$Resource,$Expected){
 
 $example="$PSScriptRoot/../docs/examples/pod.yaml"
 try {
-    & $w create pods --api-port 18851
+    $local=$env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA=$root
+        & $w create pods --api-port 18851
+    } finally { $env:LOCALAPPDATA=$local }
     if ($LASTEXITCODE){throw 'Cannot create profile'}
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
     $label="label=io.winkube.cluster=$owner"
@@ -165,6 +168,6 @@ try {
         }
         if((Test-Path $root) -and (Resolve-Path $root).Path -eq $root -and (Split-Path $root -Leaf) -match '^pod-test-[a-f0-9]{32}$'){Remove-Item -LiteralPath $root -Recurse -Force}
     }finally{
-        $env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG=$original
+        $env:KUBECONFIG,$env:KUBECACHEDIR=$original
     }
 }

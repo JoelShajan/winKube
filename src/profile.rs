@@ -11,8 +11,8 @@ use std::{
 #[serde(deny_unknown_fields)]
 pub struct NodeBudget {
     /// Local worker count. The default is one.
-    #[arg(long,value_parser=clap::value_parser!(u8).range(1..=8))]
-    pub nodes: Option<u8>,
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
+    pub nodes: Option<u32>,
     /// Maximum allocatable CPU in millicores (1000 is one CPU).
     #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
     pub node_cpu_millis: Option<u32>,
@@ -25,7 +25,7 @@ pub struct NodeBudget {
 }
 
 impl NodeBudget {
-    pub fn count(self) -> u8 {
+    pub fn count(self) -> u32 {
         self.nodes.unwrap_or(1)
     }
 
@@ -35,7 +35,7 @@ impl NodeBudget {
 
     pub fn arguments(self) -> impl Iterator<Item = String> {
         [
-            ("nodes", self.nodes.map(u32::from)),
+            ("nodes", self.nodes),
             ("node-cpu-millis", self.node_cpu_millis),
             ("node-memory-mib", self.node_memory_mib),
             ("max-pods", self.max_pods),
@@ -110,7 +110,7 @@ impl Profile {
             .contains(&Some(0)),
             "node scheduling limits must be greater than zero"
         );
-        ensure!((1..=8).contains(&self.node.count()), "nodes must be 1 to 8");
+        ensure!(self.node.count() > 0, "nodes must be positive");
         let mut ports = self.ports();
         ports.sort();
         ensure!(
@@ -336,9 +336,9 @@ mod tests {
     fn worker_count_is_checked() {
         let mut config = Profile::default();
         assert_eq!(config.node.count(), 1);
-        for n in [0, 1, 2, 8, 9] {
+        for n in [0, 1, 2, 8, 9, 256] {
             config.node.nodes = Some(n);
-            assert_eq!(config.validate().is_ok(), (1..=8).contains(&n));
+            assert_eq!(config.validate().is_ok(), n > 0);
         }
     }
 

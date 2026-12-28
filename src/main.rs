@@ -6,6 +6,7 @@ mod hello;
 mod kubeconfig;
 mod lifecycle;
 mod logs;
+mod metrics;
 mod nodes;
 mod profile;
 mod readiness;

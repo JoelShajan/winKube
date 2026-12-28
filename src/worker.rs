@@ -33,6 +33,9 @@ impl Lab {
         if self.dir.is_dir() {
             cmd.current_dir(&self.dir);
         }
+        if mode == "--check" {
+            cmd.args(self.profile.node.arguments());
+        }
         let result = cmd
             .args(["--engine", engine.name(), mode])
             .output()

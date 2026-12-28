@@ -34,6 +34,12 @@ The worker reads capacity at preflight and each heartbeat. A failed refresh clos
 
 See [scheduling](scheduling.md) for the profile options and [resource tests](../upstream/cmd/winkube-worker/resources_test.go) for a provider that uses the generated CRI clients without Docker.
 
+## Resource metrics
+
+Set `ResourceMetrics` only when the provider implements CRI v1 `ContainerStats`. Authorize each runtime ID and return the same ID in `attributes.id`. Supply timestamped cumulative `cpu.usage_core_nano_seconds` and `memory.working_set_bytes`. Use distinct IDs when a container restarts. The [collector](../upstream/internal/metrics/collector.go) computes the CPU rate and publishes only complete Pod samples.
+
+The [Docker adapter](../upstream/internal/docker/stats.go) uses a single engine statistics read per sample. It subtracts inactive file cache when available. A future provider can report counters from its own process accounting. Follow the [resource metrics pipeline](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/) for measurement semantics.
+
 ## Local multi-node support
 
 Advertise `MultiNode` only if the provider can keep Pods on distinct logical nodes in the same runtime. Preserve `contract.Node` on created containers and report the label during inventory. A missing node label identifies a legacy container from the original node. A conflicting assignment prevents reconciliation.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"sync/atomic"
 
@@ -22,6 +23,7 @@ type route struct {
 }
 
 type worker struct {
+	metadata    atomic.Pointer[meta.ObjectMeta]
 	id          nodeID
 	budget      nodeBudget
 	allocatable atomic.Pointer[v1.ResourceList]
@@ -109,6 +111,7 @@ func (w *worker) publish(ctx context.Context, capacity, allocatable v1.ResourceL
 	n.Status.NodeInfo.KubeletVersion = "v1.37.4-winkube"
 	_, err = nodes.UpdateStatus(ctx, n, meta.UpdateOptions{})
 	if err == nil && checkErr == nil && !maintenance {
+		w.metadata.Store(&meta.ObjectMeta{Name: name, UID: n.UID, Labels: maps.Clone(n.Labels)})
 		w.allocatable.Store(&allocatable)
 	}
 	return err

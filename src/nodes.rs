@@ -19,7 +19,7 @@ pub enum Action {
     Start { name: String },
 }
 
-pub fn name(index: u8) -> String {
+pub fn name(index: u32) -> String {
     if index == 1 {
         "winkube-local".into()
     } else {
@@ -27,9 +27,13 @@ pub fn name(index: u8) -> String {
     }
 }
 
-pub fn validate_name(count: u8, target: &str) -> Result<()> {
+pub fn validate_name(count: u32, target: &str) -> Result<()> {
     ensure!(
-        (1..=count).any(|i| name(i) == target),
+        target == "winkube-local"
+            || target
+                .strip_prefix("winkube-local-")
+                .and_then(|s| s.parse::<u32>().ok())
+                .is_some_and(|index| index >= 2 && index <= count && name(index) == target),
         "unknown worker. Run winkube node list"
     );
     Ok(())

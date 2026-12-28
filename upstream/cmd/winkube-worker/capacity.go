@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 
 	"github.com/JoelShajan/winKube/internal/contract"
@@ -71,4 +72,16 @@ func share(raw contract.Capacity, index nodeID, count int) contract.Capacity {
 		return part
 	}
 	return contract.Capacity{CPUMillis: divide(raw.CPUMillis), MemoryBytes: divide(raw.MemoryBytes), MaxPods: divide(raw.MaxPods)}
+}
+
+func checkNodeCount(pool contract.Capacity, count int) error {
+	if _, _, err := (nodeBudget{}).apply(pool); err != nil {
+		return err
+	}
+	// Every node must have at least one Pod slot and a nonzero share of
+	// both compute resources. The provider determines the available pool.
+	if count < 1 || int64(count) > min(pool.MaxPods, pool.CPUMillis, pool.MemoryBytes) {
+		return fmt.Errorf("cannot divide %d Pod slots, %dm CPU and %d memory bytes among %d nodes", pool.MaxPods, pool.CPUMillis, pool.MemoryBytes, count)
+	}
+	return nil
 }

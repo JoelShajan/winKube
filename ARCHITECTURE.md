@@ -64,7 +64,7 @@ See [startup measurements](docs/startup.md) for the latency comparison and metho
 
 ## Local worker group
 
-One native [worker process](upstream/cmd/winkube-worker/nodes.go) manages up to eight logical nodes in a lab. Each node owns a Kubernetes client, Pod state and a mutually authenticated streaming endpoint on its own loopback address. The first node retains its original keys. The supervisor builds trust bundles from the configured issuers at startup. The API proxy authenticates to each endpoint with its dedicated client certificate.
+One native [worker process](upstream/cmd/winkube-worker/nodes.go) manages the logical nodes in a lab. Preflight checks the requested count against provider CPU, memory, Pod slots and the available loopback address range. Each node owns a Kubernetes client, Pod state and a mutually authenticated streaming endpoint on its own loopback address. The first node retains its original keys. The supervisor builds trust bundles from the configured issuers at startup. The API proxy authenticates to each endpoint with its dedicated client certificate.
 
 The [inventory coordinator](upstream/cmd/winkube-worker/ownership.go) reads assigned Pods through each node identity. It checks ownership before distributing containers to node controllers. A failed list stops that pass before orphan cleanup or network changes. The primary identity reads Services and EndpointSlices. The provider receives one combined plan. A single storage controller provisions volumes. The group reserves ReadWriteOnce claims until the previous node releases them.
 
@@ -79,6 +79,14 @@ A worker provider implements [capacity discovery](upstream/internal/contract/pro
 The upstream scheduler selects a node and tracks assigned Pod requests. The worker performs a [final fit check](upstream/cmd/winkube-worker/admission.go) for new bindings, including Pods that specify a node directly. It accounts for running workloads before considering new assignments. It leaves existing workloads in place if capacity drops. Controller-managed taint eviction and scheduler preemption remain upstream responsibilities.
 
 The [resource report](upstream/cmd/winkube-worker/resources.go) reads the Node and assigned Pods with the worker certificate. It uses upstream helpers to calculate effective requests and limits. The launcher invokes this read-only command without connecting it to an engine. See the [scheduling guide](docs/scheduling.md) for a worked example.
+
+## Resource metrics and autoscaling
+
+The worker sends the [collector](upstream/internal/metrics/collector.go) a snapshot of active application container IDs and labels. The collector samples CRI ContainerStats every five seconds with a bounded number of concurrent reads. CPU uses the change in the cumulative core time divided by the measurement interval. Memory uses the working set. Incomplete Pods and expired readings are omitted. A logical node reports the sum of its assigned application containers.
+
+The supervisor registers `metrics.k8s.io` v1 and v1beta1 through Kubernetes API aggregation. A private ExternalName Service points to localhost. Each APIService uses the active listener port and the lab's metrics CA. The aggregation proxy and extension authenticate each other. Registration remains with the supervisor. The worker receives no authority to modify APIServices. Starting the lab without a metrics provider removes winKube's registrations.
+
+The extension serves read-only JSON and Kubernetes protobuf. The Kubernetes controller manager runs the standard [HorizontalPodAutoscaler](docs/metrics.md). The worker has no scaling loop.
 
 ## Pod sandbox and storage
 

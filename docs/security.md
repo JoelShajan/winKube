@@ -26,6 +26,10 @@ Each [local node](nodes.md) has a distinct client key and serving key. The worke
 
 Scheduling limits control which requests fit in a lab. A Pod without a request can still use resources. Set container limits when a workload must stay within a CPU or memory budget. The [resource report](scheduling.md) uses the existing node identity and does not require new API permissions.
 
+## Metrics access
+
+The API server authorizes reads of `pods` and `nodes` in `metrics.k8s.io`. The metrics listener binds to loopback and requires a dedicated proxy client certificate. Its issuer is separate from the main API client trust bundle. The extension exposes names, labels and resource usage. Limit access to the namespaces and resources a client needs.
+
 ## Protect data
 
 - Keep administrator keys and runtime sockets out of Pods. The worker omits automatically projected service account tokens.

@@ -42,8 +42,8 @@ func main() {
 	count := flag.Int("nodes", 1, "number of local worker nodes")
 	target := flag.String("node", "", "worker for resource report")
 	flag.Parse()
-	if *count < 1 || *count > 8 {
-		log.Fatal("worker count must be 1 to 8")
+	if *count < 1 || *count >= 1<<24-1 {
+		log.Fatal("worker count must be positive and fit the loopback address space")
 	}
 	if *resources {
 		if err := showResources(*api, *count, *target, *asJSON, os.Stdout); err != nil {
@@ -90,13 +90,26 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		return err
 	}
 	defer backend.Close()
-	if check {
+	if !clean {
+		if count > 1 && !backend.Capabilities().MultiNode {
+			return errors.New("provider lacks multi-node support")
+		}
 		probe := worker{backend: backend, budget: budget}
-		_, _, err := probe.nodeResources(initCtx)
-		return err
+		raw, err := probe.readCapacity(initCtx)
+		if err != nil {
+			return err
+		}
+		if err := checkNodeCount(raw, count); err != nil {
+			return err
+		}
+		if check {
+			return nil
+		}
 	}
-	if err = checkRuntime(initCtx, backend); err != nil {
-		return err
+	if clean {
+		if err = checkRuntime(initCtx, backend); err != nil {
+			return err
+		}
 	}
 	info, err := backend.Runtime.Version(initCtx, &cri.VersionRequest{Version: "v1"})
 	if err != nil {
@@ -114,9 +127,7 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	if clean {
 		return w.cleanup(initCtx)
 	}
-	if count > 1 && !backend.Capabilities().MultiNode {
-		return errors.New("provider lacks multi-node support")
-	}
+
 	clientConfig := w.id.config(api)
 	w.client, err = core.NewForConfig(clientConfig)
 	if err != nil {

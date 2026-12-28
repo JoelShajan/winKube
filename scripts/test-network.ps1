@@ -7,16 +7,19 @@ $k=Join-Path $binPath 'kubectl.exe'
 $base=(Resolve-Path "$PSScriptRoot/../target").Path
 $root=Join-Path $base ('network-test-'+[guid]::NewGuid().ToString('N'))
 $state=Join-Path $root 'winKubeProfiles/lab-red'
-$original=$env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG
-if (!$env:DOCKER_CONFIG){$env:DOCKER_CONFIG=Join-Path $env:USERPROFILE '.docker'}
-$env:LOCALAPPDATA=$env:HOME=$env:USERPROFILE=$root
+$original=$env:KUBECONFIG,$env:KUBECACHEDIR
+$env:KUBECACHEDIR=Join-Path $root 'cache'
 $env:KUBECONFIG=Join-Path $state 'pki/admin.conf'
 $owners=@{}
 function Start-TestCluster($name,$basePort) {
-    & $w create $name --api-port $basePort
+    $local=$env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA=$root
+        & $w create $name --api-port $basePort
+    } finally { $env:LOCALAPPDATA=$local }
     if ($LASTEXITCODE) {throw "Profile $name failed"}
     $owners[$name]=(Get-FileHash "$root/winKubeProfiles/lab-$name/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
-    & $w --cluster $name up --engine docker
+    & $w --state "$root/winKubeProfiles/lab-$name" up --engine docker
     if ($LASTEXITCODE) {throw "Start $name failed"}
 }
 function Invoke-Kube {
@@ -170,11 +173,11 @@ else: raise AssertionError('stale route')
 } finally {
     try{
         foreach ($name in $owners.Keys) {
-            & $w --cluster $name down
+            & $w --state "$root/winKubeProfiles/lab-$name" down
             if($LASTEXITCODE){throw "Shutdown $name failed"}
             $label="label=io.winkube.cluster=$($owners[$name])"
             if ((docker ps -aq --filter $label) -or (docker network ls -q --filter $label) -or (docker image ls -q --filter $label) -or (docker volume ls -q --filter $label)){throw "Resources left for $name"}
         }
         if ((Test-Path $root) -and (Resolve-Path $root).Path -eq $root -and (Split-Path -Leaf $root) -match '^network-test-[0-9a-f]{32}$'){Remove-Item -LiteralPath $root -Recurse -Force}
-    } finally {$env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG=$original}
+    } finally {$env:KUBECONFIG,$env:KUBECACHEDIR=$original}
 }

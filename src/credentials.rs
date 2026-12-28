@@ -173,10 +173,39 @@ fn provisioner(pki: &Path) -> Result<()> {
     Ok(())
 }
 
+// The aggregator has its own issuer. Neither certificate grants access
+// to the Kubernetes API, worker streams or etcd.
+fn metrics(pki: &Path) -> Result<()> {
+    let dir = pki.join("metrics");
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let tmp = pki.join(format!("metrics-{}", std::process::id()));
+    fs::create_dir(&tmp)?;
+    let ca = Authority::new(&tmp, "ca")?;
+    ca.issue(
+        "server",
+        subject("winkube-metrics", &["winkube-metrics.kube-system.svc"])?,
+        &[Usage::ServerAuth],
+    )?;
+    ca.issue(
+        "proxy",
+        subject("winkube-metrics-proxy", &[])?,
+        &[Usage::ClientAuth],
+    )?;
+    fs::rename(tmp, dir)?;
+    Ok(())
+}
+
 /// Each extra worker has a distinct node identity and serving key. Rebuild
 /// trust bundles from configured nodes without persisting a signing key.
-pub fn worker_group(pki: &Path, count: u8) -> Result<()> {
+pub fn worker_group(pki: &Path, count: u32) -> Result<()> {
+    anyhow::ensure!(
+        (1..0x00ff_ffff).contains(&count),
+        "not enough loopback addresses"
+    );
     worker(pki)?;
+    metrics(pki)?;
     let mut clients = fs::read_to_string(pki.join("provisioner/clients.crt"))?;
     let mut servers = fs::read_to_string(pki.join("worker/ca.crt"))?;
     for index in 2..=count {
@@ -192,7 +221,10 @@ pub fn worker_group(pki: &Path, count: u8) -> Result<()> {
             ca.issue("node", node, &[Usage::ClientAuth])?;
             ca.issue(
                 "server",
-                subject(&name, &[&format!("127.0.0.{index}")])?,
+                subject(
+                    &name,
+                    &[&std::net::Ipv4Addr::from(0x7f00_0000 + index).to_string()],
+                )?,
                 &[Usage::ServerAuth],
             )?;
             fs::rename(tmp, &dir)?;

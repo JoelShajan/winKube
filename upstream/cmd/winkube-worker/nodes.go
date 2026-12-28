@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/JoelShajan/winKube/internal/metrics"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/util/retry"
@@ -24,7 +25,10 @@ func (id nodeID) name() string {
 	}
 	return fmt.Sprintf("%s-%d", nodeName, id+1)
 }
-func (id nodeID) address() string { return fmt.Sprintf("127.0.0.%d", id+1) }
+func (id nodeID) address() string {
+	n := int(id) + 1
+	return net.IPv4(127, byte(n>>16), byte(n>>8), byte(n)).String()
+}
 func (id nodeID) keys() string {
 	if id == 0 {
 		return "pki/worker"
@@ -37,6 +41,7 @@ func (id nodeID) config(api string) *rest.Config {
 }
 
 type workerGroup struct {
+	metrics    *metrics.Collector
 	nodes      []*worker
 	servers    []*http.Server
 	heartbeats chan struct{}
@@ -71,7 +76,7 @@ func (g *workerGroup) heartbeat(ctx context.Context) error {
 }
 
 func (g *workerGroup) serve(ctx context.Context) error {
-	fail := make(chan error, len(g.nodes))
+	fail := make(chan error, len(g.nodes)+1)
 	for _, w := range g.nodes {
 		server, err := w.server()
 		if err != nil {
@@ -87,6 +92,10 @@ func (g *workerGroup) serve(ctx context.Context) error {
 		go func() { fail <- server.ServeTLS(listener, w.id.keys()+"/server.crt", w.id.keys()+"/server.key") }()
 	}
 	if err := g.heartbeat(ctx); err != nil {
+		return err
+	}
+	port, err := g.startMetrics(ctx, fail)
+	if err != nil {
 		return err
 	}
 	g.heartbeats = make(chan struct{})
@@ -112,7 +121,10 @@ func (g *workerGroup) serve(ctx context.Context) error {
 	}); err != nil {
 		return fmt.Errorf("initial reconciliation: %w", err)
 	}
-	if err := os.WriteFile("worker.ready", []byte(fmt.Sprint(os.Getpid())), 0600); err != nil {
+	if err := os.WriteFile("worker.ready.tmp", []byte(fmt.Sprintf("%d %d", os.Getpid(), port)), 0600); err != nil {
+		return err
+	}
+	if err := os.Rename("worker.ready.tmp", "worker.ready"); err != nil {
 		return err
 	}
 	defer os.Remove("worker.ready")

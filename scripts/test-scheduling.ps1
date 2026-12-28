@@ -7,9 +7,8 @@ $binPath=(Resolve-Path $Bin).Path
 $w=Join-Path $binPath winkube.exe
 $k=Join-Path $binPath kubectl.exe
 $state="$root/winKubeProfiles/lab-scheduling"
-$original=$env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG
-if (!$env:DOCKER_CONFIG){$env:DOCKER_CONFIG=Join-Path $env:USERPROFILE '.docker'}
-$env:LOCALAPPDATA=$env:USERPROFILE=$env:HOME=$root
+$original=$env:KUBECONFIG,$env:KUBECACHEDIR
+$env:KUBECACHEDIR=Join-Path $root 'cache'
 $env:KUBECONFIG="$state/pki/admin.conf"
 $owner=$null
 function Invoke-Kube {
@@ -18,7 +17,7 @@ function Invoke-Kube {
     $out
 }
 function Invoke-Lab {
-    & $w --cluster scheduling @args
+    & $w --state $state @args
     if($LASTEXITCODE){throw "Lab command failed: $args"}
 }
 
@@ -176,7 +175,11 @@ function Test-Drain {
 }
 
 try {
-    & $w create scheduling --api-port 18960 --node-cpu-millis 1000 --node-memory-mib 256 --max-pods 3
+    $local=$env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA=$root
+        & $w create scheduling --api-port 18960 --node-cpu-millis 1000 --node-memory-mib 256 --max-pods 3
+    } finally { $env:LOCALAPPDATA=$local }
     if($LASTEXITCODE){throw 'Cannot create test lab'}
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
     $label="label=io.winkube.cluster=$owner"
@@ -193,7 +196,7 @@ try {
     if(Test-Path "$state/ready"){
         & $k get pods -o wide
         & $k get events --sort-by=.metadata.creationTimestamp | Select-Object -Last 10
-        & $w --cluster scheduling resources
+        & $w --state $state resources
     }
     if(Test-Path "$state/winkube-worker.log"){Get-Content "$state/winkube-worker.log" -Tail 5}
     throw
@@ -203,6 +206,6 @@ try {
         if($owner -and ((docker ps -aq --filter $label) -or (docker volume ls -q --filter $label) -or (docker network ls -q --filter $label) -or (docker image ls -q --filter $label))){throw "Resources left for $owner"}
         if((Test-Path $root) -and (Resolve-Path $root).Path -eq $root -and (Split-Path -Leaf $root) -match '^scheduling-test-[0-9a-f]{32}$'){Remove-Item -LiteralPath $root -Recurse -Force}
     }finally{
-        $env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG=$original
+        $env:KUBECONFIG,$env:KUBECACHEDIR=$original
     }
 }

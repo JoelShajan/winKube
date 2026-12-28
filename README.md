@@ -4,11 +4,11 @@ winKube is an open-source Kubernetes control plane that runs directly on Windows
 
 The control plane runs without a VM. The optional Docker worker uses Docker Desktop’s Linux engine for containers and networking.
 
-[Download v0.8.3](https://github.com/JoelShajan/winKube/releases/tag/v0.8.3) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.9.0](https://github.com/JoelShajan/winKube/releases/tag/v0.9.0) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Install on Windows 11 x64
 
-Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.8.3/winKube-0.8.3-windows-x64-setup.exe) or extract `winKube-0.8.3-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
+Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.0/winKube-0.9.0-windows-x64-setup.exe) or extract `winKube-0.9.0-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
 
 Stop the previous version before upgrading. Keep `winkube-netd` with the other files. The worker uses it to create the lab network.
 
@@ -62,6 +62,10 @@ Use the [shared storage example](docs/pods.md) to run a web server and an editor
 ## Run two nodes on one PC
 
 Use `winkube create lab --nodes 2`, then run `winkube --cluster lab up --engine docker`. See [local nodes](docs/nodes.md) to spread replicas across the nodes and drain a worker. The nodes share one computer and container engine.
+
+## Measure CPU and memory
+
+Run `kubectl top nodes` or `kubectl top pods --containers` with the worker running. Allow two samples after a container starts. Try the [autoscaling example](docs/metrics.md) to see a Deployment grow under load and shrink when it becomes idle.
 
 ## Check scheduling capacity
 

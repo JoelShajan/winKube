@@ -142,7 +142,7 @@ func (d *dockerRuntime) Capabilities() contract.Features { return Features() }
 
 // Features describes the adapter, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 func (d *dockerRuntime) Version(context.Context, *cri.VersionRequest) (*cri.VersionResponse, error) {
 	return &cri.VersionResponse{Version: "0.1.0", RuntimeName: "docker", RuntimeVersion: "1.47", RuntimeApiVersion: "v1"}, nil

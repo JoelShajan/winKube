@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wk-scale
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wk-scale}
+  template:
+    metadata:
+      labels: {app: wk-scale}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: sample
+          image: alpine:3.22
+          resources:
+            requests: {cpu: 100m, memory: 16Mi}
+            limits: {cpu: 300m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsUser: 65534
+            capabilities:
+              drop: [ALL]
+          command: [sh, -ec]
+          args:
+            - |
+              while true; do
+                if test -f /tmp/load; then
+                  timeout 2 yes > /dev/null || true
+                else
+                  sleep 1
+                fi
+              done
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: wk-scale
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: wk-scale
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 0

@@ -94,6 +94,6 @@ These values constrain scheduling. To limit a running application, set CPU and m
 - The Docker provider reads the Linux engine's capacity. Its 110-slot ceiling leaves address space for network helpers. Actual workload density depends on available resources. Several labs can share the same engine. Each scheduler sees only its own lab's reservations.
 - In a [multi-node lab](nodes.md), each node receives a share of the engine capacity. The configured ceilings apply to each share. A drain evicts eligible Pods. In a one-node lab, replacements wait until the node is schedulable again. An untolerated `NoExecute` taint can evict a running Pod.
 - Use per-container CPU and memory requests. Replace Pods to change resource settings. Pod-level resource budgets and in-place resizing are unsupported.
-- The report is a snapshot. It does not measure CPU utilization, free RAM or node pressure. Metrics and pressure-based eviction are outside this release.
+- The report is a snapshot. It does not measure CPU utilization, free RAM or node pressure. Use [kubectl top](metrics.md) for sampled CPU and memory usage. Pressure-based eviction is outside this release.
 
 See the Kubernetes guides to [resource management](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/), [affinity](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/) and [taints](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/).

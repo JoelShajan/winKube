@@ -19,7 +19,11 @@
 
 Use the upstream Kubernetes node model as the target for 0.9.3. Run an independent worker and runtime on each host. Give each worker its own credentials, heartbeat and capacity report. Test network partitions and storage ownership before claiming distributed support. Keep the single-PC lab available for learning.
 
-Stay on 0.9.x for the public preview. Review the repository history, release assets and installation instructions before changing visibility. Publish the preview and collect feedback. Use further 0.9.x releases for fixes.
+## Before public release
+
+Keep the preview on 0.9.x. Review the exact candidate against the [stress and security test plan](docs/preview-review.md). Include simulated dependencies, failure injection and independent adversarial reviews across all components. This review has no version number. Create a new patch release only if findings require changes. Repeat the affected checks on that build.
+
+Review the repository history, release assets and installation instructions before changing visibility. The owner makes the publication decision. Collect feedback on the public preview and use further 0.9.x releases for fixes.
 
 ## 1.0.0 · Stable release
 

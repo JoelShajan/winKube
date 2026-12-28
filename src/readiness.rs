@@ -44,7 +44,7 @@ impl Probe {
             .map(|(code, _)| code)
     }
 
-    fn request(
+    pub(crate) fn request(
         &self,
         method: &str,
         path: &str,
@@ -75,23 +75,7 @@ impl Probe {
         if !read_object || code != 200 {
             return Ok((code, serde_json::Value::Null));
         }
-        let mut length = None;
-        loop {
-            line.clear();
-            anyhow::ensure!(reader.read_line(&mut line)? > 0, "missing response header");
-            if line == "\r\n" {
-                break;
-            }
-            if let Some((k, v)) = line.split_once(':')
-                && k.eq_ignore_ascii_case("content-length")
-            {
-                length = Some(v.trim().parse::<usize>()?);
-            }
-        }
-        let length = length.context("missing bootstrap object length")?;
-        anyhow::ensure!(length <= 65536, "bootstrap object too large");
-        let mut bytes = vec![0; length];
-        reader.read_exact(&mut bytes)?;
+        let bytes = read_object_body(&mut reader)?;
         Ok((code, serde_json::from_slice(&bytes)?))
     }
 
@@ -198,6 +182,58 @@ impl Probe {
     }
 }
 
+// Kubernetes may switch from a fixed length to chunked encoding as an
+// object's managed fields grow. Bound the entire bootstrap response.
+fn read_object_body(reader: &mut impl BufRead) -> Result<Vec<u8>> {
+    const MAX: usize = 65536;
+    let mut input = reader.take((MAX * 2) as u64);
+    let mut length = None;
+    let mut chunked = false;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        anyhow::ensure!(input.read_line(&mut line)? > 0, "missing response header");
+        if line == "\r\n" {
+            break;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            if k.eq_ignore_ascii_case("content-length") {
+                anyhow::ensure!(length.is_none(), "duplicate content length");
+                length = Some(v.trim().parse::<usize>()?);
+            } else if k.eq_ignore_ascii_case("transfer-encoding") {
+                anyhow::ensure!(
+                    v.trim().eq_ignore_ascii_case("chunked"),
+                    "unsupported transfer encoding"
+                );
+                chunked = true;
+            }
+        }
+    }
+    if let Some(n) = length {
+        anyhow::ensure!(!chunked && n <= MAX, "invalid bootstrap object length");
+        let mut data = vec![0; n];
+        input.read_exact(&mut data)?;
+        return Ok(data);
+    }
+    anyhow::ensure!(chunked, "missing bootstrap object length");
+    let mut data = Vec::new();
+    loop {
+        line.clear();
+        input.read_line(&mut line)?;
+        let n = usize::from_str_radix(line.trim(), 16)?;
+        if n == 0 {
+            return Ok(data);
+        }
+        let off = data.len();
+        anyhow::ensure!(n <= MAX - off, "bootstrap object too large");
+        data.resize(off + n, 0);
+        input.read_exact(&mut data[off..])?;
+        let mut end = [0; 2];
+        input.read_exact(&mut end)?;
+        anyhow::ensure!(&end == b"\r\n", "invalid chunk terminator");
+    }
+}
+
 fn matches_grant(actual: &serde_json::Value, expected: &serde_json::Value) -> bool {
     ["rules", "aggregationRule", "roleRef", "subjects"]
         .iter()
@@ -209,6 +245,24 @@ mod tests {
     use super::matches_grant;
     use serde_json::json;
 
+    #[test]
+    fn handles_bounded_bootstrap_responses() {
+        use super::read_object_body;
+        for body in [
+            "Content-Length: 4\r\n\r\ntest",
+            "Transfer-Encoding: chunked\r\n\r\n2\r\nte\r\n2\r\nst\r\n0\r\n\r\n",
+        ] {
+            assert_eq!(read_object_body(&mut body.as_bytes()).unwrap(), b"test");
+        }
+        for body in [
+            "Content-Length: 65537\r\n\r\n",
+            "Transfer-Encoding: chunked\r\n\r\n10001\r\n",
+            "Transfer-Encoding: chunked\r\n\r\n4\r\nx",
+            "Content-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n",
+        ] {
+            assert!(read_object_body(&mut body.as_bytes()).is_err());
+        }
+    }
     #[test]
     fn reject_broader_existing_grants() {
         let role = json!({"rules":[{"verbs":["get"]}]});

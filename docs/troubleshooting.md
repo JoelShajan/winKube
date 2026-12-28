@@ -64,6 +64,10 @@ Check the container state and the Events section. Logs become available when the
 | Running but not Ready | Check the probe port and path. The process must listen on the container interface. |
 | Unsupported feature | Check the worker log and remove the unsupported field. See [workload scope](workloads.md#scope). |
 
+## No metrics or HPA target
+
+Check `kubectl get apiservice v1.metrics.k8s.io v1beta1.metrics.k8s.io`. Start a worker and wait for two fresh samples. For percentage targets, verify that each application container has a matching resource request. See [metrics and autoscaling](metrics.md).
+
 ## Logs during an update
 
 During a rolling update, `kubectl logs deployment/NAME` can select a Pod that is terminating. Run `kubectl get pods` and request the new Pod by name. For a script, wait for deletion of the old Pod before reading logs from the Deployment.

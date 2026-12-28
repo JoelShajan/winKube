@@ -7,9 +7,8 @@ $binPath=(Resolve-Path $Bin).Path
 $w=Join-Path $binPath winkube.exe
 $k=Join-Path $binPath kubectl.exe
 $state="$root/winKubeProfiles/lab-logging"
-$original=$env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG
-if (!$env:DOCKER_CONFIG){$env:DOCKER_CONFIG=Join-Path $env:USERPROFILE '.docker'}
-$env:LOCALAPPDATA=$env:USERPROFILE=$env:HOME=$root
+$original=$env:KUBECONFIG,$env:KUBECACHEDIR
+$env:KUBECACHEDIR=Join-Path $root 'cache'
 $env:KUBECONFIG="$state/pki/admin.conf"
 $owner=$null
 function Invoke-Kube {
@@ -27,7 +26,7 @@ function Wait-TestPod($Name,$Phase){
     Invoke-Kube wait "pod/$Name" "--for=jsonpath={.status.phase}=$Phase" --timeout=150s
 }
 function Invoke-Lab {
-    & $w --cluster logging @args
+    & $w --state $state @args
     if($LASTEXITCODE){throw "Lab command failed: $args"}
 }
 function Get-Reasons([string]$Name){
@@ -54,7 +53,11 @@ function Test-Follow {
     }
 }
 try {
-    & $w create logging --api-port 18870 --log-mib 1 --audit
+    $local=$env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA=$root
+        & $w create logging --api-port 18870 --log-mib 1 --audit
+    } finally { $env:LOCALAPPDATA=$local }
     if($LASTEXITCODE){throw 'Create failed'}
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
     $label="label=io.winkube.cluster=$owner"
@@ -94,7 +97,7 @@ try {
     $raw=Get-Content $report -Raw
     $info=$raw | ConvertFrom-Json
     if(!$info.apiReady -or !$info.auditConfigured -or $info.nodes.counts.Ready -ne 1 -or $info.pods.counts.restarts -lt 1 -or $info.events.counts.BackOff -lt 1 -or $raw.Contains($marker) -or $raw.Contains($root) -or $raw.Contains('example.invalid')){throw 'Diagnostic summary or redaction failed'}
-    & $w --cluster logging diagnose --output $report 2>$null
+    & $w --state $state diagnose --output $report 2>$null
     if(!$LASTEXITCODE){throw 'Overwrote existing report'}
     $structured=Invoke-Lab logs winkube-worker --tail 100
     if(!($structured -match '"reason":"BackOff"') -or ($structured -match $marker)){throw 'Worker event logging failed'}
@@ -121,6 +124,6 @@ try {
         if($owner -and ((docker ps -aq --filter $label) -or (docker volume ls -q --filter $label) -or (docker network ls -q --filter $label) -or (docker image ls -q --filter $label))){throw "Resources left for $owner"}
         if((Test-Path $root) -and (Resolve-Path $root).Path -eq $root -and (Split-Path -Leaf $root) -match '^logging-test-[0-9a-f]{32}$'){Remove-Item -LiteralPath $root -Recurse -Force}
     }finally{
-        $env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG=$original
+        $env:KUBECONFIG,$env:KUBECACHEDIR=$original
     }
 }

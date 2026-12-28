@@ -11,7 +11,8 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | Permissions and isolation | 004, 019–020 |
 | [Logs, events and diagnostics](#observability) | 021–023 |
 | [Resource accounting and scheduling](#scheduling) | 025–026 |
-| [Local and distributed nodes](#nodes) | 027–029 |
+| [Local and distributed nodes](#nodes) | 027–029, 030 |
+| [Metrics and autoscaling](#metrics) | 031–032 |
 
 Decisions 009 and 011 describe the first workload demos. Decisions 013, 015 and 018 replace their execution limits.
 
@@ -180,3 +181,19 @@ Complete all node-scoped assignment reads before removing any orphaned sandbox. 
 The local design tests Kubernetes placement and planned maintenance. One process failure can stop every local worker. A shared engine cannot demonstrate independent host recovery. The [0.9.x plan](ROADMAP.md) therefore includes independently runnable workers on Windows hosts, each with its own runtime and credentials.
 
 Follow the upstream node model for enrollment and heartbeats. Keep etcd and the engine private. Require routable Pod networks and explicit storage locality. Test worker loss separately from drain. The [acceptance plan](docs/distributed-testing.md) defines the evidence required before claiming distributed support.
+
+## 030 · Validate node counts against runtime resources
+
+The original eight-node limit described the first locally verified range. It had no measured performance basis. Remove it. Before issuing worker credentials, verify that each node can receive a positive CPU share, memory, a Pod slot and a loopback address. Leave engine-specific ceilings with the provider. A synthetic Node record exercises less code than a local worker. See the [exploratory measurement](docs/preview-review.md#earlier-exploratory-measurement).
+
+<a id="metrics"></a>
+
+## 031 · Measure each container through CRI
+
+Use the runtime's cumulative CPU counter and working set. Keep the conversion from Docker Engine data in the adapter. Other providers, including winELF, can implement the same CRI call. Require two valid readings from the same container instance. Never turn a failed measurement into an idle reading. Report only workload totals on each logical node to avoid counting host usage several times.
+
+## 032 · Use API aggregation and the upstream HPA
+
+Serve the resource metrics API on an authenticated loopback listener. Register both v1 and v1beta1 because the bundled clients use different versions. Verify the serving certificate with a separate issuer. Keep worker and administrator credentials out of the aggregation transport.
+
+Scaling decisions remain with the controller manager. Test the behavior by applying a bounded load and observing the Ready replica count change in both directions. Keep the lab's short stabilization window in the sample manifest.

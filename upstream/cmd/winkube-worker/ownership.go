@@ -120,5 +120,8 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	if len(failures) != 0 {
 		return errors.Join(failures...)
 	}
+	if g.metrics != nil {
+		g.metrics.Replace(g.metricsInventory(views))
+	}
 	return primary.syncNetwork(ctx, owned, pods)
 }

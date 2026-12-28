@@ -7,9 +7,8 @@ $binPath=(Resolve-Path $Bin).Path
 $w=Join-Path $binPath winkube.exe
 $k=Join-Path $binPath kubectl.exe
 $state="$root/winKubeProfiles/lab-work"
-$original=$env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG
-if (!$env:DOCKER_CONFIG){$env:DOCKER_CONFIG=Join-Path $env:USERPROFILE '.docker'}
-$env:LOCALAPPDATA=$env:USERPROFILE=$env:HOME=$root
+$original=$env:KUBECONFIG,$env:KUBECACHEDIR
+$env:KUBECACHEDIR=Join-Path $root 'cache'
 $env:KUBECONFIG="$state/pki/admin.conf"
 $owner=$null
 function Invoke-Kube {
@@ -108,10 +107,14 @@ function Test-ApplicationMatrix {
     Write-Host 'Additional application matrix passed'
 }
 try {
-    & $w create work --api-port 18651
+    $local=$env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA=$root
+        & $w create work --api-port 18651
+    } finally { $env:LOCALAPPDATA=$local }
     if($LASTEXITCODE){throw 'Create failed'}
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
-    & $w --cluster work up --engine docker
+    & $w --state $state up --engine docker
     if($LASTEXITCODE){throw 'Start failed'}
     Invoke-Kube apply -f "$PSScriptRoot/../docs/examples/web.yaml"
     Invoke-Kube create secret generic wk-token "--from-literal=token=$([guid]::NewGuid())"
@@ -163,10 +166,10 @@ try {
     throw
 } finally {
     try{
-        if(Test-Path "$state/cluster.toml"){ & $w --cluster work down; if($LASTEXITCODE){throw 'Test teardown failed'} }
+        if(Test-Path "$state/cluster.toml"){ & $w --state $state down; if($LASTEXITCODE){throw 'Test teardown failed'} }
         if($owner -and ((docker ps -aq --filter "label=io.winkube.cluster=$owner") -or (docker volume ls -q --filter "label=io.winkube.cluster=$owner"))){throw "Leaked test resources for $owner"}
         if((Test-Path $root) -and (Resolve-Path $root).Path -eq $root -and (Split-Path $root -Leaf) -match '^workload-test-[a-f0-9]{32}$'){Remove-Item -LiteralPath $root -Recurse -Force}
     }finally{
-        $env:LOCALAPPDATA,$env:USERPROFILE,$env:HOME,$env:KUBECONFIG,$env:DOCKER_CONFIG=$original
+        $env:KUBECONFIG,$env:KUBECACHEDIR=$original
     }
 }

@@ -7,13 +7,13 @@ $k=Join-Path $binPath 'kubectl.exe'
 $base=(Resolve-Path "$PSScriptRoot/../target").Path
 $root=Join-Path $base ('nginx-test-'+[guid]::NewGuid().ToString('N'))
 $state=Join-Path $root 'winKubeProfiles/lab-nginx'
-$original=$env:LOCALAPPDATA,$env:KUBECONFIG
-$env:LOCALAPPDATA=$root
+$original=$env:KUBECONFIG,$env:KUBECACHEDIR
+$env:KUBECACHEDIR=Join-Path $root 'cache'
 $env:KUBECONFIG=Join-Path $state 'pki/admin.conf'
 $owner=$null
 
 function Invoke-Cluster {
-    $result=& $w --cluster nginx @args
+    $result=& $w --state $state @args
     if ($LASTEXITCODE) { throw "winkube $args failed" }
     $result
 }
@@ -75,7 +75,11 @@ function Test-Forward {
 }
 
 try {
-    & $w create nginx --api-port 18251
+    $local=$env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA=$root
+        & $w create nginx --api-port 18251
+    } finally { $env:LOCALAPPDATA=$local }
     if ($LASTEXITCODE) {throw 'Profile creation failed'}
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
     Invoke-Cluster up --engine docker
@@ -149,5 +153,5 @@ try {
         if ((Test-Path $root) -and (Resolve-Path -LiteralPath $root).Path -eq $root -and (Split-Path -Leaf $root) -match '^nginx-test-[0-9a-f]{32}$') {
             Remove-Item -LiteralPath $root -Recurse -Force
         }
-    } finally { $env:LOCALAPPDATA,$env:KUBECONFIG=$original }
+    } finally { $env:KUBECONFIG,$env:KUBECACHEDIR=$original }
 }
