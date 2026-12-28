@@ -73,6 +73,7 @@ impl Supervisor {
                     .map(String::from),
                 );
             } else if name == crate::worker::COMPONENT.name {
+                arguments.extend(self.lab.profile.node.arguments());
                 arguments.extend([
                     format!("--api={}", self.lab.profile.endpoint()),
                     format!("--engine={}", backend.name()),

@@ -1,0 +1,56 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"math"
+
+	"github.com/JoelShajan/winKube/internal/contract"
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+)
+
+// A zero ceiling uses all of the provider capacity. These are placement
+// budgets. They do not change the Windows supervisor's Job Object limits.
+type nodeBudget struct{ cpu, memory, pods uint }
+
+func quantities(cpu, memory, pods int64) v1.ResourceList {
+	return v1.ResourceList{
+		v1.ResourceCPU:    *resource.NewMilliQuantity(cpu, resource.DecimalSI),
+		v1.ResourceMemory: *resource.NewQuantity(memory, resource.BinarySI),
+		v1.ResourcePods:   *resource.NewQuantity(pods, resource.DecimalSI),
+	}
+}
+func emptyResources() v1.ResourceList { return quantities(0, 0, 0) }
+
+func (b nodeBudget) apply(c contract.Capacity) (v1.ResourceList, v1.ResourceList, error) {
+	if c.CPUMillis <= 0 || c.MemoryBytes <= 0 || c.MaxPods <= 0 || c.MaxPods > math.MaxInt32 {
+		return nil, nil, errors.New("invalid runtime capacity")
+	}
+	if b.cpu > math.MaxUint32 || b.memory > math.MaxUint32 || b.pods > math.MaxUint32 {
+		return nil, nil, errors.New("invalid node budget")
+	}
+	ceiling := func(total int64, cap uint) int64 {
+		if cap == 0 {
+			return total
+		}
+		return min(total, int64(cap))
+	}
+	return quantities(c.CPUMillis, c.MemoryBytes, c.MaxPods),
+		quantities(ceiling(c.CPUMillis, b.cpu), ceiling(c.MemoryBytes, b.memory<<20), ceiling(c.MaxPods, b.pods)), nil
+}
+
+func (w *worker) nodeResources(ctx context.Context) (v1.ResourceList, v1.ResourceList, error) {
+	if err := checkRuntime(ctx, w.backend); err != nil {
+		return nil, nil, err
+	}
+	provider, ok := w.backend.Extensions.(contract.CapacityProvider)
+	if !ok || !w.backend.Capabilities().NodeCapacity {
+		return nil, nil, errors.New("runtime lacks node capacity reporting")
+	}
+	raw, err := provider.Capacity(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return w.budget.apply(raw)
+}

@@ -6,6 +6,37 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Optional scheduler ceilings. The worker bounds these against provider capacity.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, clap::Args)]
+#[serde(deny_unknown_fields)]
+pub struct NodeBudget {
+    /// Maximum allocatable CPU in millicores (1000 is one CPU).
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
+    pub node_cpu_millis: Option<u32>,
+    /// Maximum allocatable workload memory in MiB.
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
+    pub node_memory_mib: Option<u32>,
+    /// Maximum number of assigned Pods, subject to provider capacity.
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
+    pub max_pods: Option<u32>,
+}
+
+impl NodeBudget {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn arguments(self) -> impl Iterator<Item = String> {
+        [
+            ("node-cpu-millis", self.node_cpu_millis),
+            ("node-memory-mib", self.node_memory_mib),
+            ("max-pods", self.max_pods),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| value.map(|n| format!("--{name}={n}")))
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
@@ -17,6 +48,8 @@ pub struct Profile {
     pub log_mib: u64,
     #[serde(default)]
     pub audit: bool,
+    #[serde(default, skip_serializing_if = "NodeBudget::is_default")]
+    pub node: NodeBudget,
 }
 
 impl Default for Profile {
@@ -29,6 +62,7 @@ impl Default for Profile {
             memory_mib: None,
             log_mib: 4,
             audit: false,
+            node: NodeBudget::default(),
         }
     }
 }
@@ -59,6 +93,15 @@ impl Profile {
     }
 
     fn validate(&self) -> Result<()> {
+        ensure!(
+            ![
+                self.node.node_cpu_millis,
+                self.node.node_memory_mib,
+                self.node.max_pods
+            ]
+            .contains(&Some(0)),
+            "node scheduling limits must be greater than zero"
+        );
         let mut ports = self.ports();
         ports.sort();
         ensure!(
@@ -173,6 +216,7 @@ pub fn create(
     memory: Option<usize>,
     log_mib: u64,
     audit: bool,
+    node: NodeBudget,
 ) -> Result<()> {
     valid_name(&name)?;
     ensure!(name != "default", "default is reserved");
@@ -212,6 +256,7 @@ pub fn create(
         memory_mib: memory,
         log_mib,
         audit,
+        node,
     };
     cfg.validate()?;
     let staging = root.join(format!(
@@ -251,6 +296,30 @@ mod tests {
         let profile: Profile = toml::from_str(old).unwrap();
         assert!(!profile.audit);
         assert_eq!(profile.log_mib, 4);
+    }
+
+    #[test]
+    fn node_budget_round_trip() {
+        let mut config = Profile::default();
+        assert_eq!(config.node.arguments().count(), 0);
+        assert!(!toml::to_string(&config).unwrap().contains("[node]"));
+        config.node = NodeBudget {
+            node_cpu_millis: Some(750),
+            node_memory_mib: Some(256),
+            max_pods: Some(3),
+        };
+        let saved: Profile = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert_eq!(
+            saved.node.arguments().collect::<Vec<_>>(),
+            [
+                "--node-cpu-millis=750",
+                "--node-memory-mib=256",
+                "--max-pods=3"
+            ]
+        );
+        assert!(saved.cpu_percent.is_none() && saved.memory_mib.is_none());
+        config.node.max_pods = Some(0);
+        assert!(config.validate().is_err());
     }
 
     #[test]

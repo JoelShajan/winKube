@@ -9,6 +9,7 @@ The Rust launcher starts the cluster. The optional Go worker watches assigned Po
 | Change a command or profile option | [CLI](../src/main.rs) and [profiles](../src/profile.rs) | Rust unit tests and [profile isolation](../scripts/test-profiles.ps1) |
 | Change startup, shutdown or recovery | [Lifecycle](../src/lifecycle.rs), [supervisor](../src/supervisor.rs) and [Windows integration](../src/windows.rs) | [Native API test](../tests/native.rs) and [lifecycle test](../scripts/test-lifecycle.ps1) |
 | Change diagnostic fields | [Diagnostic report](../src/diagnose.rs) and [component logs](../src/logs.rs) | [Logging test](../scripts/test-logging.ps1) |
+| Change capacity reporting or admission | [Capacity](../upstream/cmd/winkube-worker/capacity.go), [requests](../upstream/cmd/winkube-worker/resources.go) and [admission](../upstream/cmd/winkube-worker/admission.go) | [Scheduling test](../scripts/test-scheduling.ps1) |
 | Change Pod behavior | [Worker](../upstream/cmd/winkube-worker) | [Workloads](../scripts/test-workloads.ps1) and [Pod lifecycle](../scripts/test-pods.ps1) |
 | Change a provider operation | [CRI boundary](../upstream/internal/contract/provider.go) and [Docker adapter](../upstream/internal/docker) | [Worker contract tests](../upstream/cmd/winkube-worker/worker_test.go) |
 | Change Service routing | [Network plan](../upstream/internal/network) and [Linux helper](../upstream/cmd/winkube-netd) | [Network isolation](../scripts/test-network.ps1) |
@@ -24,12 +25,12 @@ The Rust launcher starts the cluster. The optional Go worker watches assigned Po
 
 For an operator walkthrough, see [logs and events](logging.md).
 
-## Source size in v0.8.1
+## Source size in v0.8.2
 
 | Language | Files | Source lines | Share |
 |---|---:|---:|---:|
-| Go | 42 | 5,509 | 69.7% |
-| Rust | 16 | 2,397 | 30.3% |
+| Go | 48 | 6,022 | 70.8% |
+| Rust | 16 | 2,488 | 29.2% |
 
 The count includes tests and the Rust installer. It excludes blank lines and lines that start with `//` after indentation. The comparison covers only Go and Rust files in this repository. Upstream dependencies, PowerShell scripts and website assets are outside the count. Source size does not measure execution time or memory use.
 

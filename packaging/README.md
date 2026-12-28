@@ -4,7 +4,7 @@ winKube is an open-source Kubernetes control plane that runs directly on Windows
 
 The control plane runs without a VM. The optional Docker worker uses Docker Desktop’s Linux engine for containers and networking.
 
-Keep all the files together, including `winkube-netd`. For NuGet, use the tools directory. See the [networking guide](https://github.com/JoelShajan/winKube/blob/v0.8.1/docs/networking.md).
+Keep all the files together, including `winkube-netd`. For NuGet, use the tools directory. See the [networking guide](https://github.com/JoelShajan/winKube/blob/v0.8.2/docs/networking.md).
 
 ## Connect two applications
 
@@ -49,11 +49,15 @@ Remove the example and stop the cluster.
 
 Close the PowerShell window to clear the session setting. Cluster data and keys stay in `%LOCALAPPDATA%\winKube`. Keep this folder private.
 
-See [multi-container Pods and persistent volumes](https://github.com/JoelShajan/winKube/blob/v0.8.1/docs/pods.md) to share files across containers. Deleting a claim removes its data by default.
+See [multi-container Pods and persistent volumes](https://github.com/JoelShajan/winKube/blob/v0.8.2/docs/pods.md) to share files across containers. Deleting a claim removes its data by default.
+
+## Check scheduling capacity
+
+Run `winkube resources` with the worker running. The report shows how much CPU and memory the scheduler can still assign. Use the [scheduling lab](https://github.com/JoelShajan/winKube/blob/v0.8.2/docs/scheduling.md) to see why a Pod stays Pending and how to release its reservation.
 
 ## Diagnose a restart
 
-Run `winkube diagnose` to check the selected lab. See [logs and events](https://github.com/JoelShajan/winKube/blob/v0.8.1/docs/logging.md) to inspect the previous container attempt.
+Run `winkube diagnose` to check the selected lab. See [logs and events](https://github.com/JoelShajan/winKube/blob/v0.8.2/docs/logging.md) to inspect the previous container attempt.
 
 ## Scope
 

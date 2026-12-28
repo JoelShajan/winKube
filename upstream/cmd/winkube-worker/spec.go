@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path"
 	"sort"
 	"strings"
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 	"k8s.io/kubernetes/third_party/forked/golang/expansion"
 )
@@ -31,6 +33,9 @@ func capability(ok bool, feature string) error {
 
 func validate(p *v1.Pod, f contract.Features) error {
 	s := &p.Spec
+	if s.Resources != nil {
+		return errors.New("use per-container CPU and memory resources")
+	}
 	if len(s.Containers) == 0 || len(s.EphemeralContainers) > 0 {
 		return errors.New("expected regular containers without ephemeral containers")
 	}
@@ -108,9 +113,13 @@ func validateContainer(c v1.Container, f contract.Features) error {
 	}
 
 	for _, resources := range []v1.ResourceList{c.Resources.Requests, c.Resources.Limits} {
-		for key := range resources {
+		for key, quantity := range resources {
 			if key != v1.ResourceCPU && key != v1.ResourceMemory {
 				return errors.New("only CPU and memory resources are supported")
+			}
+			// Check before the conversion to millicores and CFS microseconds.
+			if quantity.Sign() < 0 || (key == v1.ResourceCPU && quantity.Cmp(*resource.NewMilliQuantity(math.MaxInt64/100, resource.DecimalSI)) > 0) || (key == v1.ResourceMemory && quantity.CmpInt64(math.MaxInt64) > 0) {
+				return errors.New("resource quantity exceeds runtime range")
 			}
 			if err := capability(f.Resources, "resources"); err != nil {
 				return err
@@ -259,9 +268,9 @@ func containerConfig(p *v1.Pod, c v1.Container, attempt uint32, env map[string]s
 		res.CpuPeriod = 100000
 		res.CpuQuota = max(int64(1000), cpu*100)
 	}
-	if req := c.Resources.Requests.Cpu().MilliValue(); req > 0 {
-		res.CpuShares = max(int64(2), req*1024/1000)
-	}
+	// Linux assigns a minimum CPU weight to containers without a request.
+	req := c.Resources.Requests.Cpu().MilliValue()
+	res.CpuShares = max(int64(2), min(req, 256000)*1024/1000)
 	annotations := map[string]string{}
 	sc, err := securityContext(p, c, annotations)
 	if err != nil {
@@ -301,6 +310,9 @@ func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attem
 	cfg, err := containerConfig(p, c, attempt, env)
 	if err != nil {
 		return nil, err
+	}
+	if !w.backend.Capabilities().Resources {
+		cfg.Linux.Resources = nil
 	}
 	volumes, err := w.volumes(ctx, p, c)
 	if err != nil {

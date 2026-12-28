@@ -4,11 +4,11 @@ winKube is an open-source Kubernetes control plane that runs directly on Windows
 
 The control plane runs without a VM. The optional Docker worker uses Docker Desktop’s Linux engine for containers and networking.
 
-[Download v0.8.1](https://github.com/JoelShajan/winKube/releases/tag/v0.8.1) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.8.2](https://github.com/JoelShajan/winKube/releases/tag/v0.8.2) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Install on Windows 11 x64
 
-Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.8.1/winKube-0.8.1-windows-x64-setup.exe) or extract `winKube-0.8.1-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
+Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.8.2/winKube-0.8.2-windows-x64-setup.exe) or extract `winKube-0.8.2-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
 
 Stop the previous version before upgrading. Keep `winkube-netd` with the other files. The worker uses it to create the lab network.
 
@@ -58,6 +58,10 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 ## Keep files across Pod replacements
 
 Use the [shared storage example](docs/pods.md) to run a web server and an editor in one Pod. Two init containers prepare the files. The `winkube-local` storage class keeps the data when you replace the Pod or stop the cluster. Deleting the claim removes the data by default.
+
+## Check scheduling capacity
+
+Run `winkube resources` with the worker running. The report shows how much CPU and memory the scheduler can still assign. Use the [scheduling lab](docs/scheduling.md) to see why a Pod stays Pending and how to release its reservation.
 
 ## Diagnose a restart
 

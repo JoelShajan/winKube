@@ -20,9 +20,22 @@ const PodUID = "io.kubernetes.pod.uid"
 const SharedSandbox = "io.winkube.shared-sandbox"
 
 type Features struct {
+	NodeCapacity                                                       bool
 	MultiContainer, InitContainers, PersistentVolumes                  bool
 	PodNetwork, Services, DNS                                          bool
 	TCP, Exec, Volume, Files, Resources, RegistryAuth, SecurityContext bool
+}
+
+// Capacity is the runtime's total scheduling envelope, independent of current
+// use. Zero is invalid. The worker can apply a smaller per-lab budget.
+type Capacity struct {
+	CPUMillis   int64
+	MemoryBytes int64
+	MaxPods     int64
+}
+
+type CapacityProvider interface {
+	Capacity(context.Context) (Capacity, error)
 }
 
 // LogRecord carries a timestamped fragment from one output stream. Data

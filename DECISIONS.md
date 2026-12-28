@@ -10,6 +10,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | Networking and local storage | 016–019 |
 | Permissions and isolation | 004, 019–020 |
 | [Logs, events and diagnostics](#observability) | 021–023 |
+| [Resource accounting and scheduling](#scheduling) | 025–026 |
 
 Decisions 009 and 011 describe the first workload demos. Decisions 013, 015 and 018 replace their execution limits.
 
@@ -142,3 +143,21 @@ Build reports from an allowlist of known status fields. Treat event messages and
 **Maintenance cost.** Contributors need both toolchains. Keep each process independent. Use CLI arguments, the Kubernetes API and the [runtime contract](docs/runtime.md) at component boundaries. Keep engine calls in the provider. This leaves winELF free to use Rust.
 
 **When to review.** Revisit the worker language if a compatibility issue, a measured resource cost or a recurring maintenance problem warrants a change. Compare both implementations with the same [release checks](CONTRIBUTING.md#release) before moving a boundary.
+
+<a id="scheduling"></a>
+
+## 025 · Report provider capacity and keep scheduling limits separate
+
+**Decision.** Ask the selected runtime for total CPU, memory and Pod slots. Publish these as Node capacity. Apply optional profile ceilings to compute allocatable resources. Never advertise more than the provider reports.
+
+**Reason.** Windows process limits govern the supervisor job. A workload engine can use a different resource pool. Docker Desktop exposes its Linux engine totals. A future winELF provider must report its own pool. The scheduler already accounts for assigned requests, so subtracting them from allocatable would count them twice.
+
+**Limits.** The Docker adapter uses a 110-Pod ceiling within the bridge's /25 address pool. Other labs and applications can share the same engine. The report describes placement capacity. It cannot guarantee unused physical memory or CPU time.
+
+## 026 · Retain the upstream scheduler and check assigned Pods before startup
+
+**Decision.** Use the upstream resource helpers for both the command-line report and the worker's admission check. Account for ordinary init container peaks and concurrent application containers. Exclude terminal Pods. Resolve simultaneous new assignments in creation order, then by UID.
+
+**Reason.** A direct node assignment can bypass scheduler placement. Reject an oversized assignment before the provider prepares an image, sandbox or mount. Preserve admitted workloads during a capacity decrease. Leave placement decisions, priority preemption and taint eviction to Kubernetes.
+
+**Verification.** The [scheduling suite](scripts/test-scheduling.ps1) compares the report with the provider and tests both successful and blocked placements. It drains a Deployment and verifies that the replacement starts after the node is uncordoned.

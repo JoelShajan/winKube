@@ -17,6 +17,7 @@ type podSlot struct {
 	members  map[string]*slot
 	retiring <-chan error
 	rejected bool
+	admitted bool
 }
 
 type slot struct {
@@ -80,6 +81,11 @@ func (w *worker) reconcile(ctx context.Context) error {
 			pods[string(p.UID)] = p
 		}
 	}
+	budget := w.allocatable.Load()
+	var rejected map[string]v1.ResourceName
+	if budget != nil {
+		rejected = w.admission(pods, live, *budget)
+	}
 	if w.history != nil && time.Now().After(w.history.sweep) {
 		alive := map[string]bool{}
 		for uid := range pods {
@@ -135,6 +141,12 @@ func (w *worker) reconcile(ctx context.Context) error {
 			go func() { done <- w.retire(p, i, box) }()
 			continue
 		}
+		if k := rejected[uid]; k != "" {
+			if err := w.rejectPlacement(ctx, p, k); err != nil && !apierrors.IsNotFound(err) {
+				return err
+			}
+			continue
+		}
 		if w.slots[uid] == nil {
 			w.slots[uid] = &podSlot{members: map[string]*slot{}}
 			if len(i) > 0 {
@@ -142,6 +154,9 @@ func (w *worker) reconcile(ctx context.Context) error {
 			}
 		}
 		s := w.slots[uid]
+		if budget != nil && !finished(p) {
+			s.admitted = true
+		}
 		if err := validate(p, w.backend.Capabilities()); err != nil {
 			if !s.rejected {
 				w.event(p, v1.Container{}, 0, v1.EventTypeWarning, "UnsupportedSpec", "The worker does not support a requested Pod setting")
@@ -160,7 +175,7 @@ func (w *worker) reconcile(ctx context.Context) error {
 			continue
 		}
 		s.rejected = false
-		if p.Status.Phase != v1.PodSucceeded && p.Status.Phase != v1.PodFailed {
+		if budget != nil && !finished(p) {
 			if err := w.syncPod(ctx, p, s, i, nil); err != nil && !apierrors.IsNotFound(err) {
 				return err
 			}

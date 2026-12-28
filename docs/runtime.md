@@ -26,6 +26,14 @@ The worker calls Version and Status, ImageStatus and PullImage, sandbox run/list
 
 The standard CRI stream handoff and log-file contract need more integration for an external runtime. For now the worker uses provider extensions to read logs, execute interactive commands, connect to a TCP port and stage files. The Kubernetes API proxy authenticates to the worker with a separate client certificate.
 
+## Node capacity
+
+Implement `contract.CapacityProvider` and advertise `NodeCapacity` before registering a worker. Return positive CPU millicores, memory bytes and a Pod slot ceiling. Use the total pool available to this provider. The scheduler tracks assigned requests separately. Honor cancellation and return an error when the figures are unavailable.
+
+The worker reads capacity at preflight and each heartbeat. A failed refresh closes admission until the provider recovers. The `Resources` capability covers container resource settings separately. For a future winELF provider, report the CPU and memory available to its workloads. Only enable `Resources` when the provider can honor the translated settings.
+
+See [scheduling](scheduling.md) for the profile options and [resource tests](../upstream/cmd/winkube-worker/resources_test.go) for a provider that uses the generated CRI clients without Docker.
+
 ## Container output
 
 Implement `Logs` with the [provider contract](../upstream/internal/contract/provider.go). Authorize the instance ID. Send timestamped stdout and stderr fragments to the sink in order. Include the original newline when present. Keep each fragment within one line. The worker can copy the data before the callback returns.

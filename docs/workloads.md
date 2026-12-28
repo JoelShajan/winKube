@@ -107,6 +107,8 @@ Declare each TCP port you want to forward. For example, `18080:8000` maps local 
 | `resources.requests` | Tell the scheduler the resources the Pod needs. |
 | `resources.limits` | Set the container's CPU and memory limits. For example, `500m` is half a CPU and `128Mi` is 128 MiB. |
 
+Use per-container resource settings. See [resource requests and scheduling](scheduling.md) for init container accounting and examples of Pods waiting for capacity.
+
 For a single container with no init steps or declared ports, the Docker adapter uses TCP ports exposed by the image. A network probe can also supply a port. Explicitly declare every port you need. The Docker worker uses an internal stream for port forwarding and probes. HTTP, TCP and command probes are available. Use a readiness check that tests application behavior when a TCP connection alone is insufficient.
 
 ## Configuration and storage

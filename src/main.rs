@@ -40,8 +40,10 @@ enum Action {
         name: String,
         #[arg(long)]
         api_port: Option<u16>,
+        /// CPU cap for native Windows processes, in percent.
         #[arg(long)]
         cpu_percent: Option<u32>,
+        /// Commit limit for native Windows processes, in MiB.
         #[arg(long)]
         memory_mib: Option<usize>,
         /// Maximum size per component log and retained container attempt.
@@ -50,6 +52,8 @@ enum Action {
         /// Record API mutation metadata in the private lab directory.
         #[arg(long)]
         audit: bool,
+        #[command(flatten)]
+        node: profile::NodeBudget,
     },
     /// Show the configured clusters.
     List,
@@ -77,6 +81,12 @@ enum Action {
     Capabilities {
         #[arg(long,value_enum,default_value_t=worker::Backend::Docker)]
         engine: worker::Backend,
+    },
+    /// Show worker capacity, assigned requests and remaining scheduling headroom.
+    Resources {
+        /// Print Kubernetes quantities in JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Show the local API status and process IDs.
     Status,
@@ -128,6 +138,7 @@ fn main() -> Result<()> {
                 memory_mib,
                 log_mib,
                 audit,
+                node,
             } => {
                 return profile::create(
                     name.clone(),
@@ -136,6 +147,7 @@ fn main() -> Result<()> {
                     *memory_mib,
                     *log_mib,
                     *audit,
+                    *node,
                 );
             }
             Action::List => return profile::list(),
@@ -187,6 +199,7 @@ fn main() -> Result<()> {
         Action::Down => lab.change(true, false),
         Action::Hello { engine } => hello::run(&lab, engine),
         Action::Capabilities { engine } => lab.worker_command(engine, "--capabilities"),
+        Action::Resources { json } => lab.resources(json),
         Action::Status => lab.status(),
         Action::Doctor => lab.doctor(),
         Action::Diagnose { output } => diagnose::run(&lab, output.as_deref()),

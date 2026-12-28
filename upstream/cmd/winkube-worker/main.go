@@ -37,7 +37,19 @@ func main() {
 	check := flag.Bool("check", false, "check the local runtime")
 	clean := flag.Bool("cleanup", false, "remove containers for a stopped cluster")
 	features := flag.Bool("capabilities", false, "describe the provider without starting a worker")
+	var budget nodeBudget
+	flag.UintVar(&budget.cpu, "node-cpu-millis", 0, "maximum allocatable millicores")
+	flag.UintVar(&budget.memory, "node-memory-mib", 0, "maximum allocatable MiB")
+	flag.UintVar(&budget.pods, "max-pods", 0, "maximum allocatable Pod slots")
+	resources := flag.Bool("resources", false, "summarize assigned resource requests")
+	asJSON := flag.Bool("json", false, "print the resource report as JSON")
 	flag.Parse()
+	if *resources {
+		if err := showResources(*api, *asJSON, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *features {
 		if *engine != "docker" {
 			log.Fatal("unknown provider")
@@ -47,12 +59,12 @@ func main() {
 		}
 		return
 	}
-	if err := run(*api, *engine, *check, *clean, *size); err != nil {
+	if err := run(*api, *engine, *check, *clean, *size, budget); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(api, engine string, check, clean bool, logMiB int) error {
+func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var owner string
@@ -77,11 +89,13 @@ func run(api, engine string, check, clean bool, logMiB int) error {
 		return err
 	}
 	defer backend.Close()
-	if err = checkRuntime(initCtx, backend); err != nil {
+	if check {
+		probe := worker{backend: backend, budget: budget}
+		_, _, err := probe.nodeResources(initCtx)
 		return err
 	}
-	if check {
-		return nil
+	if err = checkRuntime(initCtx, backend); err != nil {
+		return err
 	}
 	info, err := backend.Runtime.Version(initCtx, &cri.VersionRequest{Version: "v1"})
 	if err != nil {
@@ -90,7 +104,7 @@ func run(api, engine string, check, clean bool, logMiB int) error {
 	if info.RuntimeApiVersion != "v1" {
 		return errors.New("provider must support CRI v1")
 	}
-	w := worker{owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
+	w := worker{budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
 	w.history, err = openHistory("pod-logs", logMiB<<20)
 	if err != nil {
 		return err
@@ -99,8 +113,7 @@ func run(api, engine string, check, clean bool, logMiB int) error {
 	if clean {
 		return w.cleanup(initCtx)
 	}
-	clientConfig := &rest.Config{Host: api, Timeout: 10 * time.Second, QPS: 30, Burst: 60,
-		TLSClientConfig: rest.TLSClientConfig{CAFile: "pki/ca.crt", CertFile: "pki/worker/node.crt", KeyFile: "pki/worker/node.key"}}
+	clientConfig := nodeConfig(api)
 	w.client, err = core.NewForConfig(clientConfig)
 	if err != nil {
 		return err
@@ -217,4 +230,9 @@ func run(api, engine string, check, clean bool, logMiB int) error {
 			}
 		}
 	}
+}
+
+func nodeConfig(api string) *rest.Config {
+	return &rest.Config{Host: api, Timeout: 10 * time.Second, QPS: 30, Burst: 60,
+		TLSClientConfig: rest.TLSClientConfig{CAFile: "pki/ca.crt", CertFile: "pki/worker/node.crt", KeyFile: "pki/worker/node.key"}}
 }

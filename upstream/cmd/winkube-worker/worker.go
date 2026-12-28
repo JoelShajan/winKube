@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
@@ -23,18 +23,20 @@ type route struct {
 }
 
 type worker struct {
-	history  *logHistory
-	events   *eventReporter
-	network  *networking
-	owner    string
-	client   core.CoreV1Interface
-	backend  *contract.Provider
-	engine   string
-	lifetime context.Context
-	port     int32
-	mu       sync.RWMutex
-	routes   map[string]route
-	slots    map[string]*podSlot
+	budget      nodeBudget
+	allocatable atomic.Pointer[v1.ResourceList]
+	history     *logHistory
+	events      *eventReporter
+	network     *networking
+	owner       string
+	client      core.CoreV1Interface
+	backend     *contract.Provider
+	engine      string
+	lifetime    context.Context
+	port        int32
+	mu          sync.RWMutex
+	routes      map[string]route
+	slots       map[string]*podSlot
 }
 
 func checkRuntime(ctx context.Context, p *contract.Provider) error {
@@ -69,19 +71,25 @@ func (w *worker) heartbeat(ctx context.Context) error {
 	ready := v1.NodeCondition{Type: v1.NodeReady, Status: v1.ConditionTrue, Reason: "RuntimeReady", LastHeartbeatTime: now, LastTransitionTime: now}
 	check, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	if err := checkRuntime(check, w.backend); err != nil {
+	capacity, allocatable, checkErr := w.nodeResources(check)
+	if checkErr != nil {
+		if w.allocatable.Load() == nil && len(n.Status.Capacity) == 0 {
+			return checkErr
+		}
+		capacity = n.Status.Capacity.DeepCopy()
+		allocatable = emptyResources()
+		w.allocatable.Store(nil)
 		ready.Status = v1.ConditionFalse
 		ready.Reason = "RuntimeUnavailable"
-		ready.Message = "Check the local container engine and worker log."
+		ready.Message = "Check runtime availability and resource reporting."
 	}
 	for _, old := range n.Status.Conditions {
 		if old.Type == ready.Type && old.Status == ready.Status {
 			ready.LastTransitionTime = old.LastTransitionTime
 		}
 	}
-	capacity := v1.ResourceList{v1.ResourceCPU: resource.MustParse("8"), v1.ResourceMemory: resource.MustParse("4Gi"), v1.ResourcePods: resource.MustParse("8")}
 	n.Status.Capacity = capacity
-	n.Status.Allocatable = capacity
+	n.Status.Allocatable = allocatable
 	n.Status.Conditions = []v1.NodeCondition{ready}
 	n.Status.Addresses = []v1.NodeAddress{{Type: v1.NodeInternalIP, Address: "127.0.0.1"}}
 	n.Status.DaemonEndpoints.KubeletEndpoint.Port = w.port
@@ -90,5 +98,8 @@ func (w *worker) heartbeat(ctx context.Context) error {
 	n.Status.NodeInfo.Architecture = "amd64"
 	n.Status.NodeInfo.KubeletVersion = "v1.37.4-winkube"
 	_, err = nodes.UpdateStatus(ctx, n, meta.UpdateOptions{})
+	if err == nil && checkErr == nil {
+		w.allocatable.Store(&allocatable)
+	}
 	return err
 }

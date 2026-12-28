@@ -62,6 +62,14 @@ The Rust supervisor has no image handling or Pod lifecycle policy. A separate cl
 
 See [startup measurements](docs/startup.md) for the latency comparison and method.
 
+## Node resources and scheduling
+
+A worker provider implements [capacity discovery](upstream/internal/contract/provider.go). The Docker adapter reads CPU and memory from the local engine. The [worker](upstream/cmd/winkube-worker/capacity.go) applies optional profile ceilings and publishes Node capacity and allocatable resources through a status update. This preserves labels, taints and the cordon setting. The worker refreshes capacity with its heartbeat. A failure after registration marks the node NotReady, sets allocatable values to zero and suspends new admissions until recovery.
+
+The upstream scheduler selects a node and tracks assigned Pod requests. The worker performs a [final fit check](upstream/cmd/winkube-worker/admission.go) for new bindings, including Pods that specify a node directly. It accounts for running workloads before considering new assignments. It leaves existing workloads in place if capacity drops. Controller-managed taint eviction and scheduler preemption remain upstream responsibilities.
+
+The [resource report](upstream/cmd/winkube-worker/resources.go) reads the Node and assigned Pods with the worker certificate. It uses upstream helpers to calculate effective requests and limits. The launcher invokes this read-only command without connecting it to an engine. See the [scheduling guide](docs/scheduling.md) for a worked example.
+
 ## Pod sandbox and storage
 
 The worker validates the complete Pod before it starts any member. A Pod slot owns one CRI sandbox. Each container name has its own attempt count, backoff and probes. The worker runs ordinary init containers in order. It then starts application containers independently and publishes a single Pod status. Log and exec requests include the container name. Port forwarding selects the shared Pod network.

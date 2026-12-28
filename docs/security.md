@@ -18,6 +18,10 @@ The review covered the new Pod lifecycle, API permissions and storage boundary. 
 | Registry credentials | The worker selects credentials for each image and respects repository path boundaries. | Registry and path selection tests |
 | Installation | Setup keeps the ZIP open for reading from checksum verification through extraction. | Offline upgrade, rollback and removal test |
 
+## Resource limits
+
+Scheduling limits control which requests fit in a lab. A Pod without a request can still use resources. Set container limits when a workload must stay within a CPU or memory budget. The [resource report](scheduling.md) uses the existing node identity and does not require new API permissions.
+
 ## Protect data
 
 - Keep administrator keys and runtime sockets out of Pods. The worker omits automatically projected service account tokens.

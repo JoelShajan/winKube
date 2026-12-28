@@ -49,6 +49,26 @@ impl Lab {
         Ok(())
     }
 
+    pub fn resources(&self, json: bool) -> Result<()> {
+        ensure!(
+            self.running()? && self.ready() && active(&self.dir).is_some(),
+            "start the cluster with a worker to view resources"
+        );
+        let mut cmd = Command::new(self.bin.join("winkube-worker.exe"));
+        cmd.current_dir(&self.dir)
+            .arg("--resources")
+            .arg(format!("--api={}", self.profile.endpoint()))
+            .env("NO_PROXY", "127.0.0.1,localhost");
+        if json {
+            cmd.arg("--json");
+        }
+        ensure!(
+            cmd.status().context("read worker resources")?.success(),
+            "could not read node resources"
+        );
+        Ok(())
+    }
+
     pub fn cleanup_runtime(&self) -> Result<()> {
         if let Some(engine) = active(&self.dir) {
             self.worker_command(engine, "--cleanup")?;
