@@ -28,6 +28,7 @@ func (c *client) configure(sb *cri.PodSandboxConfig) error {
 	return nil
 }
 
+// RunPodSandbox applies the selected handler and the lab's log directory.
 func (c *client) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest, opts ...grpc.CallOption) (*cri.RunPodSandboxResponse, error) {
 	if err := c.configure(r.Config); err != nil {
 		return nil, err
@@ -36,6 +37,8 @@ func (c *client) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest,
 	return c.RuntimeServiceClient.RunPodSandbox(ctx, r, opts...)
 }
 
+// CreateContainer checks ownership and applies Linux isolation settings
+// before recording the assigned log path under the returned instance ID.
 func (c *client) CreateContainer(ctx context.Context, r *cri.CreateContainerRequest, opts ...grpc.CallOption) (*cri.CreateContainerResponse, error) {
 	if err := c.configure(r.SandboxConfig); err != nil {
 		return nil, err
@@ -77,6 +80,7 @@ func (c *client) CreateContainer(ctx context.Context, r *cri.CreateContainerRequ
 	return result, nil
 }
 
+// RemoveContainer forgets an attempt's log after removal or confirmed absence.
 func (c *client) RemoveContainer(ctx context.Context, r *cri.RemoveContainerRequest, opts ...grpc.CallOption) (*cri.RemoveContainerResponse, error) {
 	if !c.files.owns(r.ContainerId) {
 		return nil, errors.New("unknown runtime container")
@@ -88,8 +92,8 @@ func (c *client) RemoveContainer(ctx context.Context, r *cri.RemoveContainerRequ
 	return result, c.files.forget(r.ContainerId)
 }
 
-// Read the standard sandbox network status. Only inspect sandboxes bound
-// to an owned member, and never use provider annotations as probe targets.
+// ListContainers resolves running members through PodSandboxStatus.
+// Only an owned sandbox can supply the Pod IP used by the worker.
 func (c *client) ListContainers(ctx context.Context, r *cri.ListContainersRequest, opts ...grpc.CallOption) (*cri.ListContainersResponse, error) {
 	list, err := c.RuntimeServiceClient.ListContainers(ctx, r, opts...)
 	if err != nil {
@@ -136,6 +140,7 @@ func (c *client) ListContainers(ctx context.Context, r *cri.ListContainersReques
 	return list, nil
 }
 
+// ListPodSandbox verifies that each local sandbox label matches its metadata.
 func (c *client) ListPodSandbox(ctx context.Context, r *cri.ListPodSandboxRequest, opts ...grpc.CallOption) (*cri.ListPodSandboxResponse, error) {
 	list, err := c.RuntimeServiceClient.ListPodSandbox(ctx, r, opts...)
 	if err != nil {

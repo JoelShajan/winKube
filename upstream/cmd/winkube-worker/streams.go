@@ -16,6 +16,8 @@ import (
 	utilexec "k8s.io/utils/exec"
 )
 
+// Require the API proxy identity on every worker connection. The API server
+// has already authorized the initiating user for the requested subresource.
 func (w *worker) server() (*http.Server, error) {
 	ca, err := os.ReadFile("pki/worker/ca.crt")
 	if err != nil {
@@ -71,6 +73,8 @@ type forwarder struct {
 	instance route
 }
 
+// PortForward connects an authorized stream to a single Pod port.
+// Reject a request if the Pod name now refers to a different UID.
 func (f forwarder) PortForward(ctx context.Context, _ string, uid string, port int32, stream io.ReadWriteCloser) error {
 	if uid != f.instance.uid || port < 1 || port > 65535 {
 		return errors.New("invalid Pod UID or TCP port")
@@ -118,6 +122,8 @@ type executor struct {
 	r       route
 }
 
+// ExecInContainer binds the requested streams to the resolved Pod member
+// and reports its exit code to the Kubernetes streaming client.
 func (e executor) ExecInContainer(ctx context.Context, _ string, uid, container string, cmd []string, in io.Reader, out, stderr io.WriteCloser, tty bool, sizes <-chan remote.TerminalSize, _ time.Duration) error {
 	if uid != e.r.uid || container != e.r.container {
 		return errors.New("invalid exec target")

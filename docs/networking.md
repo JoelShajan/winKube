@@ -1,6 +1,6 @@
 # Connect Pods with Services and DNS
 
-Start a [Docker-backed lab](quick-start.md) and connect kubectl. The app and client below must be in the same lab. Use names that are free in your namespace.
+Start the [default lab with Docker](quick-start.md) and connect kubectl. These examples use the `default` namespace. Check that `web`, `client` and `browser` are free before you start.
 
 ## Send a request from a second Pod
 
@@ -13,7 +13,7 @@ kubectl wait pod/client --for=condition=Ready --timeout=120s
 kubectl exec client -- wget -qO- http://web:8081
 ```
 
-The client should print the Nginx welcome page. The Service maps port 8081 to port 80. A new TCP connection selects a ready endpoint. An existing connection stays with its backend.
+The client should print the Nginx welcome page. If the first request fails, allow a few seconds for DNS and the Service relay to update. Repeat the last command. The Service maps port 8081 to port 80. A new TCP connection selects a ready endpoint. An existing connection stays with its backend.
 
 ```powershell
 kubectl get pods -o wide
@@ -40,10 +40,10 @@ Use a headless Service with `clusterIP: None` to discover individual backend add
 ```powershell
 kubectl expose deployment web --name=browser --type=NodePort --port=80
 $port = kubectl get service browser -o 'jsonpath={.spec.ports[0].nodePort}'
-Invoke-WebRequest -NoProxy "http://127.0.0.1:$port/"
+curl.exe --noproxy "*" --retry 5 --retry-connrefused --fail "http://127.0.0.1:$port/"
 ```
 
-Allow time for the Service to appear. NodePorts bind to Windows loopback. If the port is busy, remove the Service and request another port. To diagnose a failed connection, run `winkube logs winkube-worker`. Normal Pod and ClusterIP addresses are internal to the lab.
+NodePorts bind to Windows loopback. The request retries while the listener starts. If the port is busy, delete `service/browser` and repeat the commands to request another port. To diagnose a failed connection, run `winkube --cluster default logs winkube-worker`. Pod and ClusterIP addresses are internal to the lab.
 
 ## Remove the example
 
@@ -53,7 +53,7 @@ kubectl delete deployment web
 kubectl delete pod client --grace-period=1
 ```
 
-Run `winkube down` to stop the selected lab. This removes the managed runtime resources, including the private bridge, DNS and relay containers. It retains cluster keys and Kubernetes objects. Data in persistent volumes stays in the local engine.
+Run `winkube --cluster default down` to stop the default lab. This removes the managed runtime resources, including the private bridge, DNS and relay containers. It retains cluster keys and Kubernetes objects. Data in persistent volumes stays in the local engine.
 
 ## Limits
 

@@ -29,6 +29,10 @@ The Rust launcher starts the cluster. The optional Go worker watches assigned Po
 
 For an operator walkthrough, see [logs and events](logging.md).
 
+## Read the code documentation
+
+Run `cargo doc --locked --no-deps --document-private-items --open` from the repository root. For the Go packages, change to `upstream` and run `go doc ./internal/contract` or `go doc ./internal/network`. See [code documentation](../CONTRIBUTING.md#code-documentation) before editing an interface.
+
 ## Source size in v0.9.2
 
 | Language | Files | Source lines | Share |

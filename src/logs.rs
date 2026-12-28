@@ -1,3 +1,5 @@
+//! Capture component output without keeping a console attached to the lab.
+
 use crate::components::ALL;
 use anyhow::{Result, ensure};
 use std::{
@@ -6,6 +8,7 @@ use std::{
     path::Path,
 };
 
+/// Retains the current log as the previous generation and opens a fresh file.
 pub fn rotate(dir: &Path, name: &str) -> Result<File> {
     let log = dir.join(format!("{name}.log"));
     if log.try_exists()? {
@@ -14,6 +17,8 @@ pub fn rotate(dir: &Path, name: &str) -> Result<File> {
     Ok(File::create(log)?)
 }
 
+/// Returns a pipe for child output. A reader thread rotates the file at the
+/// configured size and exits when the last writer closes.
 pub fn capture(dir: &Path, name: &'static str, max_mib: u64) -> Result<io::PipeWriter> {
     let (mut input, output) = io::pipe()?;
     let mut file = rotate(dir, name)?;
@@ -42,6 +47,7 @@ pub fn capture(dir: &Path, name: &'static str, max_mib: u64) -> Result<io::PipeW
     Ok(output)
 }
 
+/// Prints the requested lines from the current or previous component log.
 pub fn tail(dir: &Path, name: &str, lines: usize, previous: bool) -> Result<()> {
     ensure!(
         name == crate::worker::COMPONENT.name

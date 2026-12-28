@@ -1,3 +1,5 @@
+//! Connect an installed default lab without replacing an existing user context.
+
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::{env, fs, path::Path};

@@ -14,8 +14,8 @@ import (
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
-// A single member owns its own namespaces. Multiple members join an
-// unprivileged namespace holder that lives until the Pod is removed.
+// RunPodSandbox reserves the Pod UID. For shared namespaces, a separate
+// holder survives member restarts until the sandbox is removed.
 func (d *dockerRuntime) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest) (*cri.RunPodSandboxResponse, error) {
 	uid := r.GetConfig().GetMetadata().GetUid()
 	if !safeID.MatchString(uid) {
@@ -31,6 +31,9 @@ func (d *dockerRuntime) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxR
 	d.mu.Unlock()
 	return &cri.RunPodSandboxResponse{PodSandboxId: uid}, nil
 }
+
+// ListPodSandbox includes sandboxes recovered from Pod volume labels.
+// This lets the worker reclaim storage after a process restart.
 func (d *dockerRuntime) ListPodSandbox(ctx context.Context, _ *cri.ListPodSandboxRequest) (*cri.ListPodSandboxResponse, error) {
 	var data struct {
 		Volumes []struct {
@@ -55,6 +58,8 @@ func (d *dockerRuntime) ListPodSandbox(ctx context.Context, _ *cri.ListPodSandbo
 	}
 	return out, nil
 }
+
+// StopPodSandbox stops the known containers belonging to the selected Pod.
 func (d *dockerRuntime) StopPodSandbox(ctx context.Context, r *cri.StopPodSandboxRequest) (*cri.StopPodSandboxResponse, error) {
 	d.mu.Lock()
 	var ids []string
@@ -72,6 +77,9 @@ func (d *dockerRuntime) StopPodSandbox(ctx context.Context, r *cri.StopPodSandbo
 	}
 	return &cri.StopPodSandboxResponse{}, errors.Join(failures...)
 }
+
+// RemovePodSandbox releases namespace and scratch resources. Persistent
+// storage follows the claim's separate reclamation policy.
 func (d *dockerRuntime) RemovePodSandbox(ctx context.Context, r *cri.RemovePodSandboxRequest) (*cri.RemovePodSandboxResponse, error) {
 	if err := d.clearStaging(ctx, r.PodSandboxId); err != nil {
 		return nil, err

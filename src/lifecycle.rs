@@ -1,3 +1,6 @@
+//! Serialize user commands separately from the running supervisor. A command
+//! can request shutdown while the supervisor still holds the cluster lock.
+
 use crate::{cluster::Cluster, components::ALL, logs};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
@@ -12,6 +15,7 @@ use std::{
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
+/// Resolved paths and settings for one invocation of the CLI.
 pub struct Lab {
     pub backend: Option<crate::worker::Backend>,
     pub profile: crate::profile::Profile,
@@ -20,6 +24,7 @@ pub struct Lab {
 }
 
 impl Lab {
+    /// Builds a kubectl command bound to this lab’s administrator kubeconfig.
     pub fn client(&self) -> Command {
         let mut cmd = Command::new(self.bin.join("kubectl.exe"));
         cmd.arg("--kubeconfig")
@@ -28,10 +33,12 @@ impl Lab {
         cmd
     }
 
+    /// Checks the API with this lab’s credentials.
     pub fn ready(&self) -> bool {
         crate::readiness::Probe::new(&self.dir, self.profile.api_port).is_ok_and(|p| p.ready())
     }
 
+    /// Validates the required binaries. Check ports only for a stopped lab.
     pub fn preflight(&self, ports: bool) -> Result<()> {
         for name in ALL.iter().map(|c| c.name).chain(["kubectl"]) {
             let exe = self.bin.join(format!("{name}.exe"));
@@ -50,6 +57,7 @@ impl Lab {
         Ok(())
     }
 
+    /// Uses the cluster lock to detect an active supervisor, even during startup.
     pub fn running(&self) -> Result<bool> {
         if !self.dir.try_exists()? {
             return Ok(false);
@@ -65,6 +73,7 @@ impl Lab {
         }
     }
 
+    /// Reports process ownership and API readiness separately.
     pub fn status(&self) -> Result<()> {
         if !self.running()? {
             println!("Stopped");
@@ -81,6 +90,7 @@ impl Lab {
         Ok(())
     }
 
+    /// Checks the active API or the port bindings needed for the next startup.
     pub fn doctor(&self) -> Result<()> {
         let active = self.running()?;
         self.preflight(!active)?;
@@ -105,6 +115,7 @@ impl Lab {
         Ok(())
     }
 
+    /// Serializes lifecycle changes until the returned file is dropped.
     pub fn lock_command(&self) -> Result<File> {
         let command = File::options()
             .create(true)
@@ -117,6 +128,8 @@ impl Lab {
         Ok(command)
     }
 
+    /// Applies the requested stop and start operations under one command lock.
+    /// Check a new provider before stopping a healthy session.
     pub fn change(&self, stop: bool, start: bool) -> Result<()> {
         if !self.dir.try_exists()? {
             if !start {
@@ -214,6 +227,8 @@ impl Lab {
         }
     }
 
+    /// Moves a stopped lab’s etcd data to a backup after runtime cleanup.
+    /// The lab keeps its credentials.
     pub fn reset(&self) -> Result<()> {
         ensure!(
             self.dir.join("pki/admin.conf").is_file(),

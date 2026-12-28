@@ -40,6 +40,8 @@ func (s *slot) backoff(reason, message string) {
 	s.failures++
 }
 
+// Cancel in-flight starts without blocking other Pods. A true result asks the
+// caller to defer removal until the next inventory includes any new member.
 func (s *podSlot) cancelStarts() bool {
 	pending := false
 	for _, member := range s.members {

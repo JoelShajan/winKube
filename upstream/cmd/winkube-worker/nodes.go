@@ -50,6 +50,8 @@ type workerGroup struct {
 	claims     claimTable
 }
 
+// Read capacity once per group so every local node publishes a share of the
+// same pool, even when the engine changes its allocation during a heartbeat.
 func (g *workerGroup) heartbeat(ctx context.Context) error {
 	check, cancel := context.WithTimeout(ctx, 4*time.Second)
 	raw, readErr := g.nodes[0].readCapacity(check)

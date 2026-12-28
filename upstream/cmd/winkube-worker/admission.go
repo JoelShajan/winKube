@@ -52,6 +52,8 @@ func (w *worker) admission(pods map[string]*v1.Pod, live map[string]members, all
 	return rejected
 }
 
+// Fail an overcommitted binding so the owning controller can create a replacement.
+// The worker cannot move a bound Pod to another node.
 func (w *worker) rejectPlacement(ctx context.Context, p *v1.Pod, k v1.ResourceName) error {
 	reason := "OutOf" + string(k)
 	message := "Insufficient " + string(k) + " on the assigned node"

@@ -50,10 +50,14 @@ func (d *dockerRuntime) persistent(ctx context.Context, uid string, create bool)
 	name := "winkube-pvc-" + d.owner + "-" + uid
 	return name, d.volume(ctx, name, map[string]string{ownerKey: d.owner, claimKey: uid, kindKey: "persistent"}, create)
 }
+
+// Provision creates or verifies the volume for a claim UID in this lab.
 func (d *dockerRuntime) Provision(ctx context.Context, uid string) error {
 	_, err := d.persistent(ctx, uid, true)
 	return err
 }
+
+// Reclaim removes a volume only after checking its claim and lab identity.
 func (d *dockerRuntime) Reclaim(ctx context.Context, uid string) error {
 	name, err := d.persistent(ctx, uid, false)
 	if err == nil {
@@ -74,6 +78,8 @@ func ephemeralID(v contract.Volume) (string, string) {
 	return "projection", "files-" + rand.Text()
 }
 
+// Prepare resolves a Pod volume to a provider-owned mount source. A claim
+// must already exist so that missing data cannot become an empty volume.
 func (d *dockerRuntime) Prepare(ctx context.Context, uid, _ string, v contract.Volume) (string, error) {
 	if !safeID.MatchString(uid) || !safeID.MatchString(v.Name) || !safeID.MatchString(v.Container) {
 		return "", errors.New("invalid volume identity")

@@ -59,6 +59,8 @@ func (w *worker) heartbeat(ctx context.Context) error {
 	return w.publish(ctx, capacity, allocatable, err, false)
 }
 
+// Update status separately from the Node spec so that heartbeat updates retain
+// operator changes such as a cordon or a new taint.
 func (w *worker) publish(ctx context.Context, capacity, allocatable v1.ResourceList, checkErr error, maintenance bool) error {
 	name := w.id.name()
 	nodes := w.client.Nodes()

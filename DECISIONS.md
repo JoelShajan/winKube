@@ -6,7 +6,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 |---|---|
 | [Rust and Go](#languages) | 001, 002, 011, 024 |
 | Windows processes, profiles and installation | 001–007, 010, 014 |
-| Runtime providers and Pod execution | 008, 012–013, 015, 018 |
+| Runtime providers and Pod execution | 008, 012–013, 015, 018, 035 |
 | Networking and local storage | 016–019 |
 | Permissions and isolation | 004, 019–020 |
 | [Logs, events and diagnostics](#observability) | 021–023 |
@@ -14,6 +14,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | [Local and distributed nodes](#nodes) | 027–029, 030 |
 | [Metrics and autoscaling](#metrics) | 031–032 |
 | [Network isolation](#policy) | 033–034 |
+| Distribution and release review | 005, 036 |
 
 Decisions 009 and 011 describe the first workload demos. Decisions 013, 015 and 018 replace their execution limits.
 
@@ -35,7 +36,7 @@ Determinism means fixed dependency versions and a repeatable acceptance test. Cr
 
 On 2026-12-27 the initial Windows x64 build and the scripted build produced matching SHA-256 values for the five upstream executables on one machine. Both builds used the local Go cache. This check does not establish cross-machine reproducibility.
 
-## 003 · Keep Project B independent
+## 003 · Keep winELF independent
 
 Accepted 2026-12-27.
 
@@ -49,7 +50,7 @@ Use a separate kubeconfig. Bind the API and etcd to loopback. Require TLS with d
 
 ## 005 · Release the same tested binaries in both formats
 
-Use the private repository for GitHub Releases. Provide a portable Windows x64 ZIP and a NuGet tools package. Validate the files in each archive against the build output. Only release artifacts from successful main builds. Keep the project website in Git until publication is requested.
+Use GitHub Releases for distribution. See decision 036 for public candidates. Provide a portable Windows x64 ZIP and a NuGet tools package. Validate the files in each archive against the build output. Only release artifacts from successful main builds. Keep the project website in Git until publication is requested.
 
 ## 006 · Keep the supervisor in the user's session
 
@@ -218,3 +219,9 @@ Keep the generated runtime and image clients from decision 013. Allow an explici
 Use one node with an explicit scheduling budget. CRI does not define a portable host capacity query. Check readiness on heartbeat and probe the statistics method before advertising metrics. Read assigned CRI log files under the profile. Use synchronous exec for short commands.
 
 Keep optional extensions separate. A future winELF build can implement [the external contract](docs/runtime.md) without Docker or a change to the control plane. Require additional integration before advertising Service routing, volume support or policy enforcement. A Pod selected by an unsupported NetworkPolicy must stop.
+
+## 036 · Publish the verified Windows preview
+
+Make the v0.9.2 prerelease available for local development. Keep its original tag and checksums so a user can verify the exact build that passed the local tests. Record the test scope and known limits in the [candidate report](docs/candidate.md). Update source documentation on main without replacing release files.
+
+Keep website hosting and package registry publication separate from repository visibility. The manual workflow prepares a draft for review. The full stress and security review remains on the 0.9.x plan.

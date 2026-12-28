@@ -1,3 +1,5 @@
+//! Exclusive access to a lab and atomic publication of its first credentials.
+
 use crate::{components, credentials, windows};
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -5,12 +7,14 @@ use std::{
     path::PathBuf,
 };
 
+/// Holds the exclusive state lock until the last owner drops the handle.
 pub struct Cluster {
     pub dir: PathBuf,
     _lock: File,
 }
 
 impl Cluster {
+    /// Creates a private directory or checks the markers of an existing lab.
     pub fn prepare(dir: &std::path::Path) -> Result<()> {
         if !dir.try_exists()? {
             windows::create_private_dir(dir)?;
@@ -24,10 +28,13 @@ impl Cluster {
         Ok(())
     }
 
+    /// Opens a lab at the default API address.
     pub fn open(dir: PathBuf) -> Result<Self> {
         Self::open_at(dir, components::API)
     }
 
+    /// Acquires the lab lock before generating keys. A rename makes each new
+    /// credential set visible as a unit. Existing keys survive a restart.
     pub fn open_at(dir: PathBuf, endpoint: &str) -> Result<Self> {
         Self::prepare(&dir)?;
         let lock = File::options()
@@ -45,6 +52,7 @@ impl Cluster {
         Ok(Self { dir, _lock: lock })
     }
 
+    /// Returns the path to the administrator kubeconfig used by the test.
     #[cfg(test)]
     pub fn config(&self) -> PathBuf {
         self.dir.join("pki/admin.conf")

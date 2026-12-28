@@ -1,6 +1,6 @@
 # Quick start
 
-Use winKube on Windows 11 x64. The control plane needs no container engine. This guide uses Docker Desktop's Linux engine to run applications. If you already have a compatible runtime, see [External CRI](external-cri.md).
+winKube runs the Kubernetes control plane on Windows 11 x64 without a container engine. This guide uses Docker Desktop's Linux engine to run applications. If you already have a compatible runtime, see [External CRI](external-cri.md).
 
 ## Install
 
@@ -14,19 +14,24 @@ For a portable installation, extract the ZIP. Keep all executables and the exten
 
 ## Upgrade an older lab
 
-Check `kubectl get networkpolicy -A` before upgrading an existing lab. The Docker worker now enforces [NetworkPolicy](network-policy.md). Stop the old cluster before installing the new version. Review its Pods and controllers before enabling the worker. The worker can run images that older versions rejected. A v0.6.0 lab retains its original Service range. Older labs share that range and cannot use overlapping bridges at the same time. Create new profiles for concurrent networked labs. Only run trusted manifests and images in a local lab.
+1. Check the active lab with `winkube list`. The examples below use the default lab.
+2. While the old lab is running, review its workloads with `winkube --cluster default kubectl get pods -A`. The new worker can run images that older versions rejected.
+3. Check `winkube --cluster default kubectl get networkpolicy -A`. The Docker worker enforces [NetworkPolicy](network-policy.md).
+4. Stop the old lab with `winkube --cluster default down`. Stop any other running labs before installing the new version.
+
+Labs created with v0.6.0 retain the same Service address range. Start only one of those labs with Docker at a time. Create new profiles to run networked labs concurrently.
 
 Use the installer with `--rollback` to switch back one installed version or `--uninstall` to remove the executables. Both operations keep cluster state. A rollback cannot add support for new manifests to an older worker.
 
 ## Choose a startup mode
 
-To inspect the Kubernetes API without running containers, start the control plane alone.
+To inspect the Kubernetes API without running containers, start a stopped lab with the control plane alone.
 
 ```powershell
 winkube --cluster default up
 ```
 
-For the [workload examples](workloads.md), start Docker Desktop in Linux container mode. Confirm that it uses a local Docker context. Then start winKube with its worker.
+For the [workload examples](workloads.md), start Docker Desktop in Linux container mode. Confirm that it uses a local Docker context. Use only trusted manifests and images. Then start winKube with its worker.
 
 ```powershell
 docker context show
@@ -58,13 +63,13 @@ For a [multi-node lab on one PC](nodes.md), use `--nodes` when creating a named 
 
 With the worker running, use `winkube --cluster default resources` to see capacity and assigned requests. The [scheduling lab](scheduling.md) uses a separate profile with a smaller budget.
 
-With an active Docker worker, run `winkube --cluster default hello` to submit a temporary test Pod. The command prints its logs and deletes the Pod. The old standalone Podman demo is no longer available.
+With the Docker worker running, try `winkube --cluster default hello`. The command creates a temporary test Pod, prints its logs and deletes it. The first run may need access to the image registry.
 
 See [networking](networking.md) to expose a Service and test DNS from a second Pod.
 
 ## Use a separate lab
 
-Each named cluster has its own state and ports. To create a lab called `lesson`, run these commands.
+Each named cluster has its own state and ports. Use an unused name for this example. The commands start and stop a separate lab called `lesson`.
 
 ```powershell
 winkube create lesson

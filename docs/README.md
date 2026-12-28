@@ -28,7 +28,8 @@ Use trusted images and test data in a local lab.
 | Process boundaries and credentials | [Architecture](../ARCHITECTURE.md) |
 | Worker and provider integration | [Runtime contract](runtime.md) |
 | Plan tests on separate machines | [Distributed acceptance plan](distributed-testing.md) |
-| Review the candidate before publication | [Stress and security review](preview-review.md) |
+| Check the v0.9.2 test results and known limits | [Release candidate](candidate.md) |
+| Plan a full release review | [Stress and security review](preview-review.md) |
 | Build and release checks | [Contributing](../CONTRIBUTING.md) |
 | Performance comparisons | [Startup measurements](startup.md) and [Linux reference data](linux-baseline.md) |
 

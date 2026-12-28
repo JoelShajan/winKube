@@ -22,6 +22,9 @@ type eventReporter struct {
 // subsequent patches to repeated events.
 type namedEventSink struct{ record.EventSink }
 
+// Create asks the API server to allocate an event name. Several events for
+// one Pod can share a clock tick. The broadcaster uses the returned name
+// for subsequent updates.
 func (s namedEventSink) Create(event *v1.Event) (*v1.Event, error) {
 	request := event.DeepCopy()
 	request.Name = ""

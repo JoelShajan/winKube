@@ -138,6 +138,7 @@ func (d *dockerRuntime) inspectBridge(ctx context.Context) (networkInfo, error) 
 	return info, err
 }
 
+// OpenNetwork prepares the lab bridge and returns the DNS resolver address.
 func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, error) {
 	if err := d.clearFilterHelpers(ctx); err != nil {
 		return "", err
@@ -278,6 +279,7 @@ func frontends(dns string, services map[string][]network.Listener) map[string][]
 	return out
 }
 
+// ApplyNetwork reconciles the lab's helpers and Pod rules with a complete plan.
 func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) error {
 	if err := d.syncFilters(ctx, plan); err != nil {
 		return err
@@ -321,6 +323,7 @@ func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) err
 	return errors.Join(failures...)
 }
 
+// CloseNetwork releases the network resources owned by this lab.
 func (d *dockerRuntime) CloseNetwork(ctx context.Context) error {
 	if err := d.clearFilterHelpers(ctx); err != nil {
 		return err

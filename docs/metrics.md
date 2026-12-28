@@ -12,7 +12,7 @@ Allow about 10 seconds for a new container to produce two readings. CPU is the a
 
 ## Scale from one replica to three
 
-Use a lab with at least three free Pod slots. Run the commands from the repository root or save [autoscaling.yaml](examples/autoscaling.yaml) and use its local path.
+Use a lab with at least three free Pod slots, 300m of available CPU and 48 MiB of available memory. Check that the name `wk-scale` is free. Run the commands from the repository root or save [autoscaling.yaml](examples/autoscaling.yaml) and use its local path.
 
 ```powershell
 kubectl apply -f docs/examples/autoscaling.yaml
@@ -27,7 +27,7 @@ Turn on the example's CPU load in the first Pod.
 
 ```powershell
 kubectl exec $pod -- touch /tmp/load
-kubectl wait deployment/wk-scale --for=jsonpath='{.status.readyReplicas}'=3 --timeout=150s
+kubectl wait deployment/wk-scale '--for=jsonpath={.status.readyReplicas}=3' --timeout=150s
 kubectl top pods -l app=wk-scale
 kubectl describe hpa wk-scale
 ```
@@ -38,7 +38,7 @@ Remove the load from the original Pod. The example sets the downscale stabilizat
 
 ```powershell
 kubectl exec $pod -- rm -f /tmp/load
-kubectl wait deployment/wk-scale --for=jsonpath='{.status.replicas}'=1 --timeout=180s
+kubectl wait deployment/wk-scale '--for=jsonpath={.status.replicas}=1' --timeout=180s
 kubectl get hpa wk-scale
 kubectl delete -f docs/examples/autoscaling.yaml
 ```

@@ -129,6 +129,8 @@ func (w *worker) launch(s *slot, p *v1.Pod, c v1.Container, attempt uint32) {
 
 type members map[string]*cri.Container
 
+// Join container and sandbox lists by Pod UID and runtime sandbox ID. Reject
+// ambiguous results before any cleanup can act on an incomplete ownership map.
 func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]string, error) {
 	r := w.backend.Runtime
 	list, err := r.ListContainers(ctx, &cri.ListContainersRequest{Filter: &cri.ContainerFilter{LabelSelector: map[string]string{contract.Cluster: w.owner}}})

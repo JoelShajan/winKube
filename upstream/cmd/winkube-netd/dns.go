@@ -63,6 +63,8 @@ func answer(data []byte, records map[string]network.Record, upstream func([]byte
 	return out
 }
 
+// Use one record snapshot per request. Send upstream lookups to the
+// embedded resolver on the helper’s Docker network.
 func resolve(b []byte) []byte {
 	return answer(b, current.Load().Records, func(packet []byte) []byte { return exchange("127.0.0.11:53", packet) })
 }

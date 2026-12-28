@@ -6,13 +6,18 @@ import (
 	"strconv"
 )
 
-// An isolated direction denies new connections unless at least one
-// rule matches. Rules are resolved against the destination container port.
+// Direction groups the allow rules for one direction of Pod traffic.
+// An isolated direction denies new connections unless a rule matches.
 type Direction struct {
 	Isolated bool
 	Allow    []Rule
 }
+
+// Policy combines the effective ingress and egress rules for one Pod.
 type Policy struct{ Ingress, Egress Direction }
+
+// Rule selects a peer prefix with optional exclusions and a protocol.
+// Port bounds apply to the destination container and include both endpoints.
 type Rule struct {
 	CIDR        string
 	Except      []string
@@ -20,12 +25,15 @@ type Rule struct {
 	First, Last int32
 }
 
+// Isolated reports whether either direction needs enforcement.
 func (p Policy) Isolated() bool { return p.Ingress.Isolated || p.Egress.Isolated }
 
 func contains(prefix string, ip netip.Addr) bool {
 	p, err := netip.ParsePrefix(prefix)
 	return err == nil && p.Contains(ip)
 }
+
+// Allows evaluates a connection against the resolved rules for its peer.
 func (d Direction) Allows(address, protocol string, port int32) bool {
 	if !d.Isolated {
 		return true
@@ -55,8 +63,8 @@ rules:
 	return false
 }
 
-// A TCP/UDP relay starts its own connection. Make the authorization
-// decision here, while the original source and final endpoint are known.
+// FilterServices restricts relay destinations in place. Decide access before
+// the relay replaces the original client's source address.
 func (p *Plan) FilterServices(owned map[string]string) {
 	if len(p.Policies) == 0 {
 		return

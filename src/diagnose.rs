@@ -158,6 +158,7 @@ fn report(lab: &Lab) -> Value {
     result
 }
 
+/// Writes a sanitized snapshot to the requested file or standard output.
 pub fn run(lab: &Lab, path: Option<&Path>) -> Result<()> {
     let mut data = serde_json::to_vec_pretty(&report(lab))?;
     data.push(b'\n');

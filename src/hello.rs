@@ -35,6 +35,7 @@ fn kubectl(lab: &Lab, args: &[&str], input: Option<Value>) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?)
 }
 
+/// Submits the example Pod with kubectl and checks its completion status.
 pub fn run(lab: &Lab, engine: Option<worker::Backend>) -> Result<()> {
     let active = worker::active(&lab.dir);
     ensure!(

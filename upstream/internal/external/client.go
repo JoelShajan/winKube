@@ -17,6 +17,9 @@ import (
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
+// Config selects the local CRI services and the single node's scheduling pool.
+// An empty ImageEndpoint shares the runtime pipe. An empty Handler selects
+// the runtime default.
 type Config struct {
 	Endpoint, ImageEndpoint, Handler string
 	Capacity                         contract.Capacity
@@ -32,6 +35,9 @@ type client struct {
 
 var identifier = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
 
+// New connects to an existing CRI v1 service. Cleanup only needs the runtime
+// pipe so an unavailable image service cannot prevent removal. The caller
+// must close the returned provider.
 func New(ctx context.Context, cfg Config, cluster string, cleanup bool) (*contract.Provider, error) {
 	if cfg.Handler != "" && !identifier.MatchString(cfg.Handler) {
 		return nil, errors.New("invalid CRI runtime handler")
@@ -105,6 +111,7 @@ func (c *client) negotiate(ctx context.Context, cleanup bool) error {
 	return nil
 }
 
+// Status checks both readiness conditions and any advertised handler list.
 func (c *client) Status(ctx context.Context, req *cri.StatusRequest, opts ...grpc.CallOption) (*cri.StatusResponse, error) {
 	response, err := c.RuntimeServiceClient.Status(ctx, req, opts...)
 	if err != nil {
@@ -120,18 +127,28 @@ func (c *client) Status(ctx context.Context, req *cri.StatusRequest, opts ...grp
 	}
 	return response, nil
 }
+
+// Capacity returns the user-declared budget. CRI has no host capacity RPC.
 func (c *client) Capacity(context.Context) (contract.Capacity, error) {
 	// CRI has no portable host capacity RPC. Use the declared profile budget.
 	return c.config.Capacity, nil
 }
+
+// Capabilities returns the feature set negotiated when the client connected.
 func (c *client) Capabilities() contract.Features { return c.features }
+
+// Prepare rejects volume staging because the client has no shared mount store.
 func (c *client) Prepare(context.Context, string, string, contract.Volume) (string, error) {
 	return "", errors.New("external volume staging unsupported")
 }
+
+// Dial rejects direct connections to the external sandbox network.
 func (c *client) Dial(context.Context, string, int32) (net.Conn, error) {
 	return nil, errors.New("external port forwarding unsupported")
 }
 
+// StreamExec runs a bounded, non-interactive command through ExecSync.
+// The runtime returns both output streams after the command exits.
 func (c *client) StreamExec(ctx context.Context, id string, cmd []string, s contract.Session) (int, error) {
 	if s.TTY || s.In != nil {
 		return 1, errors.New("external exec does not accept stdin or a terminal")

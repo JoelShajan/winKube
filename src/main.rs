@@ -1,3 +1,6 @@
+//! Command-line entry point for one local Kubernetes lab. Each command resolves
+//! its profile before it opens state or starts a Windows process.
+
 mod cluster;
 mod components;
 mod credentials;

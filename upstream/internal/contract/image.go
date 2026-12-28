@@ -7,7 +7,8 @@ import (
 	"github.com/distribution/reference"
 )
 
-// Normalize before selecting credentials. A registry port is not an image tag.
+// Image resolves a reference to its repository, tag or digest, and registry.
+// Use the resolved registry to select credentials, including for short names.
 func Image(raw string) (repo, tag, registry string, err error) {
 	ref, err := reference.ParseNormalizedNamed(raw)
 	if err != nil {

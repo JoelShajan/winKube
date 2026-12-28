@@ -25,6 +25,8 @@ func (c *client) image(image *cri.ImageSpec) error {
 	image.RuntimeHandler = c.config.Handler
 	return nil
 }
+
+// ImageStatus treats a missing image as a cache miss for pull policy checks.
 func (c *client) ImageStatus(ctx context.Context, r *cri.ImageStatusRequest, opts ...grpc.CallOption) (*cri.ImageStatusResponse, error) {
 	if err := c.image(r.Image); err != nil {
 		return nil, err
@@ -35,6 +37,8 @@ func (c *client) ImageStatus(ctx context.Context, r *cri.ImageStatusRequest, opt
 	}
 	return out, err
 }
+
+// PullImage uses the same registry and handler as the image lookup.
 func (c *client) PullImage(ctx context.Context, r *cri.PullImageRequest, opts ...grpc.CallOption) (*cri.PullImageResponse, error) {
 	if err := c.image(r.Image); err != nil {
 		return nil, err

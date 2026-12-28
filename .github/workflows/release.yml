@@ -1,4 +1,4 @@
-name: Private release
+name: Prepare release draft
 on:
   workflow_dispatch:
     inputs:
@@ -7,16 +7,15 @@ on:
         required: true
         type: string
 permissions: {}
-concurrency: private-release
+concurrency: prepare-release
 jobs:
-  publish:
-    if: github.ref == 'refs/heads/main' && github.event.repository.private
+  draft:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       actions: read
       contents: write
-      packages: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -31,6 +30,7 @@ jobs:
           jq -e --arg repo "$GH_REPO" '.head_repository.full_name == $repo and .head_branch == "main" and
             .path == ".github/workflows/windows.yml" and .conclusion == "success" and
             (.event == "push" or .event == "workflow_dispatch")' <<<"$run"
+          [[ "$(jq -r .head_sha <<<"$run")" == "$GITHUB_SHA" ]]
           echo "BUILD_SHA=$(jq -r .head_sha <<<"$run")" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +42,7 @@ jobs:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
           path: packages
-      - name: Verify artifacts and publish the private preview
+      - name: Verify artifacts and create a draft prerelease
         shell: bash
         run: |
           set -euo pipefail
@@ -59,5 +59,3 @@ jobs:
           test -s "$setup" && test -s "$zip" && test -s "$pkg"
           gh release create "v$version" --draft --prerelease --target "$BUILD_SHA" \
             --title "winKube v$version · Windows x64 preview" --notes-file "$notes" "$zip" "$pkg" "$setup" SHA256SUMS
-          dotnet nuget push "$pkg" --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" --api-key "$GH_TOKEN"
-          gh release edit "v$version" --draft=false --prerelease

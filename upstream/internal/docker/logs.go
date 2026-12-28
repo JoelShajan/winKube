@@ -14,8 +14,8 @@ import (
 	"github.com/JoelShajan/winKube/internal/contract"
 )
 
-// The worker formats each response. Preserve the stream and timestamp
-// even when the caller does not display them.
+// Logs preserves stream identity and timestamps for the worker's log handler.
+// The callback must consume each fragment before it returns.
 func (d *dockerRuntime) Logs(ctx context.Context, id string, o contract.LogOptions, emit contract.LogSink) error {
 	if err := d.authorize(id); err != nil {
 		return err

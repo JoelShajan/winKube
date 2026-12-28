@@ -12,12 +12,14 @@ use std::{
     time::Duration,
 };
 
+/// Loopback API client with the lab’s trust roots and administrator identity.
 pub struct Probe {
     config: Arc<ClientConfig>,
     address: SocketAddr,
 }
 
 impl Probe {
+    /// Loads credentials for the specified local API port.
     pub fn new(dir: &Path, port: u16) -> Result<Self> {
         let pki = dir.join("pki");
         let mut roots = RootCertStore::empty();
@@ -44,6 +46,7 @@ impl Probe {
             .map(|(code, _)| code)
     }
 
+    /// Sends an authenticated API request and optionally reads the bounded response.
     pub(crate) fn request(
         &self,
         method: &str,
@@ -79,12 +82,13 @@ impl Probe {
         Ok((code, serde_json::from_slice(&bytes)?))
     }
 
+    /// Returns true only when the authenticated readiness endpoint returns HTTP 200.
     pub fn ready(&self) -> bool {
         matches!(self.status("GET", "/readyz", ""), Ok(200))
     }
 
-    // The worker needs read-only discovery. Its node certificate continues
-    // to govern all Pod and Node writes.
+    /// Grants read access to policy data. Only the local extensions need Service
+    /// discovery and volume provisioning. Node credentials govern Pod writes.
     pub fn worker_access(&self, local_extensions: bool) -> Result<bool> {
         const BASE: &str = "/apis/rbac.authorization.k8s.io/v1";
         let storage = serde_json::json!({
@@ -185,6 +189,7 @@ impl Probe {
         Ok(true)
     }
 
+    /// Ensures the default service account exists before accepting workloads.
     pub fn default_account(&self) -> bool {
         const ACCOUNT: &str = "/api/v1/namespaces/default/serviceaccounts/default";
         match self.status("GET", ACCOUNT, "") {

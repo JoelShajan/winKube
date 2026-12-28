@@ -37,6 +37,8 @@ func outcome(statuses []v1.ContainerStatus) (v1.PodPhase, bool) {
 	}
 }
 
+// Advance init containers in sequence. Only after they succeed can application
+// containers progress independently. Publish their states in one Pod update.
 func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live members, block error) error {
 	previous := map[string]v1.ContainerStatus{}
 	for _, group := range [][]v1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {

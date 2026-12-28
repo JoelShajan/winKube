@@ -21,6 +21,9 @@ func (d *dockerRuntime) filter() string {
 	filter, _ := json.Marshal(map[string][]string{"label": {ownerKey + "=" + d.owner}})
 	return url.QueryEscape(string(filter))
 }
+
+// ListContainers rebuilds ownership from lab labels. Members that share
+// a network namespace report the namespace holder's address.
 func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainersRequest) (*cri.ListContainersResponse, error) {
 	d.pauseMu.Lock()
 	defer d.pauseMu.Unlock()
@@ -123,6 +126,8 @@ func exposedPorts(config *cri.PodSandboxConfig, image imageInfo) (map[string]any
 	return ports, nil
 }
 
+// CreateContainer translates one sandbox member into an owned Docker object.
+// The worker starts it separately after successful creation.
 func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContainerRequest) (*cri.CreateContainerResponse, error) {
 	cfg := r.Config
 	uid := r.PodSandboxId
@@ -232,6 +237,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	return &cri.CreateContainerResponse{ContainerId: created.ID}, nil
 }
 
+// StartContainer installs required filters before an owned attempt can send traffic.
 func (d *dockerRuntime) StartContainer(ctx context.Context, r *cri.StartContainerRequest) (*cri.StartContainerResponse, error) {
 	if err := d.authorize(r.ContainerId); err != nil {
 		return nil, err
@@ -252,6 +258,8 @@ func (d *dockerRuntime) StartContainer(ctx context.Context, r *cri.StartContaine
 	}
 	return &cri.StartContainerResponse{}, d.call(ctx, "POST", "/containers/"+r.ContainerId+"/start", nil, nil)
 }
+
+// StopContainer requests termination with the supplied grace period in seconds.
 func (d *dockerRuntime) StopContainer(ctx context.Context, r *cri.StopContainerRequest) (*cri.StopContainerResponse, error) {
 	if err := d.authorize(r.ContainerId); err != nil {
 		return nil, err
@@ -262,6 +270,9 @@ func (d *dockerRuntime) StopContainer(ctx context.Context, r *cri.StopContainerR
 	}
 	return &cri.StopContainerResponse{}, err
 }
+
+// RemoveContainer releases an owned attempt and its cached policy state.
+// An object already removed by the engine requires no further engine call.
 func (d *dockerRuntime) RemoveContainer(ctx context.Context, r *cri.RemoveContainerRequest) (*cri.RemoveContainerResponse, error) {
 	if err := d.authorize(r.ContainerId); err != nil {
 		return nil, err
@@ -301,6 +312,8 @@ func (d *dockerRuntime) inspect(ctx context.Context, id string) (inspection, err
 	err := d.call(ctx, "GET", "/containers/"+id+"/json", nil, &i)
 	return i, err
 }
+
+// ContainerStatus maps inspection data to CRI timestamps and exit reasons.
 func (d *dockerRuntime) ContainerStatus(ctx context.Context, r *cri.ContainerStatusRequest) (*cri.ContainerStatusResponse, error) {
 	i, err := d.inspect(ctx, r.ContainerId)
 	if err != nil {

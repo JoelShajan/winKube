@@ -31,6 +31,8 @@ func capability(ok bool, feature string) error {
 	return nil
 }
 
+// Check every init and application container before starting the first one.
+// A later unsupported member must not leave a partially running Pod.
 func validate(p *v1.Pod, f contract.Features) error {
 	s := &p.Spec
 	if s.Resources != nil {

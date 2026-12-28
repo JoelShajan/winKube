@@ -20,12 +20,17 @@ const (
 	expiry   = 3 * interval
 )
 
+// Container associates a Pod member name with a single runtime attempt.
 type Container struct{ Name, ID string }
+
+// Pod identifies the running application containers to sample together.
 type Pod struct {
 	Metadata   meta.ObjectMeta
 	Node       string
 	Containers []Container
 }
+
+// Inventory is a snapshot of assigned Pods and their local Nodes.
 type Inventory struct {
 	Nodes []meta.ObjectMeta
 	Pods  []Pod
@@ -39,6 +44,9 @@ type usage struct {
 	cpu, memory int64
 	window      time.Duration
 }
+
+// Collector samples runtime counters and serves recent, complete measurements.
+// It tracks CPU deltas by runtime ID so a restart starts a new series.
 type Collector struct {
 	client    cri.RuntimeServiceClient
 	mu        sync.RWMutex
@@ -49,6 +57,7 @@ type Collector struct {
 	previous  map[string]counter // owned by the single sampling goroutine
 }
 
+// New creates a collector. Call Replace to supply the initial inventory.
 func New(client cri.RuntimeServiceClient) *Collector { return &Collector{client: client} }
 
 // Replace takes ownership of an immutable, validated inventory. Never
@@ -60,6 +69,7 @@ func (c *Collector) Replace(inventory Inventory) {
 	c.observed = time.Now()
 }
 
+// Run samples the current inventory until the context is canceled.
 func (c *Collector) Run(ctx context.Context) {
 	timer := time.NewTicker(interval)
 	defer timer.Stop()

@@ -17,6 +17,7 @@ import (
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
+// Dial connects to a port in the owned container's network namespace.
 func (d *dockerRuntime) Dial(ctx context.Context, id string, port int32) (net.Conn, error) {
 	if port < 1 || port > 65535 {
 		return nil, errors.New("invalid port")
@@ -44,6 +45,8 @@ func (d *dockerRuntime) Dial(ctx context.Context, id string, port int32) (net.Co
 	return nil, errors.New("Pod network not initialized")
 }
 
+// StreamExec connects the requested streams to a Docker exec session and
+// returns the process exit code separately from transport errors.
 func (d *dockerRuntime) StreamExec(ctx context.Context, id string, command []string, s contract.Session) (int, error) {
 	if err := d.authorize(id); err != nil {
 		return 0, err
@@ -142,11 +145,15 @@ func (d *dockerRuntime) stream(ctx context.Context, id string, command []string,
 
 type cappedBuffer struct{ buffer bytes.Buffer }
 
+// Write retains at most 64 KiB and accepts the remainder so the producer
+// can finish even when a probe emits more output than the worker retains.
 func (b *cappedBuffer) Write(p []byte) (int, error) {
 	n := min(len(p), 64*1024-b.buffer.Len())
 	_, _ = b.buffer.Write(p[:n])
 	return len(p), nil
 }
+
+// ExecSync captures bounded stdout and stderr for the lifetime of a probe.
 func (d *dockerRuntime) ExecSync(ctx context.Context, r *cri.ExecSyncRequest) (*cri.ExecSyncResponse, error) {
 	if r.Timeout > 0 {
 		var cancel context.CancelFunc

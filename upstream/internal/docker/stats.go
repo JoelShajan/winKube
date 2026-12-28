@@ -22,8 +22,8 @@ type usageSample struct {
 	} `json:"memory_stats"`
 }
 
-// Report a cumulative CPU counter through CRI. One-shot reads avoid
-// holding an engine stream open for each container.
+// ContainerStats reads one cumulative CPU counter and memory sample.
+// One-shot reads avoid an open engine stream per container.
 func (d *dockerRuntime) ContainerStats(ctx context.Context, req *cri.ContainerStatsRequest) (*cri.ContainerStatsResponse, error) {
 	id := req.GetContainerId()
 	if err := d.authorize(id); err != nil {

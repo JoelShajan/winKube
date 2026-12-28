@@ -14,12 +14,20 @@ import (
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
+// Cluster labels runtime objects with a fingerprint of the lab's CA.
 const Cluster = "io.winkube.cluster"
+
+// Node records the worker assignment so that a restart preserves ownership.
 const Node = "io.winkube.node"
+
+// PodUID identifies one Pod lifetime, even when a name is reused.
 const PodUID = "io.kubernetes.pod.uid"
 
+// SharedSandbox requests a namespace that survives individual member exits.
 const SharedSandbox = "io.winkube.shared-sandbox"
 
+// Features describes operations available to the worker. A zero value leaves
+// all optional operations disabled. Check support before starting a Pod.
 type Features struct {
 	InteractiveExec, CRILogFiles                                       bool
 	NetworkPolicy                                                      bool
@@ -39,6 +47,8 @@ type Capacity struct {
 	MaxPods     int64
 }
 
+// CapacityProvider reports the scheduling pool before per-node limits.
+// The worker stops new placements when the provider cannot refresh the pool.
 type CapacityProvider interface {
 	Capacity(context.Context) (Capacity, error)
 }
@@ -50,19 +60,31 @@ type LogRecord struct {
 	Stream string
 	Data   []byte
 }
+
+// LogSink consumes a borrowed fragment. Return an error to stop delivery.
 type LogSink func(LogRecord) error
+
+// LogOptions selects the tail and time range of a container's output.
+// Follow keeps the stream open for new records while the container runs.
 type LogOptions struct {
 	Follow bool
 	Tail   int64 // -1 reads all available lines
 	Since  time.Time
 }
+
+// Size gives the terminal dimensions in character cells.
 type Size struct{ Width, Height uint16 }
+
+// Session carries the requested exec streams. A nil stream is disabled.
+// Resize delivers terminal size changes for interactive sessions.
 type Session struct {
 	In       io.Reader
 	Out, Err io.Writer
 	TTY      bool
 	Resize   <-chan Size
 }
+
+// File describes one projected volume entry relative to the volume root.
 type File struct {
 	Path string
 	Mode int64
@@ -85,6 +107,8 @@ type PersistentStorage interface {
 	Reclaim(context.Context, string) error
 }
 
+// Extensions supplies worker operations outside the CRI runtime and image
+// services. Callers must check Capabilities before using optional operations.
 type Extensions interface {
 	Capabilities() Features
 	Dial(context.Context, string, int32) (net.Conn, error)
@@ -92,6 +116,9 @@ type Extensions interface {
 	StreamExec(context.Context, string, []string, Session) (int, error)
 	Prepare(context.Context, string, string, Volume) (string, error)
 }
+
+// Provider binds the CRI clients to the same runtime as their extensions.
+// Call Close after stopping all users of these clients.
 type Provider struct {
 	Runtime cri.RuntimeServiceClient
 	Images  cri.ImageServiceClient
@@ -99,8 +126,8 @@ type Provider struct {
 	Close func()
 }
 
-// Local runs the same protobuf/gRPC calls as an external provider without
-// opening a host socket. Do not use these transport credentials off-process.
+// Local connects both services to a private in-memory gRPC listener.
+// The transport credentials are valid only inside this process.
 func Local(runtime cri.RuntimeServiceServer, images cri.ImageServiceServer, ext Extensions) (*Provider, error) {
 	listener := bufconn.Listen(1 << 20)
 	server := grpc.NewServer()

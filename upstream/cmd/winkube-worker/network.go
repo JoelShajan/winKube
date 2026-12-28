@@ -29,6 +29,8 @@ type networking struct {
 	cidr      netip.Prefix
 }
 
+// Build the next plan only after reading both Services and EndpointSlices.
+// A failed list must not look like the removal of every endpoint.
 func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods map[string]*v1.Pod, targets map[string]string) error {
 	if w.network == nil {
 		return nil

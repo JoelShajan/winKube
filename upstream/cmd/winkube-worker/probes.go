@@ -99,6 +99,8 @@ func (w *worker) probe(ctx context.Context, c v1.Container, id string, p *v1.Pro
 	return response.StatusCode >= 200 && response.StatusCode < 400
 }
 
+// Count consecutive outcomes. A single change in result resets the opposite
+// counter, but the published verdict changes only at the configured threshold.
 func (s *sequence) observe(ok bool, p *v1.Probe) {
 	if ok {
 		s.good++

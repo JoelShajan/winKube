@@ -1,4 +1,16 @@
-# Build winKube
+# Contribute to winKube
+
+Use [GitHub issues](https://github.com/JoelShajan/winKube/issues) for reproducible bugs and feature requests. Follow the [security policy](SECURITY.md) for private reports. Remove credentials and personal paths from examples.
+
+For a code change, start from `main` and keep the pull request focused on one behavior. Include a regression test for a bug fix. Explain how to reproduce the result and list checks that you could not run. For a documentation change, check the commands and links you edit.
+
+## Code documentation
+
+Follow the [Kubernetes coding conventions](https://www.kubernetes.dev/docs/guide/coding-convention/) and [Go doc comments](https://go.dev/doc/comment). Describe each Go package once. Start each exported declaration's comment with its name. Explain ownership, cancellation and error behavior where a caller can make a mistake.
+
+In Rust, use `//!` for module purpose and `///` for interface contracts. Document the safety invariant at each unsafe operation. Keep CLI help useful as a command reference. Use inline comments for decisions a reader cannot infer from the code.
+
+## Build on Windows
 
 Use Windows 11 x64 with PowerShell 7. Install stable Rust with the MSVC toolchain, Visual Studio C++ build tools and the Windows SDK. Install Go 1.21 or later with automatic toolchain downloads enabled. The build selects Go 1.26.10.
 
@@ -83,24 +95,24 @@ Pop-Location
 
 ## Release
 
-Choose the next version from the [release plan](ROADMAP.md). Keep previews private until the owner approves the public launch.
+Choose the next version from the [release plan](ROADMAP.md). Use a prerelease on GitHub throughout the 0.9.x series.
 
 Review README.md, ARCHITECTURE.md and DECISIONS.md every cycle. Change a document only when the feature affects it. Check user guides, examples and the website for changed behavior.
 
 1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Check all version references in the user guides.
 2. Run `./scripts/package.ps1` after the native build. It verifies the NuGet CLI checksum. It compares each file in the ZIP and NuGet archives with the staged build.
 3. Run `./scripts/test-installer.ps1`. Check `target/packages/<version>/SHA256SUMS`. Use the ZIP from this folder for a local installation test.
-4. Run the release checks below. Push the reviewed changes to the private repository when the local checks pass.
+4. Run the release checks below. Push the reviewed changes to the repository when the local checks pass.
 5. Check the version, assets and package visibility after publication. Download the published ZIP, verify its digest and run the Pod test on that copy.
 
 ### While hosted checks are paused
 
 Run the Rust and Go checks above. Run the image checks in [windows.yml](.github/workflows/windows.yml) with the local Linux engine. Run the Edge checks locally. Use the extracted ZIP for `test-cri.ps1`, `test-policy.ps1`, `test-metrics.ps1`, `test-nodes.ps1`, `test-scheduling.ps1`, `test-logging.ps1`, `test-hello.ps1`, `test-nginx.ps1`, `test-workloads.ps1 -Matrix`, `test-pods.ps1` and `test-network.ps1 -Isolation`.
 
-Create a private draft preview at the exact tested commit. Use the release notes for that version. Attach the ZIP, installer, NuGet package and SHA256SUMS. Verify all uploaded digests before publishing. Record that verification ran locally. Report registry publication separately from the attached NuGet file.
+Create a draft prerelease at the exact tested commit. Use the release notes for that version. Attach the ZIP, installer, NuGet package and SHA256SUMS. Verify all uploaded digests before publishing. Record that verification ran locally. Report registry publication separately from the attached NuGet file.
 
 ### When hosted checks resume
 
-Wait for all Windows, Linux image and website checks on main to pass. Start the **Private release** workflow on main with the successful Windows run ID.
+Wait for all Windows, Linux image and website checks on main to pass. Start **Prepare release draft** on main with the successful Windows run ID. Test the downloaded artifacts locally and verify all four checksums on GitHub before publishing the draft. Package registry publication is a separate operation.
 
 Never replace a published version. If a registry upload fails, inspect the draft release and registry before retrying. The packages are unsigned.

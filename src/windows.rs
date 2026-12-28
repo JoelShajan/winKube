@@ -1,3 +1,5 @@
+//! Windows process, file security and console operations used by the launcher.
+
 use anyhow::{Context, Result, ensure};
 use std::{
     io,

@@ -19,6 +19,7 @@ pub enum Action {
     Start { name: String },
 }
 
+/// Maps a one-based worker index to its stable Kubernetes Node name.
 pub fn name(index: u32) -> String {
     if index == 1 {
         "winkube-local".into()
@@ -27,6 +28,7 @@ pub fn name(index: u32) -> String {
     }
 }
 
+/// Checks that the requested Node belongs to the configured lab.
 pub fn validate_name(count: u32, target: &str) -> Result<()> {
     ensure!(
         target == "winkube-local"
@@ -48,6 +50,7 @@ fn kubectl(lab: &Lab, args: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Applies a node lifecycle operation to the selected lab.
 pub fn run(lab: &Lab, action: Action) -> Result<()> {
     ensure!(
         lab.running()? && lab.ready() && worker::active(&lab.dir).is_some(),

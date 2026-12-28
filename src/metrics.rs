@@ -33,6 +33,8 @@ fn registration(version: &str, priority: u32, port: u16, ca: &str) -> Value {
 }
 
 impl Probe {
+    /// Reconciles metrics API registration with the worker’s current listener.
+    /// A missing port disables registration.
     pub fn metrics(&self, dir: &Path, port: Option<u16>) -> Result<()> {
         let versions = [("v1", 100), ("v1beta1", 90)];
         if let Some(port) = port {

@@ -13,6 +13,11 @@ kubectl apply -f docs/examples/network-policy.yaml
 kubectl apply -f docs/examples/private-web.yaml
 kubectl run wk-client --image=busybox:1.37 --labels=access=approved --command -- sleep 900
 kubectl wait pod/wk-private pod/wk-client --for=condition=Ready --timeout=120s
+```
+
+When both Pods are ready, allow a few seconds for the Service and policy to take effect. Test the connection.
+
+```powershell
 kubectl exec wk-client -- wget -T 3 -qO- http://wk-private/
 ```
 
@@ -23,16 +28,31 @@ Expect `Policy test passed`. The Service listens on port 80 and sends requests t
 ```powershell
 kubectl label pod wk-client access=revoked --overwrite
 kubectl describe networkpolicy restrict-web
+```
+
+Allow a few seconds for the worker to apply the change. Test the Service and the Pod IP separately.
+
+```powershell
 kubectl exec wk-client -- wget -T 3 -qO- http://wk-private/
 $ip = kubectl get pod wk-private -o jsonpath='{.status.podIP}'
 kubectl exec wk-client -- wget -T 3 -qO- "http://${ip}:8080/"
 ```
 
-Allow a few seconds for changes to reach the network. Both new requests should fail. The Service may close the connection. A direct request can time out. Restore the label and repeat the first request. The server keeps its container ID.
+Both new requests should fail. The Service may close the connection. A direct request can time out. Restore the label.
 
 ```powershell
 kubectl label pod wk-client access=approved --overwrite
+```
+
+Wait for the change to take effect. Confirm that the page is available again before cleanup.
+
+```powershell
 kubectl exec wk-client -- wget -T 3 -qO- http://wk-private/
+```
+
+## Remove the example
+
+```powershell
 kubectl delete pod wk-client --grace-period=1
 kubectl delete -f docs/examples/private-web.yaml
 kubectl delete -f docs/examples/network-policy.yaml

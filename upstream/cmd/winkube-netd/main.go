@@ -1,4 +1,4 @@
-// A lab DNS server, Service proxy or one-shot Pod policy installer.
+// Command winkube-netd serves lab DNS, relays Service traffic or installs Pod policy.
 // None of these modes requires credentials, an engine socket or host networking.
 package main
 

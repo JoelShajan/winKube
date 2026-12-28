@@ -49,6 +49,8 @@ func word(n uint32) []byte { return binary.NativeEndian.AppendUint32(nil, n) }
 func port(n int32) []byte  { return binary.BigEndian.AppendUint16(nil, uint16(n)) }
 func accept() expr.Any     { return &expr.Verdict{Kind: expr.VerdictAccept} }
 
+// An ingress rule identifies the peer by the IPv4 source at byte 12.
+// An egress rule uses the destination at byte 16.
 func chainRules(conn *nftables.Conn, t *nftables.Table, d network.Direction, ingress bool) error {
 	name, hook, offset := "egress", nftables.ChainHookOutput, uint32(16)
 	if ingress {

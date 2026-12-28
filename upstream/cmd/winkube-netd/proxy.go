@@ -15,6 +15,8 @@ type pool struct {
 	next  atomic.Uint64
 }
 
+// Select an endpoint from one snapshot. Apply source restrictions before
+// opening the relay connection, which will have its own source address.
 func (p *pool) choose(client string) string {
 	cfg := current.Load()
 	if p.index >= len(cfg.Listeners) {

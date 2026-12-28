@@ -1,3 +1,6 @@
+//! Own the Windows process group and publish readiness only after the API and
+//! any requested worker have completed their startup checks.
+
 use crate::{cluster::Cluster, components::*, lifecycle::Lab, logs, windows};
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -245,6 +248,8 @@ impl Drop for Supervisor {
     }
 }
 
+/// Runs the supervisor in the foreground while holding the lab lock.
+/// The Windows job remains live until the supervisor exits.
 pub fn run(lab: Lab) -> Result<()> {
     lab.preflight(true)?;
     let (send, stop) = mpsc::channel();

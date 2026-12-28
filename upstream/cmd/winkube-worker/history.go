@@ -83,6 +83,9 @@ func (b *logWindow) append(r contract.LogRecord) error {
 	}
 	return nil
 }
+
+// Keep the tail of the completed attempt. Publish it by rename so a concurrent
+// request for previous logs cannot observe an incomplete archive.
 func (h *logHistory) save(ctx context.Context, backend contract.Extensions, r route) error {
 	window := logWindow{limit: h.limit}
 	if err := backend.Logs(ctx, r.id, contract.LogOptions{Tail: -1}, window.append); err != nil {

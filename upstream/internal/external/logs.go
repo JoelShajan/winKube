@@ -72,6 +72,8 @@ func (f *logFiles) forget(id string) error {
 	return nil
 }
 
+// Logs reads the file assigned to an owned attempt. A runtime response
+// cannot supply an alternate host path.
 func (c *client) Logs(ctx context.Context, id string, opt contract.LogOptions, emit contract.LogSink) error {
 	path := c.files.path(id)
 	if path == "" {

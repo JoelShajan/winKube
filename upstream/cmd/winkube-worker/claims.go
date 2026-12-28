@@ -18,6 +18,8 @@ type reservation struct {
 // still checks the PVC UID and PV binding before exposing a mount.
 type claimTable map[string]reservation
 
+// Reserve all claims together. ReadWriteOnce permits multiple Pods on one
+// node, but a second node must wait for the first node to release its claim.
 func (table claimTable) reserve(p *v1.Pod) bool {
 	uid := string(p.UID)
 	if existing, ok := table[uid]; ok {

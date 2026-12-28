@@ -1,3 +1,6 @@
+// Package docker implements the worker's CRI subset over a local Docker
+// engine. The adapter owns all Docker API calls and scopes workload objects
+// to a lab using the identity derived from its certificate authority.
 package docker
 
 import (
@@ -46,8 +49,9 @@ type dockerRuntime struct {
 	owner  string
 }
 
-// Resolve the user's desktop context once. Only a local named pipe can serve
-// ports on this Windows host. Never fall back to a network Docker endpoint.
+// New creates a lab-scoped provider for the selected Docker context.
+// Only a local named pipe can serve ports on this Windows host. Never
+// fall back to a network endpoint. The caller must close the provider.
 func New(ctx context.Context, owner string, logMiB int) (*contract.Provider, error) {
 	endpoint := os.Getenv("DOCKER_HOST")
 	if endpoint == "" || os.Getenv("DOCKER_CONTEXT") != "" {
@@ -128,6 +132,7 @@ func (d *dockerRuntime) call(ctx context.Context, method, path string, body, res
 	return json.NewDecoder(rc).Decode(result)
 }
 
+// Check verifies that the configured daemon runs Linux containers.
 func (d *dockerRuntime) Check(ctx context.Context) error {
 	var info struct{ Os string }
 	if err := d.call(ctx, "GET", "/version", nil, &info); err != nil {
@@ -139,15 +144,20 @@ func (d *dockerRuntime) Check(ctx context.Context) error {
 	return nil
 }
 
+// Capabilities reports the operations implemented by this adapter.
 func (d *dockerRuntime) Capabilities() contract.Features { return Features() }
 
 // Features describes the adapter, independent of daemon availability.
 func Features() contract.Features {
 	return contract.Features{InteractiveExec: true, NetworkPolicy: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
+
+// Version reports the adapter's CRI contract and Docker API version.
 func (d *dockerRuntime) Version(context.Context, *cri.VersionRequest) (*cri.VersionResponse, error) {
 	return &cri.VersionResponse{Version: "0.1.0", RuntimeName: "docker", RuntimeVersion: "1.47", RuntimeApiVersion: "v1"}, nil
 }
+
+// Status reports readiness after a successful Linux engine check.
 func (d *dockerRuntime) Status(ctx context.Context, _ *cri.StatusRequest) (*cri.StatusResponse, error) {
 	if err := d.Check(ctx); err != nil {
 		return nil, err

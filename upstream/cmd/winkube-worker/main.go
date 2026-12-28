@@ -1,3 +1,6 @@
+// Command winkube-worker reconciles Pods assigned to local Kubernetes Nodes.
+// It translates Pod specs into CRI requests and serves authenticated kubelet
+// endpoints on loopback. Each worker uses its own Node credentials.
 package main
 
 import (

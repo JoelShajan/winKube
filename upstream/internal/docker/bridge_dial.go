@@ -16,6 +16,7 @@ type bridgeConn struct {
 	cancel context.CancelFunc
 }
 
+// Close cancels the relay and closes the underlying connection.
 func (c *bridgeConn) Close() error { c.cancel(); return c.Conn.Close() }
 
 // Port-forward and probes travel through a Docker exec stream in the

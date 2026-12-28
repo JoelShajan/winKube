@@ -1,6 +1,6 @@
 # Logs and events
 
-Use the [quick start](quick-start.md) to select the lab and connect kubectl. The examples use the default namespace. For a portable installation, run the executables from the extracted folder with the `.\` prefix.
+Use the [quick start](quick-start.md) to connect kubectl to the default lab. The examples use the default namespace. For a named lab, replace `default` after `--cluster` with the lab name and use its kubeconfig. For a portable installation, run the executables from the extracted folder with the `.\` prefix.
 
 ## Find out why a container restarted
 
@@ -38,20 +38,20 @@ Press Ctrl+C to stop following. To start at an absolute time, use `--since-time`
 ## Check the Windows components
 
 ```powershell
-winkube logs winkube-worker --tail 30
-winkube logs kube-apiserver --previous --tail 30
+winkube --cluster default logs winkube-worker --tail 30
+winkube --cluster default logs kube-apiserver --previous --tail 30
 ```
 
-Component logs stay in the private lab directory. Use `--previous` for the last rotation or previous session. Worker lifecycle entries contain a Pod UID, container name and zero-based attempt number.
+Component logs stay in the private lab directory. Use `--previous` for the last rotation or previous session. The previous log exists only after a rotation or restart. Worker lifecycle entries contain a Pod UID, container name and zero-based attempt number.
 
 ## Collect a diagnostic report
 
 ```powershell
-winkube diagnose
-winkube diagnose --output report.json
+winkube --cluster default diagnose
+winkube --cluster default diagnose --output report.json
 ```
 
-The command selects the current lab. Use `winkube --cluster lab-name diagnose` to select another. The report includes installed components, log sizes and API readiness. A running API adds node status, Pod counts, restarts and warning counts. A null section means the data was unavailable. The command refuses to overwrite an existing file.
+The first command prints JSON. The second writes it to a new file. The report includes installed components, log sizes and API readiness. A running API adds node status, Pod counts, restarts and warning counts. A null section means the data was unavailable. The command refuses to overwrite an existing file.
 
 The report omits workload output, names of Pods and namespaces, free-text messages, local paths and credentials. Review the report before sharing it. Raw component and application logs can contain sensitive data.
 

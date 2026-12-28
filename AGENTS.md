@@ -1,6 +1,6 @@
 # winKube project instructions
 
-## User preferences
+## Writing and code review
 
 - Use plain technical English. Follow ASD-STE100 for about 80% of the prose. Preserve exact technical names.
 - Use short sentences and active verbs. Give one instruction per step.
@@ -17,10 +17,11 @@ Run the packaged Docker workload suite on an isolated Windows profile. Keep user
 
 ## Development
 
-- Follow [the release plan](ROADMAP.md). Complete multi-node support in 0.8.x. Stay on 0.9.x through the public preview. Wait for the owner's go-ahead before changing visibility or moving to 1.0.0.
-- Commit and push each verified milestone to the private GitHub repository. Review the diff before each push. The owner has paused the Windows and Website workflows. Run all checks locally as described in CONTRIBUTING.md until the owner restores hosted checks. Keep the workflows disabled during the pause. Publish only verified private previews and report the package registry status separately.
+- Follow [the release plan](ROADMAP.md). Stay on 0.9.x for the public preview. The owner decides when to move to 1.0.0.
+- Commit and push each verified milestone to GitHub. Review the diff before each push. The owner has paused the Windows and Website workflows. Run all checks locally as described in CONTRIBUTING.md until the owner restores hosted checks. Keep the workflows disabled during the pause. Publish only verified prereleases and report the package registry status separately.
 - Keep the website in this repository. Do not enable Pages or publish to a public registry without the user's approval.
 
+- Follow the code documentation guidance in CONTRIBUTING.md. Keep package contracts and safety comments current when behavior changes.
 - Use stable Rust and Cargo conventions. Keep Cargo.lock and the upstream Go module checksums under version control.
 - Keep dependencies small. Document any upstream patch, its version and a removal condition.
 - Isolate unsafe code. Document each safety invariant. Check all OS errors that affect correctness.

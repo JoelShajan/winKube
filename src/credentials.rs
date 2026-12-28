@@ -1,3 +1,6 @@
+//! Issue local identities for separate trust domains. Keep issuer keys in memory
+//! and publish the completed credentials with the lab directory lock held.
+
 use anyhow::Result;
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose as Usage, IsCa, Issuer,
@@ -48,6 +51,8 @@ impl<'a> Authority<'a> {
     }
 }
 
+/// Writes first-use credentials into a private staging directory.
+/// The caller publishes the directory only after this function succeeds.
 pub fn generate(dir: &Path, endpoint: &str) -> Result<()> {
     let port = endpoint
         .rsplit_once(':')
@@ -240,8 +245,8 @@ pub fn worker_group(pki: &Path, count: u32) -> Result<()> {
     Ok(())
 }
 
-// Reserve the lower /24 for virtual Services. A provider can use the
-// adjacent /24 for workload addresses without sharing service addresses.
+/// Returns the Service CIDR and the first Service address for this API port.
+/// The adjacent subnet remains available for workload traffic.
 pub fn service_range(port: u16) -> (String, String) {
     let slot = port % 16384;
     let prefix = format!("10.{}.{}", 128 + slot / 128, (slot % 128) * 2);

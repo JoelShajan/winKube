@@ -1,6 +1,6 @@
-# Public preview review
+# Stress and security review
 
-Run this review at the end of 0.9.x, while the candidate is private. It is a publication decision, with no separate version. Use the same signed-off commit and checksums for testing and publication. If a finding requires changes, issue a patch, retest the affected components and repeat the release checks. The repository owner decides when to go public.
+Run the full review at the end of 0.9.x. The [v0.9.2 report](candidate.md) records the smaller set of checks for the first public candidate. Keep sensitive findings private. This review has no separate version. Use the same signed-off commit and checksums for testing and publication. If a finding requires changes, issue a patch, retest the affected components and repeat the release checks. The repository owner decides when to release 1.0.0.
 
 ## Test setup
 
@@ -26,7 +26,7 @@ Assign separate reviewers to each trust boundary. Give an independent review age
 
 Record latency distributions, throughput, CPU time, memory, open handles, failures, recovery times and remaining resources. Separate mock results from workloads on real hosts. Include repeated runs and a sustained run. Document each finding with its impact, reproduction in an isolated fixture, fix and regression check. Stop publication for unresolved privilege escalation, credential exposure or data loss.
 
-Prepare a sanitized report with the exact candidate digest and known limitations. Remove all fixtures and verify the baseline inventory. Obtain the owner's decision before changing visibility.
+Prepare a sanitized report with the exact candidate digest and known limitations. Remove all fixtures and verify the baseline inventory. Obtain the owner's decision before the stable release.
 
 ## Earlier exploratory measurement
 

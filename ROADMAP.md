@@ -19,11 +19,11 @@
 
 Use the upstream Kubernetes node model as the target for 0.9.3. Run an independent worker and runtime on each host. Give each worker its own credentials, heartbeat and capacity report. Test network partitions and storage ownership before claiming distributed support. Keep the single-PC lab available for learning.
 
-## Before public release
+## Public candidate and remaining review
 
-Keep the preview on 0.9.x. Review the exact candidate against the [stress and security test plan](docs/preview-review.md). Include simulated dependencies, failure injection and independent adversarial reviews across all components. This review has no version number. Create a new patch release only if findings require changes. Repeat the affected checks on that build.
+[v0.9.2](docs/candidate.md) is the first public release candidate for local development. Keep the preview on 0.9.x. Complete the [stress and security test plan](docs/preview-review.md) before the stable release. Include simulated dependencies, failure injection and independent adversarial reviews across all components. This review has no version number. Create a new patch release only if findings require changes. Repeat the affected checks on that build.
 
-Review the repository history, release assets and installation instructions before changing visibility. The owner makes the publication decision. Collect feedback on the public preview and use further 0.9.x releases for fixes.
+Review the release assets and installation instructions for each candidate. Collect feedback on the public preview and use further 0.9.x releases for fixes.
 
 ## 1.0.0 · Stable release
 

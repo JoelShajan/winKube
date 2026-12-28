@@ -12,6 +12,8 @@ import (
 // pool for the engine and local service frontends.
 const podCeiling = 110
 
+// Capacity derives CPU and memory from the engine. Reserve addresses in
+// the Pod allocation pool for the bridge and local Service frontends.
 func (d *dockerRuntime) Capacity(ctx context.Context) (contract.Capacity, error) {
 	var info struct {
 		NCPU, MemTotal                      int64

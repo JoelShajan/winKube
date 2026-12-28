@@ -23,7 +23,7 @@ The default API address is `https://127.0.0.1:16443`. If you use a named lab, su
 | A binary is missing | Extract the full release into a new folder. Keep executables from the same release together. |
 | A loopback port is unavailable | Check the port owner with the command below. Use a separate named lab if another application needs the port. |
 | The API does not become ready | Read the API and etcd logs. Check the first error before restarting. |
-| External CRI startup fails | Run `winkube --cluster lab capabilities --engine cri`. Check both pipe names, the pipe permissions and the [runtime requirements](external-cri.md). |
+| External CRI startup fails | Run `winkube --cluster lab capabilities --engine cri` with your CRI profile name in place of `lab`. Check both pipe names, the pipe permissions and the [runtime requirements](external-cri.md). |
 | `down` cannot reach the CRI runtime | Restore the original runtime pipe and retry. Keep the profile and its `worker.session` file until cleanup succeeds. |
 | The worker cannot reach Docker | Start Docker Desktop in Linux mode. Use `docker context show` to confirm the selected context. Check the server with `docker version`. |
 
@@ -51,12 +51,12 @@ Check the container state and the Events section. Logs become available when the
 | Observation | What to check |
 |---|---|
 | No nodes | Start the worker with `winkube --cluster default up --engine docker`. The `hello` command only runs a one-use test. |
-| `FailedScheduling` | Compare the [effective request](scheduling.md) with `winkube resources`. Check the Pod slot count, node selectors, affinity and taints. |
+| `FailedScheduling` | Compare the [effective request](scheduling.md) with `winkube --cluster default resources`. Check the Pod slot count, node selectors, affinity and taints. |
 | `FailedAdmission` | The assigned Pod could not fit. Check for a direct `spec.nodeName` assignment. Adjust the request or free capacity and recreate the Pod. |
-| Node shows Maintenance | Run `winkube node start <name>` in the selected lab. A deliberate stop survives a cluster restart. |
+| Node shows Maintenance | Run `winkube --cluster default node list`. To resume scheduling, run `winkube --cluster default node start <name>` with the stopped node's name. A deliberate stop survives a cluster restart. |
 | Drain did not complete | Read the kubectl error. Check unmanaged Pods, local scratch data and disruption budgets. A failed drain can leave the node cordoned. |
 | ReadWriteOnce claim in use | Check assignments with `kubectl get pods -o wide`. The new node must wait for the existing user of the volume to release it. |
-| Node is NotReady | Check `kubectl describe node winkube-local` and the worker log. Verify engine availability and support for CPU quotas, shares and memory limits. |
+| Node is NotReady | Find the affected node with `kubectl get nodes`. Run `kubectl describe node <name>` and check the worker log. Verify engine availability and support for CPU quotas, shares and memory limits. |
 | Image pull failure | Check the exact tag or digest, credentials and registry connectivity. For `Never`, run `docker image inspect <image>` in the selected context. |
 | Missing ConfigMap or Secret | Verify the object name, namespace and referenced key. Use `kubectl get configmaps,secrets` to list names. |
 | Pod stays in Init | Run `kubectl describe pod <name>`. Check `kubectl logs <name> -c <init-name>` for the first incomplete step. |
@@ -91,8 +91,8 @@ Run `kubectl get pods -o wide` and `kubectl get endpointslices`. A Service needs
 
 ## Stop or reset a lab
 
-`winkube --cluster default down` stops the lab and keeps its database. If cleanup fails, reconnect to the original Docker engine and repeat the command.
+`winkube --cluster default down` stops the lab and keeps its database. If cleanup fails, reconnect to the original runtime and repeat the command.
 
-Use `winkube --cluster default reset --yes` only to start over. Stop the lab first. Reset archives the previous database in the state directory. The next start uses an empty database.
+Use `winkube --cluster default reset --yes` only to start over. Back up any persistent data first. Remove unwanted claims while the worker is running and check the [storage retention rules](pods.md#storage-limits). Then stop the lab. Reset archives the previous database in the state directory. It can leave Docker volumes behind. The next start uses an empty database.
 
 Keep kubeconfig files and cluster keys private. Remove credentials and application data from diagnostic output before sharing it.

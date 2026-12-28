@@ -28,6 +28,8 @@ var codecs = func() serializer.CodecFactory {
 	return serializer.NewCodecFactory(scheme)
 }()
 
+// Server builds the authenticated metrics API handler. The worker supplies
+// the loopback listener and serving certificate.
 func (c *Collector) Server() (*http.Server, error) {
 	data, err := os.ReadFile("pki/metrics/ca.crt")
 	if err != nil {

@@ -1,3 +1,5 @@
+//! Resolve per-user profiles and validate their loopback ports and resource limits.
+
 use crate::{cluster::Cluster, components::PORTS};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -25,6 +27,7 @@ pub struct NodeBudget {
 }
 
 impl NodeBudget {
+    /// Returns the configured local worker count, defaulting to one.
     pub fn count(self) -> u32 {
         self.nodes.unwrap_or(1)
     }
@@ -33,6 +36,7 @@ impl NodeBudget {
         *self == Self::default()
     }
 
+    /// Builds worker flags from the supplied scheduling limits.
     pub fn arguments(self) -> impl Iterator<Item = String> {
         [
             ("nodes", self.nodes),
@@ -45,6 +49,7 @@ impl NodeBudget {
     }
 }
 
+/// Profile creation options shared by argument parsing and validation.
 #[derive(clap::Args)]
 pub struct Create {
     name: String,
@@ -69,6 +74,8 @@ pub struct Create {
     cri: crate::worker::CriConfig,
 }
 
+/// Persistent lab settings. An existing profile must agree with the API
+/// address in its administrator kubeconfig.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
@@ -103,13 +110,17 @@ impl Default for Profile {
 }
 
 impl Profile {
+    /// Returns ports in the same order as the default component port table.
     pub fn ports(&self) -> [u16; 3] {
         [self.api_port, self.etcd_port, self.peer_port]
     }
+    /// Returns the HTTPS loopback address used in this profile’s kubeconfigs.
     pub fn endpoint(&self) -> String {
         format!("https://127.0.0.1:{}", self.api_port)
     }
 
+    /// Loads and validates an existing profile. Labs without a profile file use
+    /// the original default settings.
     pub fn load(dir: &Path) -> Result<Self> {
         let path = dir.join("cluster.toml");
         if !path.try_exists()? {
@@ -193,6 +204,8 @@ fn current() -> Result<String> {
     }
 }
 
+/// Returns the state path and whether it belongs to the default lab.
+/// An explicit name takes precedence over the stored selection.
 pub fn resolve(name: Option<String>) -> Result<(PathBuf, bool)> {
     let name = match name {
         Some(v) => v,
@@ -210,6 +223,7 @@ pub fn resolve(name: Option<String>) -> Result<(PathBuf, bool)> {
     Ok((path, false))
 }
 
+/// Publishes the selected profile by renaming a completed temporary file.
 pub fn select(name: String) -> Result<()> {
     resolve(Some(name.clone()))?;
     let root = root()?;
@@ -237,6 +251,7 @@ fn profiles() -> Result<Vec<(String, Profile)>> {
     Ok(all)
 }
 
+/// Lists available profiles and marks the current selection.
 pub fn list() -> Result<()> {
     let current = current()?;
     for (name, cfg) in profiles()? {
@@ -246,6 +261,7 @@ pub fn list() -> Result<()> {
     Ok(())
 }
 
+/// Initializes a named lab and its credentials without changing the selection.
 pub fn create(options: &Create) -> Result<()> {
     let name = &options.name;
     valid_name(name)?;

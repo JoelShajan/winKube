@@ -108,9 +108,12 @@ func run() (err error) {
 	return ctx.Err()
 }
 
+// Version identifies the test server independently of its backing engine.
 func (s *server) Version(context.Context, *cri.VersionRequest) (*cri.VersionResponse, error) {
 	return &cri.VersionResponse{Version: "0.1.0", RuntimeName: "pipe-lab", RuntimeVersion: "1.0", RuntimeApiVersion: "v1"}, nil
 }
+
+// Status advertises the handler checked on every sandbox request.
 func (s *server) Status(ctx context.Context, r *cri.StatusRequest) (*cri.StatusResponse, error) {
 	out, err := s.backend.Runtime.Status(ctx, r)
 	if err == nil {
@@ -118,6 +121,8 @@ func (s *server) Status(ctx context.Context, r *cri.StatusRequest) (*cri.StatusR
 	}
 	return out, err
 }
+
+// RunPodSandbox checks the selected handler, lab identity and log directory.
 func (s *server) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest) (*cri.RunPodSandboxResponse, error) {
 	cfg := r.Config
 	if r.RuntimeHandler != "lab" || cfg.GetLabels()[contract.Cluster] != s.owner || len(cfg.PortMappings) != 0 || !strings.EqualFold(cfg.LogDirectory, s.dir) {
@@ -125,6 +130,8 @@ func (s *server) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest)
 	}
 	return s.backend.Runtime.RunPodSandbox(ctx, r)
 }
+
+// PodSandboxStatus exposes the sandbox address through the standard CRI field.
 func (s *server) PodSandboxStatus(ctx context.Context, r *cri.PodSandboxStatusRequest) (*cri.PodSandboxStatusResponse, error) {
 	uid := r.PodSandboxId
 	items, err := s.backend.Runtime.ListContainers(ctx, &cri.ListContainersRequest{Filter: &cri.ContainerFilter{PodSandboxId: uid}})
@@ -139,6 +146,8 @@ func (s *server) PodSandboxStatus(ctx context.Context, r *cri.PodSandboxStatusRe
 	}
 	return &cri.PodSandboxStatusResponse{Status: &cri.PodSandboxStatus{Id: uid, Metadata: &cri.PodSandboxMetadata{Uid: uid}, Labels: map[string]string{contract.PodUID: uid, contract.Cluster: s.owner}, State: cri.PodSandboxState_SANDBOX_READY, Network: &cri.PodSandboxNetworkStatus{Ip: ip}}}, nil
 }
+
+// ListContainers strips Docker annotations so the client must query sandbox status.
 func (s *server) ListContainers(ctx context.Context, r *cri.ListContainersRequest) (*cri.ListContainersResponse, error) {
 	out, err := s.backend.Runtime.ListContainers(ctx, r)
 	if err != nil {
@@ -150,6 +159,7 @@ func (s *server) ListContainers(ctx context.Context, r *cri.ListContainersReques
 	return out, nil
 }
 
+// CreateContainer validates the image handler and stores the assigned log path.
 func (s *server) CreateContainer(ctx context.Context, r *cri.CreateContainerRequest) (*cri.CreateContainerResponse, error) {
 	cfg := r.Config
 	sc := cfg.GetLinux().GetSecurityContext()
@@ -163,6 +173,7 @@ func (s *server) CreateContainer(ctx context.Context, r *cri.CreateContainerRequ
 	return out, err
 }
 
+// StartContainer copies engine output to a CRI file until the stream ends.
 func (s *server) StartContainer(ctx context.Context, r *cri.StartContainerRequest) (*cri.StartContainerResponse, error) {
 	path, ok := s.paths.LoadAndDelete(r.ContainerId)
 	if !ok {
@@ -193,34 +204,42 @@ func (s *server) StartContainer(ctx context.Context, r *cri.StartContainerReques
 	return out, nil
 }
 
+// ListPodSandbox forwards discovery to the lab-scoped runtime.
 func (s *server) ListPodSandbox(ctx context.Context, r *cri.ListPodSandboxRequest) (*cri.ListPodSandboxResponse, error) {
 	return s.backend.Runtime.ListPodSandbox(ctx, r)
 }
 
+// StopPodSandbox forwards the requested sandbox ID without translation.
 func (s *server) StopPodSandbox(ctx context.Context, r *cri.StopPodSandboxRequest) (*cri.StopPodSandboxResponse, error) {
 	return s.backend.Runtime.StopPodSandbox(ctx, r)
 }
 
+// RemovePodSandbox lets the backing runtime release shared resources.
 func (s *server) RemovePodSandbox(ctx context.Context, r *cri.RemovePodSandboxRequest) (*cri.RemovePodSandboxResponse, error) {
 	return s.backend.Runtime.RemovePodSandbox(ctx, r)
 }
 
+// StopContainer preserves the worker's termination timeout.
 func (s *server) StopContainer(ctx context.Context, r *cri.StopContainerRequest) (*cri.StopContainerResponse, error) {
 	return s.backend.Runtime.StopContainer(ctx, r)
 }
 
+// RemoveContainer forwards removal to the owning runtime.
 func (s *server) RemoveContainer(ctx context.Context, r *cri.RemoveContainerRequest) (*cri.RemoveContainerResponse, error) {
 	return s.backend.Runtime.RemoveContainer(ctx, r)
 }
 
+// ContainerStatus returns the backing engine's exit information.
 func (s *server) ContainerStatus(ctx context.Context, r *cri.ContainerStatusRequest) (*cri.ContainerStatusResponse, error) {
 	return s.backend.Runtime.ContainerStatus(ctx, r)
 }
 
+// ExecSync forwards probe and non-interactive exec requests.
 func (s *server) ExecSync(ctx context.Context, r *cri.ExecSyncRequest) (*cri.ExecSyncResponse, error) {
 	return s.backend.Runtime.ExecSync(ctx, r)
 }
 
+// ContainerStats returns NotFound for unknown IDs, including capability probes.
 func (s *server) ContainerStats(ctx context.Context, r *cri.ContainerStatsRequest) (*cri.ContainerStatsResponse, error) {
 	items, err := s.backend.Runtime.ListContainers(ctx, &cri.ListContainersRequest{Filter: &cri.ContainerFilter{Id: r.ContainerId}})
 	if err != nil {
@@ -232,10 +251,12 @@ func (s *server) ContainerStats(ctx context.Context, r *cri.ContainerStatsReques
 	return s.backend.Runtime.ContainerStats(ctx, r)
 }
 
+// PullImage accepts requests on the separate image service pipe.
 func (s *server) PullImage(ctx context.Context, r *cri.PullImageRequest) (*cri.PullImageResponse, error) {
 	return s.backend.Images.PullImage(ctx, r)
 }
 
+// ImageStatus checks the backing image store without pulling an image.
 func (s *server) ImageStatus(ctx context.Context, r *cri.ImageStatusRequest) (*cri.ImageStatusResponse, error) {
 	return s.backend.Images.ImageStatus(ctx, r)
 }

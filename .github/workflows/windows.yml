@@ -70,10 +70,10 @@ jobs:
       - name: Check worker formatting and runtime contracts
         working-directory: upstream
         run: |
-          if (gofmt -l cmd internal) { throw 'Run gofmt on the worker.' }
-          go test -trimpath -mod=readonly -count=1 ./cmd/... ./internal/...
+          if (gofmt -l cmd internal test) { throw 'Run gofmt on the worker.' }
+          go test -trimpath -mod=readonly -count=1 ./cmd/... ./internal/... ./test/...
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go vet -mod=readonly ./cmd/... ./internal/...
+          go vet -mod=readonly ./cmd/... ./internal/... ./test/...
       - name: Compile native binaries
         run: ./scripts/build.ps1
       - name: Verify authentication, reconciliation, scheduling and recovery

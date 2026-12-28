@@ -150,6 +150,8 @@ func (w *worker) volumes(ctx context.Context, p *v1.Pod, c v1.Container) (map[st
 	return result, nil
 }
 
+// Resolve the image registry before selecting credentials. A Pod can name
+// multiple Secrets, each scoped to a different registry or repository.
 func (w *worker) auth(ctx context.Context, p *v1.Pod, image string) (*cri.AuthConfig, error) {
 	repo, _, registry, err := contract.Image(image)
 	if err != nil {

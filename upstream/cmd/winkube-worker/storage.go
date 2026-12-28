@@ -102,6 +102,8 @@ func managedPV(v *v1.PersistentVolume) bool {
 		len(s.AccessModes) == 1 && s.AccessModes[0] == v1.ReadWriteOnce
 }
 
+// Verify both sides of the binding. A new claim can reuse an old name but
+// must never inherit the previous claim’s backing volume by name alone.
 func (w *worker) claim(ctx context.Context, ns, name string) (string, error) {
 	c, err := w.client.PersistentVolumeClaims(ns).Get(ctx, name, meta.GetOptions{})
 	if err != nil || !supportedClaim(c) || c.DeletionTimestamp != nil || c.Status.Phase != v1.ClaimBound || c.Spec.VolumeName != "pvc-"+string(c.UID) {

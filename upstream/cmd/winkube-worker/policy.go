@@ -115,6 +115,8 @@ func (i policyInventory) rules(subject *v1.Pod, ingress bool, peers []netv1.Netw
 	}
 }
 
+// Combine the allow rules from all policies that select a Pod. Selection alone
+// isolates the affected direction, even if no rule grants access.
 func (i policyInventory) compile(policies []netv1.NetworkPolicy) map[string]network.Policy {
 	results := map[string]network.Policy{}
 	for _, policy := range policies {

@@ -46,7 +46,7 @@ To use the examples without a checkout, save [web.yaml](examples/web.yaml) and [
    kubectl delete -f docs/examples/web.yaml
    ```
 
-Port forwarding connects to one Pod. Start the command again if Kubernetes replaces that Pod.
+Port forwarding connects to one Pod. Start the command again if Kubernetes replaces that Pod. To reach a stable address from another Pod, use a [Service](networking.md).
 
 ## Run a Job
 
@@ -109,13 +109,15 @@ Declare each TCP port you want to forward. For example, `18080:8000` maps local 
 
 Use per-container resource settings. See [resource requests and scheduling](scheduling.md) for init container accounting and examples of Pods waiting for capacity.
 
-For a single container with no init steps or declared ports, the Docker adapter uses TCP ports exposed by the image. A network probe can also supply a port. Explicitly declare every port you need. The Docker worker uses an internal stream for port forwarding and probes. HTTP, TCP and command probes are available. Use a readiness check that tests application behavior when a TCP connection alone is insufficient.
+For a single container with no init steps or declared ports, the Docker adapter can use TCP ports exposed by the image. A network probe can also supply a port. For predictable forwarding, declare the ports explicitly. The Docker worker supports HTTP, TCP and command probes. Use an HTTP or command probe when opening a connection alone cannot verify application health.
 
 ## Configuration and storage
 
 Use `envFrom` for a whole ConfigMap or Secret. A key reference selects one value. Use a namespace-local `kubernetes.io/dockerconfigjson` Secret under `imagePullSecrets` for a private registry. The worker selects the matching registry host. Keep credentials out of manifests and use only test data.
 
-Mount a ConfigMap or Secret as a read-only directory. These projections take a snapshot when a container starts. Replace the Pod to refresh the files. File selection and `subPath` mounts are unsupported. An ordinary disk-backed `emptyDir` survives a container restart within a running lab. Pod deletion and cluster shutdown remove the volume. The worker omits the automatically injected service account credential.
+Mount a ConfigMap or Secret as a read-only directory. These projections take a snapshot when a container starts. Replace the Pod to refresh the files. File selection and `subPath` mounts are unsupported. The worker omits the automatically injected service account credential.
+
+An ordinary disk-backed `emptyDir` survives a container restart within a running lab. Pod deletion and cluster shutdown remove the volume. Use a [local persistent volume claim](pods.md) to keep files across Pod replacements and lab restarts.
 
 ## Compatibility checks
 
@@ -123,6 +125,10 @@ The Windows test suite ran Nginx, Apache HTTP Server, Redis, PostgreSQL, MySQL, 
 
 ## Scope
 
-See [multi-container Pods](pods.md) for init steps and shared files. Run `winkube capabilities` to see the provider features. Use regular containers for long-running companions. Restartable init containers, privileged workloads and host paths are unsupported. See [networking](networking.md) for Pod IPs, Services and DNS. The Docker worker uses Linux x64 images and accepts up to 64 TCP port declarations for forwarding. Use HTTP, TCP or exec probes. HTTPS and gRPC probes are outside this release. Use `kubectl logs` for current output. Add `--previous` to read the [last attempt](logging.md) after a container restart in the same Pod.
+Run `winkube --cluster default capabilities --engine docker` to inspect Docker features. For another provider, see [External CRI](external-cri.md).
+
+- Use [ordinary init containers](pods.md) for setup and regular containers for long-running companions. Restartable init containers, privileged workloads and host paths are unsupported.
+- The Docker worker uses Linux x64 images and accepts up to 64 TCP port declarations for forwarding. HTTPS and gRPC probes are outside this release.
+- Use `kubectl logs` for current output. Add `--previous` to read the [last attempt](logging.md) after a container restart in the same Pod.
 
 See [Troubleshooting](troubleshooting.md) if a Pod stays Pending or never becomes ready.

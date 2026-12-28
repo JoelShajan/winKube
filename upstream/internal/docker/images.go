@@ -27,6 +27,7 @@ func (d *dockerRuntime) inspectImage(ctx context.Context, ref string) (imageInfo
 	return i, err
 }
 
+// ImageStatus reports a cache miss when only the image index remains.
 func (d *dockerRuntime) ImageStatus(ctx context.Context, r *cri.ImageStatusRequest) (*cri.ImageStatusResponse, error) {
 	i, err := d.inspectImage(ctx, r.Image.Image)
 	if errors.Is(err, errMissing) {
@@ -42,6 +43,7 @@ func (d *dockerRuntime) ImageStatus(ctx context.Context, r *cri.ImageStatusReque
 	return &cri.ImageStatusResponse{Image: &cri.Image{Id: i.ID, Size: i.Size}}, nil
 }
 
+// PullImage fetches the requested Linux image with the supplied registry identity.
 func (d *dockerRuntime) PullImage(ctx context.Context, r *cri.PullImageRequest) (*cri.PullImageResponse, error) {
 	repo, tag, _, err := contract.Image(r.Image.Image)
 	if err != nil {

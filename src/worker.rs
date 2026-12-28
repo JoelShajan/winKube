@@ -1,12 +1,16 @@
+//! Select the workload provider and retain the connection needed for cleanup.
+
 use crate::{components::Component, lifecycle::Lab};
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path, process::Command};
 
+/// Worker executable. The selected backend supplies its arguments at startup.
 pub const COMPONENT: Component = Component {
     name: "winkube-worker",
     args: &[],
 };
 
+/// Runtime selection shared by the CLI and the saved worker session.
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 pub enum Backend {
     Docker,
@@ -15,6 +19,7 @@ pub enum Backend {
 }
 
 impl Backend {
+    /// Returns the stable identifier used by the worker and its session file.
     pub fn name(self) -> &'static str {
         match self {
             Self::Docker => "docker",
@@ -23,6 +28,7 @@ impl Backend {
     }
 }
 
+/// Profile settings persisted separately from the active cleanup session.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, clap::Args)]
 #[serde(deny_unknown_fields)]
 pub struct CriConfig {
@@ -53,12 +59,14 @@ fn local_pipe(s: &str) -> bool {
 }
 
 impl CriConfig {
+    /// Reports whether the profile omits all external runtime settings.
     pub fn empty(&self) -> bool {
         self.cri_endpoint.is_none()
             && self.cri_image_endpoint.is_none()
             && self.cri_handler.is_none()
     }
 
+    /// Validates local endpoints and requires an explicit scheduling budget for CRI.
     pub fn validate(&self, budget: &crate::profile::NodeBudget) -> Result<()> {
         if self.empty() {
             return Ok(());
@@ -105,6 +113,8 @@ impl CriConfig {
     }
 }
 
+/// Reads the last recorded provider. A session can outlive the worker if
+/// runtime cleanup needs another attempt.
 pub fn active(dir: &Path) -> Option<Backend> {
     match fs::read_to_string(dir.join("worker.session"))
         .ok()?
@@ -119,6 +129,7 @@ pub fn active(dir: &Path) -> Option<Backend> {
 }
 
 impl Lab {
+    /// Builds provider arguments and checks the selected node topology.
     pub fn runtime_arguments(&self, engine: Backend) -> Result<Vec<String>> {
         let mut args: Vec<_> = self.profile.node.arguments().collect();
         if engine == Backend::Cri {
@@ -131,7 +142,8 @@ impl Lab {
         Ok(args)
     }
 
-    // Keep the original endpoint for recovery even if cluster.toml changes.
+    /// Records the original endpoint before starting the worker. Cleanup must
+    /// reach that endpoint even after the profile changes.
     pub fn save_runtime(&self, engine: Backend) -> Result<()> {
         let mut session = engine.name().to_owned();
         if engine == Backend::Cri {
@@ -144,6 +156,8 @@ impl Lab {
         Ok(())
     }
 
+    /// Runs a short-lived worker operation. Cleanup reads the recorded session
+    /// instead of resolving the current profile again.
     pub fn worker_command(&self, engine: Backend, mode: &str) -> Result<()> {
         let mut cmd = Command::new(self.bin.join("winkube-worker.exe"));
         if self.dir.is_dir() {
@@ -177,6 +191,7 @@ impl Lab {
         Ok(())
     }
 
+    /// Reports scheduler reservations for one node or the complete lab.
     pub fn resources(&self, json: bool, node: Option<&str>) -> Result<()> {
         ensure!(
             self.running()? && self.ready() && active(&self.dir).is_some(),
@@ -202,6 +217,7 @@ impl Lab {
         Ok(())
     }
 
+    /// Clears the session only after the provider removes its owned workloads.
     pub fn cleanup_runtime(&self) -> Result<()> {
         if let Some(engine) = active(&self.dir) {
             self.worker_command(engine, "--cleanup")?;

@@ -1,7 +1,13 @@
+//! Launch arguments for native Kubernetes components. Resolve paths relative to
+//! the locked lab directory so that instances do not share data or credentials.
+
+/// Loopback API endpoint for the default profile.
 pub const API: &str = "https://127.0.0.1:16443";
+/// Default ports in API, etcd client and etcd peer order.
 pub const PORTS: [u16; 3] = [16443, 12379, 12380];
 
 impl crate::profile::Profile {
+    /// Substitutes profile ports into a fixed component argument.
     pub fn render(&self, arg: &str) -> String {
         arg.replace("{api}", &self.api_port.to_string())
             .replace("{etcd}", &self.etcd_port.to_string())
@@ -15,6 +21,7 @@ pub struct Component {
     pub args: &'static [&'static str],
 }
 
+/// Single-member database with separate TLS client and peer listeners.
 pub const ETCD: Component = Component {
     name: "etcd",
     args: &[
@@ -36,6 +43,7 @@ pub const ETCD: Component = Component {
     ],
 };
 
+/// Authenticated API server for this lab and its local etcd member.
 pub const SERVER: Component = Component {
     name: "kube-apiserver",
     args: &[
@@ -59,6 +67,7 @@ pub const SERVER: Component = Component {
     ],
 };
 
+/// Controller manager with a dedicated API identity.
 pub const CONTROLLER: Component = Component {
     name: "kube-controller-manager",
     args: &[
@@ -72,6 +81,7 @@ pub const CONTROLLER: Component = Component {
     ],
 };
 
+/// Upstream scheduler for Pods admitted to the lab.
 pub const SCHEDULER: Component = Component {
     name: "kube-scheduler",
     args: &[
@@ -82,6 +92,7 @@ pub const SCHEDULER: Component = Component {
     ],
 };
 
+/// Control plane in startup order. Stop components in reverse order.
 pub const ALL: [&Component; 4] = [&ETCD, &SERVER, &CONTROLLER, &SCHEDULER];
 
 #[cfg(test)]
