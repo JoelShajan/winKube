@@ -27,6 +27,7 @@ const (
 )
 
 type dockerRuntime struct {
+	logMiB int
 	bridge *bridge
 	cri.UnimplementedRuntimeServiceServer
 	cri.UnimplementedImageServiceServer
@@ -46,7 +47,7 @@ type dockerRuntime struct {
 
 // Resolve the user's desktop context once. Only a local named pipe can serve
 // ports on this Windows host. Never fall back to a network Docker endpoint.
-func New(ctx context.Context, owner string) (*contract.Provider, error) {
+func New(ctx context.Context, owner string, logMiB int) (*contract.Provider, error) {
 	endpoint := os.Getenv("DOCKER_HOST")
 	if endpoint == "" || os.Getenv("DOCKER_CONTEXT") != "" {
 		out, err := exec.CommandContext(ctx, "docker.exe", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").Output()
@@ -65,7 +66,10 @@ func New(ctx context.Context, owner string) (*contract.Provider, error) {
 		},
 		ResponseHeaderTimeout: 2 * time.Minute,
 	}
-	d := &dockerRuntime{pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
+	if logMiB < 1 || logMiB > 256 {
+		return nil, errors.New("log size out of range")
+	}
+	d := &dockerRuntime{logMiB: logMiB, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
 	return contract.Local(d, d, d)
 }
 

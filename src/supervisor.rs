@@ -38,6 +38,19 @@ impl Supervisor {
             .map(|arg| self.lab.profile.render(arg))
             .collect();
         if name == SERVER.name {
+            if self.lab.profile.audit {
+                fs::write(
+                    self.lab.dir.join("audit-policy.yaml"),
+                    include_str!("audit-policy.yaml"),
+                )?;
+                arguments.extend([
+                    "--audit-policy-file=audit-policy.yaml".to_string(),
+                    "--audit-log-path=audit.log".to_string(),
+                    format!("--audit-log-maxsize={}", self.lab.profile.log_mib),
+                    "--audit-log-maxbackup=1".to_string(),
+                    "--audit-log-mode=batch".to_string(),
+                ]);
+            }
             let path = self.lab.dir.join("pki/service-cidr");
             let cidr = if path.try_exists()? {
                 fs::read_to_string(path)?
@@ -63,6 +76,7 @@ impl Supervisor {
                 arguments.extend([
                     format!("--api={}", self.lab.profile.endpoint()),
                     format!("--engine={}", backend.name()),
+                    format!("--log-mib={}", self.lab.profile.log_mib),
                 ]);
             }
         }

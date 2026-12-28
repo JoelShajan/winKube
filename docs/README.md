@@ -8,16 +8,22 @@ winKube runs a Kubernetes control plane directly on Windows. Use it to test mani
 | Run a web server and forward two ports | [Deploy an application](workloads.md#deploy-an-application) |
 | Share files in a Pod and keep data across restarts | [Multi-container Pods and storage](pods.md) |
 | Connect Pods by Service name | [Networking and DNS](networking.md) |
-| Compare published Linux measurements | [Linux reference data](linux-baseline.md) |
 | Run a task that exits | [Run a Job](workloads.md#run-a-job) |
-| Check startup measurements | [Startup performance](startup.md) |
 | Review permissions and local data handling | [Lab security](security.md) |
-| Implement a runtime provider | [Runtime contract](runtime.md) |
+| Trace a container restart or collect a diagnostic report | [Logs and events](logging.md) |
 | Diagnose a startup or workload failure | [Troubleshooting](troubleshooting.md) |
 
-The [web Deployment](examples/web.yaml) and [batch Job](examples/job.yaml) use standard Kubernetes manifests. Run them in a local lab. Use only trusted images and test data.
+Use trusted images and test data in a local lab.
 
-For build instructions, see [Contributing](../CONTRIBUTING.md). For component boundaries, see [Architecture](../ARCHITECTURE.md).
+## Engineering guides
+
+| Topic | Guide |
+|---|---|
+| Rust and Go responsibilities | [Source guide](source.md) and [language decision](../DECISIONS.md#languages) |
+| Process boundaries and credentials | [Architecture](../ARCHITECTURE.md) |
+| Worker and provider integration | [Runtime contract](runtime.md) |
+| Build and release checks | [Contributing](../CONTRIBUTING.md) |
+| Performance comparisons | [Startup measurements](startup.md) and [Linux reference data](linux-baseline.md) |
 
 ## Further reading
 

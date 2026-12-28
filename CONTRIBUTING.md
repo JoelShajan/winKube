@@ -2,6 +2,8 @@
 
 Use Windows 11 x64 with PowerShell 7. Install stable Rust with the MSVC toolchain, Visual Studio C++ build tools and the Windows SDK. Install Go 1.21 or later with automatic toolchain downloads enabled. The build selects Go 1.26.10.
 
+See the [source guide](docs/source.md) to find the component and tests for a change. [Decision 024](DECISIONS.md#languages) explains the use of both languages.
+
 ## Local checks
 
 Run the following commands from the repository root. The first build needs network access. Stop any local instance before the native test.
@@ -26,9 +28,13 @@ Use the Go toolchain from the build script. In `upstream`, run `go test -mod=rea
 
 Run `./scripts/test-nginx.ps1` on Windows with Docker Desktop in Linux mode. It uses a private profile on ports 18251–18253. It checks rejection of elevated containers, actual container ownership, rollout, HTTP forwarding, logs, scaling, container recovery, cluster restart and cleanup. The fault injection only stops a container whose ID matches the test cluster. Use `-Bin` to test an extracted ZIP. The Windows workflow defines the worker contract checks and the Linux image checks. The combined run requires a Windows host with a Linux engine.
 
-If another build is active, run `./scripts/build.ps1 -OutputName v0.8.0`. Set `$env:WINKUBE_TEST_BIN` to the absolute output directory for the native Rust test and pass `-Bin target/v0.8.0` to the PowerShell tests and package script.
+If another build is active, run `./scripts/build.ps1 -OutputName v0.8.1`. Set `$env:WINKUBE_TEST_BIN` to the absolute output directory for the native Rust test and pass `-Bin target/v0.8.1` to the PowerShell tests and package script.
 
 Run `./scripts/test-workloads.ps1 -Matrix` against the extracted ZIP. It uses a disposable profile on ports 18651–18653. It requires a local Linux x64 Docker engine and downloads several large official images. The script checks the two documented manifests, resource limits, exec, probes, retries, logs and volume lifetimes. Keep production data out of test manifests. See [the worker contract](docs/runtime.md).
+
+## Logging release check
+
+Run `./scripts/test-logging.ps1 -Bin <extracted-folder>` on Windows with the local Linux engine. Keep ports 18870–18872 free. The test checks output from a failed container and its replacement. It verifies byte limits, time filters, event delivery, log rotation and cleanup. A disposable Secret checks that diagnostics and API audit metadata exclude its value.
 
 ## Pod and storage release check
 
@@ -71,7 +77,7 @@ Review README.md, ARCHITECTURE.md and DECISIONS.md every cycle. Change a documen
 
 ### While hosted checks are paused
 
-Run the Rust and Go checks above. Run the image checks in [windows.yml](.github/workflows/windows.yml) with the local Linux engine. Run the Edge checks locally. Use the extracted ZIP for `test-hello.ps1`, `test-nginx.ps1`, `test-workloads.ps1 -Matrix`, `test-pods.ps1` and `test-network.ps1 -Isolation`.
+Run the Rust and Go checks above. Run the image checks in [windows.yml](.github/workflows/windows.yml) with the local Linux engine. Run the Edge checks locally. Use the extracted ZIP for `test-logging.ps1`, `test-hello.ps1`, `test-nginx.ps1`, `test-workloads.ps1 -Matrix`, `test-pods.ps1` and `test-network.ps1 -Isolation`.
 
 Create a private draft preview at the exact tested commit. Use the release notes for that version. Attach the ZIP, installer, NuGet package and SHA256SUMS. Verify all uploaded digests before publishing. Record that verification ran locally. Report registry publication separately from the attached NuGet file.
 

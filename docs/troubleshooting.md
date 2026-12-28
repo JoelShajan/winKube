@@ -44,7 +44,7 @@ kubectl logs $podName --tail=30
 winkube --cluster default logs winkube-worker --tail 30
 ```
 
-Check the container state and the Events section. Logs may be unavailable until the container starts.
+Check the container state and the Events section. Logs become available when the container starts. If it restarts, read the [previous attempt and warning events](logging.md). Run `winkube --cluster default diagnose` to check the lab without collecting application output.
 
 | Observation | What to check |
 |---|---|

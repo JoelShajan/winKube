@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"time"
+
 	v1 "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
-	"time"
 )
 
 // Reconcile one member independently. The caller commits a single Pod status.
@@ -28,6 +29,7 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 		case failure := <-s.pending:
 			s.pending = nil
 			if failure != nil {
+				w.startFailed(p, c, uint32(status.RestartCount), failure)
 				s.backoff(failure.reason, failure.message)
 				return waiting(failure.reason, failure.message)
 			}
@@ -44,6 +46,7 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 		status.ImageID = i.ImageRef
 		status.RestartCount = int32(i.Metadata.Attempt)
 		if prev.Image != "" && prev.Image != c.Image {
+			w.event(p, c, i.Metadata.Attempt, v1.EventTypeNormal, "Killing", "Container image changed")
 			if err := w.remove(ctx, i, 0); err != nil {
 				return prev, err
 			}
@@ -60,7 +63,13 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 			if time.Since(started) > 10*time.Minute {
 				s.failures = 0
 			}
+			unhealthy := s.health.liveness.failed || s.health.startup.failed || s.health.readiness.failed
+			if unhealthy && !s.unhealthy {
+				w.event(p, c, i.Metadata.Attempt, v1.EventTypeWarning, "Unhealthy", verdict.reason+" check failed")
+			}
+			s.unhealthy = unhealthy
 			if verdict.kill {
+				w.event(p, c, i.Metadata.Attempt, v1.EventTypeNormal, "Killing", "Restart required by failed probe")
 				grace := int64(30)
 				if p.Spec.TerminationGracePeriodSeconds != nil {
 					grace = *p.Spec.TerminationGracePeriodSeconds
@@ -90,11 +99,12 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 			status.LastTerminationState.Terminated = s.last
 			return status, nil
 		}
-		if s.last == nil || s.last.ContainerID != status.ContainerID {
+		if s.last == nil || s.last.ContainerID != status.ContainerID || s.failure == nil {
 			s.last = terminated
+			w.event(p, c, i.Metadata.Attempt, v1.EventTypeWarning, "BackOff", fmt.Sprintf("Container exited with code %d. Delaying restart", state.ExitCode))
 			s.backoff("CrashLoopBackOff", fmt.Sprintf("container exited with code %d", state.ExitCode))
 		}
-		if s.failure != nil && time.Now().Before(s.retry) {
+		if !w.archived(s, p, c, i) || (s.failure != nil && time.Now().Before(s.retry)) {
 			return waiting(s.failure.reason, s.failure.message)
 		}
 		if err := w.remove(ctx, i, 0); err != nil {
@@ -113,6 +123,8 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 		return waiting(s.failure.reason, s.failure.message)
 	}
 	s.health = health{}
+	s.unhealthy = false
+	s.archivedID = ""
 	w.launch(s, p.DeepCopy(), c, uint32(status.RestartCount))
 	return waiting("ContainerCreating", "")
 }

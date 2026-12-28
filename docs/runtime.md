@@ -26,6 +26,14 @@ The worker calls Version and Status, ImageStatus and PullImage, sandbox run/list
 
 The standard CRI stream handoff and log-file contract need more integration for an external runtime. For now the worker uses provider extensions to read logs, execute interactive commands, connect to a TCP port and stage files. The Kubernetes API proxy authenticates to the worker with a separate client certificate.
 
+## Container output
+
+Implement `Logs` with the [provider contract](../upstream/internal/contract/provider.go). Authorize the instance ID. Send timestamped stdout and stderr fragments to the sink in order. Include the original newline when present. Keep each fragment within one line. The worker can copy the data before the callback returns.
+
+Use `Tail = -1` for all retained output. Zero starts at the end. Honor the start time and follow flag. Stop on context cancellation or the first sink error. A byte limit can end a follow request even when the container keeps running. Make completed output available until container removal.
+
+The worker writes CRI records for the previous attempt. It owns retention and log selection. A winELF adapter can supply the same records without implementing the Kubernetes HTTP handler or creating Docker log files.
+
 ## Network provider
 
 The optional [network.Provider](../upstream/internal/network/plan.go) interface has no Docker dependency. The worker resolves Kubernetes Services and EndpointSlices into a full snapshot. The provider configures Pod networking and returns Pod addresses through CRI container annotations. The worker publishes these addresses in Pod status.

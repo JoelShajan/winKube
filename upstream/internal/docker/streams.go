@@ -11,8 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
-	"strconv"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
@@ -44,19 +42,6 @@ func (d *dockerRuntime) Dial(ctx context.Context, id string, port int32) (net.Co
 		return d.bridgeDial(ctx, i.NetworkSettings.Networks[d.bridge.name].IPAddress, port)
 	}
 	return nil, errors.New("Pod network not initialized")
-}
-
-func (d *dockerRuntime) Logs(ctx context.Context, id string, o contract.LogOptions, out io.Writer) error {
-	if err := d.authorize(id); err != nil {
-		return err
-	}
-	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "follow": {strconv.FormatBool(o.Follow)}, "tail": {o.Tail}, "timestamps": {strconv.FormatBool(o.Timestamps)}, "since": {strconv.FormatInt(o.Since, 10)}}
-	rc, err := d.request(ctx, "GET", "/containers/"+id+"/logs?"+q.Encode(), nil)
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-	return copyFrames(out, out, rc)
 }
 
 func (d *dockerRuntime) StreamExec(ctx context.Context, id string, command []string, s contract.Session) (int, error) {

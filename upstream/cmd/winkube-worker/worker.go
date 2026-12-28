@@ -18,11 +18,13 @@ import (
 const nodeName = "winkube-local"
 
 type route struct {
-	container string
-	uid, id   string
+	container         string
+	uid, id, previous string
 }
 
 type worker struct {
+	history  *logHistory
+	events   *eventReporter
 	network  *networking
 	owner    string
 	client   core.CoreV1Interface

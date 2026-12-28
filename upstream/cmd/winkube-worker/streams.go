@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
@@ -47,43 +46,6 @@ func (w *worker) lookup(req *http.Request) (route, bool) {
 	defer w.mu.RUnlock()
 	r, ok := w.routes[req.PathValue("namespace")+"/"+req.PathValue("pod")+"/"+req.PathValue("container")]
 	return r, ok
-}
-
-func (w *worker) logs(out http.ResponseWriter, req *http.Request) {
-	r, ok := w.lookup(req)
-	if !ok || r.container != req.PathValue("container") {
-		http.NotFound(out, req)
-		return
-	}
-	q := req.URL.Query()
-	if q.Get("previous") == "true" {
-		http.Error(out, "previous log unavailable", 400)
-		return
-	}
-	opt := contract.LogOptions{Follow: q.Get("follow") == "true", Timestamps: q.Get("timestamps") == "true", Tail: "all"}
-	if t := q.Get("tailLines"); t != "" {
-		opt.Tail = t
-	}
-	if s := q.Get("sinceSeconds"); s != "" {
-		n, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			http.Error(out, "invalid sinceSeconds", 400)
-			return
-		}
-		opt.Since = time.Now().Unix() - n
-	}
-	if s := q.Get("sinceTime"); s != "" {
-		t, err := time.Parse(time.RFC3339Nano, s)
-		if err != nil {
-			http.Error(out, "invalid sinceTime", 400)
-			return
-		}
-		opt.Since = t.Unix()
-	}
-	out.Header().Set("Content-Type", "text/plain")
-	if err := w.backend.Logs(req.Context(), r.id, opt, out); err != nil && req.Context().Err() == nil {
-		http.Error(out, "container log unavailable", 502)
-	}
 }
 
 func (w *worker) forward(out http.ResponseWriter, req *http.Request) {
@@ -131,7 +93,7 @@ func (f forwarder) PortForward(ctx context.Context, _ string, uid string, port i
 
 func (w *worker) exec(out http.ResponseWriter, req *http.Request) {
 	r, ok := w.lookup(req)
-	if !ok || r.container != req.PathValue("container") {
+	if !ok || r.id == "" || r.container != req.PathValue("container") {
 		http.NotFound(out, req)
 		return
 	}

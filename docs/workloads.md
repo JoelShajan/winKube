@@ -121,6 +121,6 @@ The Windows test suite ran Nginx, Apache HTTP Server, Redis, PostgreSQL, MySQL, 
 
 ## Scope
 
-See [multi-container Pods](pods.md) for init steps and shared files. Run `winkube capabilities` to see the provider features. Use regular containers for long-running companions. Restartable init containers, privileged workloads and host paths are unsupported. See [networking](networking.md) for Pod IPs, Services and DNS. The Docker worker uses Linux x64 images and accepts up to 64 TCP port declarations for forwarding. Use HTTP, TCP or exec probes. HTTPS and gRPC probes are outside this release. Use `kubectl logs` for the current attempt. Logs for a replaced container are not retained.
+See [multi-container Pods](pods.md) for init steps and shared files. Run `winkube capabilities` to see the provider features. Use regular containers for long-running companions. Restartable init containers, privileged workloads and host paths are unsupported. See [networking](networking.md) for Pod IPs, Services and DNS. The Docker worker uses Linux x64 images and accepts up to 64 TCP port declarations for forwarding. Use HTTP, TCP or exec probes. HTTPS and gRPC probes are outside this release. Use `kubectl logs` for current output. Add `--previous` to read the [last attempt](logging.md) after a container restart in the same Pod.
 
 See [Troubleshooting](troubleshooting.md) if a Pod stays Pending or never becomes ready.

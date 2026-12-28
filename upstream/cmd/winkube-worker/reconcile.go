@@ -16,17 +16,21 @@ type podSlot struct {
 	box      sandboxRef
 	members  map[string]*slot
 	retiring <-chan error
+	rejected bool
 }
 
 type slot struct {
-	box      *sandboxRef
-	pending  <-chan *failure
-	cancel   context.CancelFunc
-	retry    time.Time
-	failures int
-	failure  *failure
-	health   health
-	last     *v1.ContainerStateTerminated
+	box        *sandboxRef
+	pending    <-chan *failure
+	archive    <-chan error
+	archivedID string
+	unhealthy  bool
+	cancel     context.CancelFunc
+	retry      time.Time
+	failures   int
+	failure    *failure
+	health     health
+	last       *v1.ContainerStateTerminated
 }
 
 func (s *slot) backoff(reason, message string) {
@@ -38,6 +42,14 @@ func (s *slot) backoff(reason, message string) {
 func (s *podSlot) cancelStarts() bool {
 	pending := false
 	for _, member := range s.members {
+		if member.archive != nil {
+			select {
+			case <-member.archive:
+				member.archive = nil
+			default:
+				pending = true
+			}
+		}
 		if member.pending == nil {
 			continue
 		}
@@ -68,6 +80,16 @@ func (w *worker) reconcile(ctx context.Context) error {
 			pods[string(p.UID)] = p
 		}
 	}
+	if w.history != nil && time.Now().After(w.history.sweep) {
+		alive := map[string]bool{}
+		for uid := range pods {
+			alive[logKey(uid)] = true
+		}
+		if err := w.history.prune(func(key string) bool { return !alive[key[:32]] }); err != nil {
+			log.Print("Pod log maintenance failed")
+		}
+		w.history.sweep = time.Now().Add(time.Minute)
+	}
 	for uid, s := range w.slots {
 		if pods[uid] != nil && pods[uid].DeletionTimestamp == nil {
 			continue
@@ -92,6 +114,7 @@ func (w *worker) reconcile(ctx context.Context) error {
 			continue
 		}
 		delete(w.slots, uid)
+		w.forgetLogs(uid)
 	}
 	for uid, box := range boxes {
 		if pods[uid] == nil {
@@ -120,6 +143,10 @@ func (w *worker) reconcile(ctx context.Context) error {
 		}
 		s := w.slots[uid]
 		if err := validate(p, w.backend.Capabilities()); err != nil {
+			if !s.rejected {
+				w.event(p, v1.Container{}, 0, v1.EventTypeWarning, "UnsupportedSpec", "The worker does not support a requested Pod setting")
+				s.rejected = true
+			}
 			delete(live, uid)
 			if !s.cancelStarts() && boxes[uid] != "" {
 				if err := w.release(ctx, i, boxes[uid], 0); err != nil {
@@ -132,23 +159,29 @@ func (w *worker) reconcile(ctx context.Context) error {
 			}
 			continue
 		}
+		s.rejected = false
+		if p.Status.Phase != v1.PodSucceeded && p.Status.Phase != v1.PodFailed {
+			if err := w.syncPod(ctx, p, s, i, nil); err != nil && !apierrors.IsNotFound(err) {
+				return err
+			}
+		}
 		key := p.Namespace + "/" + p.Name + "/"
-		for _, group := range [][]v1.Container{p.Spec.InitContainers, p.Spec.Containers} {
+		for _, group := range [][]v1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
 			for _, c := range group {
+				r := route{container: c.Name, uid: uid}
+				if t := c.LastTerminationState.Terminated; t != nil {
+					r.previous = t.ContainerID
+				}
 				if item := i[c.Name]; item != nil {
-					r := route{container: c.Name, id: item.Id, uid: uid}
-					routes[key+c.Name] = r
+					r.id = item.Id
 					if item.State == cri.ContainerState_CONTAINER_RUNNING {
 						routes[key] = r
 					}
 				}
+				if r.id != "" || r.previous != "" {
+					routes[key+c.Name] = r
+				}
 			}
-		}
-		if p.Status.Phase == v1.PodSucceeded || p.Status.Phase == v1.PodFailed {
-			continue
-		}
-		if err := w.syncPod(ctx, p, s, i, nil); err != nil && !apierrors.IsNotFound(err) {
-			return err
 		}
 	}
 	w.mu.Lock()
@@ -172,9 +205,15 @@ func (w *worker) retire(p *v1.Pod, i members, box string) error {
 	grace := max(int64(0), int64(time.Until(p.DeletionTimestamp.Time).Seconds()+0.99))
 	ctx, cancel := context.WithTimeout(w.lifetime, time.Duration(grace)*time.Second+20*time.Second)
 	defer cancel()
+	for name, instance := range i {
+		if instance.State == cri.ContainerState_CONTAINER_RUNNING {
+			w.event(p, v1.Container{Name: name}, instance.Metadata.Attempt, v1.EventTypeNormal, "Killing", "Stopping container for Pod deletion")
+		}
+	}
 	if err := w.release(ctx, i, box, grace); err != nil {
 		return err
 	}
+	w.forgetLogs(string(p.UID))
 	zero := int64(0)
 	err := w.client.Pods(p.Namespace).Delete(ctx, p.Name, meta.DeleteOptions{GracePeriodSeconds: &zero, Preconditions: &meta.Preconditions{UID: &p.UID}})
 	if apierrors.IsNotFound(err) {

@@ -1,5 +1,18 @@
 # Engineering decisions
 
+Use the [source guide](docs/source.md) to locate an implementation. See the [release plan](ROADMAP.md) for future work.
+
+| Topic | Decisions |
+|---|---|
+| [Rust and Go](#languages) | 001, 002, 011, 024 |
+| Windows processes, profiles and installation | 001–007, 010, 014 |
+| Runtime providers and Pod execution | 008, 012–013, 015, 018 |
+| Networking and local storage | 016–019 |
+| Permissions and isolation | 004, 019–020 |
+| [Logs, events and diagnostics](#observability) | 021–023 |
+
+Decisions 009 and 011 describe the first workload demos. Decisions 013, 015 and 018 replace their execution limits.
+
 ## 001 · Run the control plane as Windows processes
 
 Accepted 2026-12-27.
@@ -101,3 +114,31 @@ For the Delete policy, request deletion with UID and resource version preconditi
 ## 020 · Apply security checks before starting a Pod
 
 Enable NodeRestriction on the API server. Verify existing role rules and bindings before reuse. Check all init and application containers before starting any of them. Disable new privileges and drop NET_RAW for Docker workloads. Use fresh read-only file projections on retries so removed keys cannot persist in the new snapshot.
+
+<a id="observability"></a>
+
+## 021 · Keep previous container output in the worker
+
+Provider cleanup removes the stopped container. Save one bounded CRI log before retrying it. Scope history to the Pod UID and member identity. Keep live output in the provider so idle containers need no extra log stream. Apply the byte limit after formatting for both sources. A failed read must leave the Pod free to restart.
+
+## 022 · Use generated names for Kubernetes events
+
+On Windows, successive worker events for one Pod can have identical timestamps. Timestamp-derived object names caused the API to reject a second event. Ask the API for a unique name on create. Let the upstream broadcaster track that name for aggregation and retries.
+
+## 023 · Restrict diagnostic output
+
+Build reports from an allowlist of known status fields. Treat event messages and container output as private application data. Keep API audit logging optional and exclude request and response bodies. Skip streaming requests that can include commands in the URL.
+
+<a id="languages"></a>
+
+## 024 · Use Rust for the Windows host and Go for Kubernetes integration
+
+**Decision.** Keep the launcher, process supervisor and installer in Rust. Keep Pod reconciliation in the Go worker. Run the upstream Kubernetes components and etcd as separate native Windows executables.
+
+**Reason.** Rust owns the lifetime of Windows handles and the state lock. The Go worker imports the same Kubernetes modules that the build uses for kubectl. This gives the worker the upstream API types, CRI clients and streaming handlers. The event broadcaster also handles retries and aggregation.
+
+**Alternative considered.** A Rust worker could use generated protobuf bindings and a Kubernetes client. We would have to verify exec, port forwarding and event behavior against each upstream version. The API server, scheduler and controllers would still require the upstream Go build. We have no measurement that justifies a rewrite for performance.
+
+**Maintenance cost.** Contributors need both toolchains. Keep each process independent. Use CLI arguments, the Kubernetes API and the [runtime contract](docs/runtime.md) at component boundaries. Keep engine calls in the provider. This leaves winELF free to use Rust.
+
+**When to review.** Revisit the worker language if a compatibility issue, a measured resource cost or a recurring maintenance problem warrants a change. Compare both implementations with the same [release checks](CONTRIBUTING.md#release) before moving a boundary.

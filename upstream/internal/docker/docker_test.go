@@ -43,7 +43,7 @@ func TestOnlyOwnedLoopbackBindings(t *testing.T) {
 func TestRemoteEngineRejected(t *testing.T) {
 	t.Setenv("DOCKER_CONTEXT", "")
 	t.Setenv("DOCKER_HOST", "tcp://example.invalid:1234")
-	if _, err := New(context.Background(), "test"); err == nil {
+	if _, err := New(context.Background(), "test", 4); err == nil {
 		t.Fatal("expected a local engine")
 	}
 }

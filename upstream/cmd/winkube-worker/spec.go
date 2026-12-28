@@ -291,6 +291,8 @@ func containerConfig(p *v1.Pod, c v1.Container, attempt uint32, env map[string]s
 	return cfg, nil
 }
 
+var errMount = errors.New("volume setup failed")
+
 func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attempt uint32) (*plan, error) {
 	env, err := w.environment(ctx, p, c)
 	if err != nil {
@@ -302,7 +304,7 @@ func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attem
 	}
 	volumes, err := w.volumes(ctx, p, c)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", errMount, err)
 	}
 	var auth *cri.AuthConfig
 	if len(p.Spec.ImagePullSecrets) > 0 {

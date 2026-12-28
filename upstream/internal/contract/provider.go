@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -23,10 +24,19 @@ type Features struct {
 	PodNetwork, Services, DNS                                          bool
 	TCP, Exec, Volume, Files, Resources, RegistryAuth, SecurityContext bool
 }
+
+// LogRecord carries a timestamped fragment from one output stream. Data
+// includes the terminating newline, if any, and is borrowed during Emit.
+type LogRecord struct {
+	Time   time.Time
+	Stream string
+	Data   []byte
+}
+type LogSink func(LogRecord) error
 type LogOptions struct {
-	Follow, Timestamps bool
-	Tail               string
-	Since              int64
+	Follow bool
+	Tail   int64 // -1 reads all available lines
+	Since  time.Time
 }
 type Size struct{ Width, Height uint16 }
 type Session struct {
@@ -60,7 +70,7 @@ type PersistentStorage interface {
 type Extensions interface {
 	Capabilities() Features
 	Dial(context.Context, string, int32) (net.Conn, error)
-	Logs(context.Context, string, LogOptions, io.Writer) error
+	Logs(context.Context, string, LogOptions, LogSink) error
 	StreamExec(context.Context, string, []string, Session) (int, error)
 	Prepare(context.Context, string, string, Volume) (string, error)
 }

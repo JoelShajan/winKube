@@ -41,6 +41,9 @@ func (s *sandboxRef) ensure(ctx context.Context, client cri.RuntimeServiceClient
 func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Container, attempt uint32) *failure {
 	plan, err := w.translate(ctx, p, c, attempt)
 	if err != nil {
+		if errors.Is(err, errMount) {
+			return &failure{"FailedMount", err.Error()}
+		}
 		return &failure{"CreateContainerConfigError", err.Error()}
 	}
 	client := w.backend.Runtime
@@ -63,9 +66,13 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 		if plan.policy == v1.PullNever {
 			return &failure{"ErrImageNeverPull", "image is absent and pull policy is Never"}
 		}
+		w.event(p, c, attempt, v1.EventTypeNormal, "Pulling", "Pulling container image")
 		if _, err := w.backend.Images.PullImage(ctx, &cri.PullImageRequest{Image: ref, Auth: plan.auth, SandboxConfig: plan.sandbox}); err != nil {
 			return &failure{"ImagePullBackOff", "image pull failed. Check the reference, credentials and registry connection"}
 		}
+		w.event(p, c, attempt, v1.EventTypeNormal, "Pulled", "Pulled container image")
+	} else {
+		w.event(p, c, attempt, v1.EventTypeNormal, "Pulled", "Container image already available")
 	}
 	id, err := box.ensure(ctx, client, plan.sandbox)
 	if err != nil {
@@ -91,10 +98,12 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	if err != nil {
 		return &failure{"CreateContainerError", "provider rejected container configuration"}
 	}
+	w.event(p, c, attempt, v1.EventTypeNormal, "Created", "Created container")
 	if _, err = client.StartContainer(ctx, &cri.StartContainerRequest{ContainerId: created.ContainerId}); err != nil {
 		_, _ = client.RemoveContainer(ctx, &cri.RemoveContainerRequest{ContainerId: created.ContainerId})
 		return &failure{"RunContainerError", "check the command, executable and working directory"}
 	}
+	w.event(p, c, attempt, v1.EventTypeNormal, "Started", "Started container")
 	return nil
 }
 
@@ -193,6 +202,13 @@ func (w *worker) cleanup(ctx context.Context) error {
 			}
 		}
 		for _, s := range s.members {
+			if s.archive != nil {
+				select {
+				case <-s.archive:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
 			if s.pending == nil {
 				continue
 			}
@@ -217,6 +233,11 @@ func (w *worker) cleanup(ctx context.Context) error {
 	}
 	if provider, ok := w.backend.Extensions.(network.Provider); ok {
 		if err := provider.CloseNetwork(ctx); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	if w.history != nil {
+		if err := w.history.prune(func(string) bool { return true }); err != nil {
 			failures = append(failures, err)
 		}
 	}

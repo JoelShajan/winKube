@@ -194,7 +194,7 @@ impl Lab {
         let until = Instant::now() + Duration::from_secs(145);
         loop {
             if let Some(code) = child.try_wait()? {
-                let _ = logs::tail(&self.dir, "supervisor", 10);
+                let _ = logs::tail(&self.dir, "supervisor", 10, false);
                 bail!("supervisor exited with {code}");
             }
             if self.dir.join("ready").is_file() {

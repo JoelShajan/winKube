@@ -23,6 +23,7 @@ The review covered the new Pod lifecycle, API permissions and storage boundary. 
 - Keep administrator keys and runtime sockets out of Pods. The worker omits automatically projected service account tokens.
 - Use test credentials. The local database and mounted files can contain plaintext values. A Secret projection is a snapshot. Replace the Pod when you rotate a Secret.
 - Check the [storage lifecycle](pods.md#storage-limits) before deleting claims or resetting a lab. Back up application data separately.
+- Application logs can contain secrets. Treat the private `pod-logs` directory and optional `audit.log` as sensitive. Review [diagnostics and retention](logging.md) before sharing a report.
 - Verify downloads against the release checksums. The Windows preview packages are unsigned.
 
 See [Contributing](../CONTRIBUTING.md) for the test commands. The checks use disposable labs on a Windows host with Docker Desktop.

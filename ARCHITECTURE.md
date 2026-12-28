@@ -21,9 +21,11 @@ The supervisor places itself in a Windows Job Object before it starts child proc
 
 The launcher starts etcd and the API server. A native TLS client checks /readyz with the local administrator identity. After that check passes, the supervisor starts the controller manager and scheduler. It starts the optional worker without waiting for service account creation. If the default account is missing, the launcher requests it through the API and verifies the result. Worker mode also requires its initial reconciliation before the launcher can signal readiness.
 
-The launcher serializes lifecycle changes with a command lock. The supervisor watches for a stop request and sends Ctrl+Break to each child group in reverse order. It allows 16 seconds for the worker to stop and eight seconds for each other component. If a component exits unexpectedly, the supervisor restarts the whole control plane. It permits three recoveries per minute. A new session rotates the last log. Each component also rotates at about 4 MiB.
+The launcher serializes lifecycle changes with a command lock. The supervisor watches for a stop request and sends Ctrl+Break to each child group in reverse order. It allows 16 seconds for the worker to stop and eight seconds for each other component. If a component exits unexpectedly, the supervisor restarts the whole control plane. It permits three recoveries per minute. A new session rotates the last log. Child processes also rotate near the configured size. The default is 4 MiB.
 
 ## Source map
+
+See the [source guide](docs/source.md) for the Rust and Go boundary, worker packages and test coverage.
 
 | File | Responsibility |
 |---|---|
@@ -36,6 +38,7 @@ The launcher serializes lifecycle changes with a command lock. The supervisor wa
 | `src/credentials.rs` | Issue certificates and write kubeconfigs. |
 | `src/lifecycle.rs` | Start the supervisor and coordinate user commands. |
 | `src/logs.rs` | Capture component output and rotate logs. |
+| `src/diagnose.rs` | Summarize local health and Kubernetes status for a diagnostic report. |
 | `src/supervisor.rs` | Manage process lifetime and readiness. |
 | `src/windows.rs` | Encapsulate Windows ACLs and Job Objects. |
 | `upstream/go.mod` | Pin Go source versions for Windows builds. |
@@ -68,6 +71,14 @@ The Docker adapter uses the application network namespace for a single container
 The [storage controller](upstream/cmd/winkube-worker/storage.go) runs in the Windows worker when the provider supports persistent storage. Its own client certificate permits claim discovery and PV management. It cannot read Secrets. The node identity checks bindings at mount time. The controller creates prebound PVs for the explicit `winkube-local` class. Kubernetes completes the binding. The CSI source records the driver and claim UID. The worker uses the provider extension for storage operations. There is no external CSI server.
 
 The Docker adapter checks the volume owner, driver and options. It mounts only storage prepared for the selected container. The provider uses separate names for writable scratch storage and each read-only projection. Pod deletion removes scratch data and projections. Storage reclamation requires a separate decision from the PV controller.
+
+## Logging and events
+
+The [log handler](upstream/cmd/winkube-worker/logs.go) authenticates requests through the same API proxy as exec. Providers supply timestamped stdout and stderr fragments. The worker formats the response and enforces byte limits. The [history store](upstream/cmd/winkube-worker/history.go) saves one previous attempt as CRI records under the private lab directory. Archive keys include Pod UID, container name and the prior runtime ID. The provider never receives a host archive path.
+
+The worker copies completed output during restart backoff. It limits the provider read to ten seconds. An archive failure emits a warning and allows the next start. Pod removal and worker cleanup remove the files. An inventory sweep removes orphaned files after interrupted cleanup.
+
+The worker sends lifecycle events through the Kubernetes event broadcaster. It also writes structured lifecycle records to its component log. The diagnostic command summarizes API objects through the bundled client. It selects known reason codes and numeric counts. It does not package raw logs. Optional API auditing records mutation metadata separately.
 
 ## Service networking
 

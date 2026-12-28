@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/netip"
 	"net/url"
@@ -29,6 +30,8 @@ import (
 )
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	size := flag.Int("log-mib", 4, "log retention per file in MiB")
 	api := flag.String("api", "", "local API endpoint")
 	engine := flag.String("engine", "", "container runtime")
 	check := flag.Bool("check", false, "check the local runtime")
@@ -44,12 +47,12 @@ func main() {
 		}
 		return
 	}
-	if err := run(*api, *engine, *check, *clean); err != nil {
+	if err := run(*api, *engine, *check, *clean, *size); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(api, engine string, check, clean bool) error {
+func run(api, engine string, check, clean bool, logMiB int) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var owner string
@@ -66,7 +69,7 @@ func run(api, engine string, check, clean bool) error {
 	var err error
 	switch engine {
 	case "docker":
-		backend, err = docker.New(initCtx, owner)
+		backend, err = docker.New(initCtx, owner, logMiB)
 	default:
 		return errors.New("unknown worker runtime")
 	}
@@ -88,6 +91,11 @@ func run(api, engine string, check, clean bool) error {
 		return errors.New("provider must support CRI v1")
 	}
 	w := worker{owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
+	w.history, err = openHistory("pod-logs", logMiB<<20)
+	if err != nil {
+		return err
+	}
+	defer w.history.close()
 	if clean {
 		return w.cleanup(initCtx)
 	}
@@ -97,6 +105,8 @@ func run(api, engine string, check, clean bool) error {
 	if err != nil {
 		return err
 	}
+	w.events = startEvents(ctx, w.client)
+	defer w.events.close()
 	if backend.Capabilities().PersistentVolumes {
 		storage, ok := backend.Extensions.(contract.PersistentStorage)
 		if !ok {

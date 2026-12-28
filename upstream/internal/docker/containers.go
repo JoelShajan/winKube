@@ -144,7 +144,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	}
 	labels := map[string]string{ownerKey: d.owner, podKey: uid, restartKey: fmt.Sprint(cfg.Metadata.Attempt), "io.kubernetes.container.name": cfg.Metadata.Name}
 	host := map[string]any{"CapDrop": []string{"NET_RAW"}, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
-		"LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "4m", "max-file": "2"}}}
+		"LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": fmt.Sprintf("%dm", d.logMiB), "max-file": "2"}}}
 	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname}
 	if len(cfg.Command) > 0 {
 		body["Entrypoint"] = cfg.Command

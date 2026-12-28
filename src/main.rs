@@ -1,6 +1,7 @@
 mod cluster;
 mod components;
 mod credentials;
+mod diagnose;
 mod hello;
 mod kubeconfig;
 mod lifecycle;
@@ -43,6 +44,12 @@ enum Action {
         cpu_percent: Option<u32>,
         #[arg(long)]
         memory_mib: Option<usize>,
+        /// Maximum size per component log and retained container attempt.
+        #[arg(long,default_value_t=4,value_parser=clap::value_parser!(u64).range(1..=256))]
+        log_mib: u64,
+        /// Record API mutation metadata in the private lab directory.
+        #[arg(long)]
+        audit: bool,
     },
     /// Show the configured clusters.
     List,
@@ -75,12 +82,21 @@ enum Action {
     Status,
     /// Check the installation, ports and active API.
     Doctor,
+    /// Collect a sanitized JSON report. Print it unless an output path is supplied.
+    Diagnose {
+        /// Write a new report file. Existing files are never replaced.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Print recent component logs.
     Logs {
         #[arg(default_value = "supervisor")]
         component: String,
         #[arg(long, default_value_t=50, value_parser=clap::value_parser!(u32).range(1..=10000))]
         tail: u32,
+        /// Read the previous component log file.
+        #[arg(long)]
+        previous: bool,
     },
     /// Archive the stopped database. The next start creates a new database.
     Reset {
@@ -110,7 +126,18 @@ fn main() -> Result<()> {
                 api_port,
                 cpu_percent,
                 memory_mib,
-            } => return profile::create(name.clone(), *api_port, *cpu_percent, *memory_mib),
+                log_mib,
+                audit,
+            } => {
+                return profile::create(
+                    name.clone(),
+                    *api_port,
+                    *cpu_percent,
+                    *memory_mib,
+                    *log_mib,
+                    *audit,
+                );
+            }
             Action::List => return profile::list(),
             Action::Use { name } => return profile::select(name.clone()),
             _ => profile::resolve(cli.cluster)?,
@@ -162,7 +189,12 @@ fn main() -> Result<()> {
         Action::Capabilities { engine } => lab.worker_command(engine, "--capabilities"),
         Action::Status => lab.status(),
         Action::Doctor => lab.doctor(),
-        Action::Logs { component, tail } => logs::tail(&lab.dir, &component, tail as usize),
+        Action::Diagnose { output } => diagnose::run(&lab, output.as_deref()),
+        Action::Logs {
+            component,
+            tail,
+            previous,
+        } => logs::tail(&lab.dir, &component, tail as usize, previous),
         Action::Reset { yes } => {
             ensure!(
                 yes,

@@ -15,6 +15,8 @@ pub struct Profile {
     pub cpu_percent: Option<u32>,
     pub memory_mib: Option<usize>,
     pub log_mib: u64,
+    #[serde(default)]
+    pub audit: bool,
 }
 
 impl Default for Profile {
@@ -26,6 +28,7 @@ impl Default for Profile {
             cpu_percent: None,
             memory_mib: None,
             log_mib: 4,
+            audit: false,
         }
     }
 }
@@ -168,6 +171,8 @@ pub fn create(
     api: Option<u16>,
     cpu: Option<u32>,
     memory: Option<usize>,
+    log_mib: u64,
+    audit: bool,
 ) -> Result<()> {
     valid_name(&name)?;
     ensure!(name != "default", "default is reserved");
@@ -205,7 +210,8 @@ pub fn create(
         peer_port: base + 2,
         cpu_percent: cpu,
         memory_mib: memory,
-        log_mib: 4,
+        log_mib,
+        audit,
     };
     cfg.validate()?;
     let staging = root.join(format!(
@@ -237,6 +243,14 @@ mod tests {
     fn unknown_options_fail_closed() {
         let doc = toml::to_string(&Profile::default()).unwrap();
         assert!(toml::from_str::<Profile>(&format!("{doc}\nmemry_mib=1024")).is_err());
+    }
+
+    #[test]
+    fn earlier_profiles_keep_auditing_off() {
+        let old = "api_port=16443\netcd_port=12379\npeer_port=12380\nlog_mib=4";
+        let profile: Profile = toml::from_str(old).unwrap();
+        assert!(!profile.audit);
+        assert_eq!(profile.log_mib, 4);
     }
 
     #[test]

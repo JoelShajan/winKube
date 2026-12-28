@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"net"
 	"strings"
 	"testing"
@@ -152,7 +151,7 @@ func (p *testProvider) Capabilities() contract.Features { return contract.Featur
 func (p *testProvider) Dial(context.Context, string, int32) (net.Conn, error) {
 	return nil, errors.New("no network")
 }
-func (p *testProvider) Logs(context.Context, string, contract.LogOptions, io.Writer) error {
+func (p *testProvider) Logs(context.Context, string, contract.LogOptions, contract.LogSink) error {
 	return errors.New("no logs")
 }
 func (p *testProvider) Prepare(context.Context, string, string, contract.Volume) (string, error) {
