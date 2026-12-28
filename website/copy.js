@@ -24,3 +24,23 @@ for (const block of document.querySelectorAll('pre')) {
     timer = setTimeout(() => { button.textContent = 'Copy'; }, 2200);
   });
 }
+
+// Replay example output locally. The preview never connects to a visitor's lab.
+const demo = document.querySelector('.window');
+const views = demo.querySelectorAll('[aria-controls]');
+for (const button of views) {
+  button.addEventListener('click', () => {
+    for (const choice of views) {
+      const selected = choice === button;
+      choice.setAttribute('aria-pressed', String(selected));
+      document.getElementById(choice.getAttribute('aria-controls')).hidden = !selected;
+    }
+  });
+}
+const toggle = demo.querySelector('.toggle');
+toggle.addEventListener('click', () => {
+  const running = demo.dataset.running !== 'true';
+  demo.dataset.running = String(running);
+  demo.querySelector('.state').textContent = running ? 'API ready' : 'Stopped';
+  toggle.textContent = running ? 'Stop lab' : 'Start lab';
+});

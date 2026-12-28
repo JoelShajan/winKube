@@ -26,102 +26,140 @@
   <header class="wrap">
     <a class="brand" href="./index.html"><img src="mark.svg" alt="" width="38" height="38">winKube</a>
     <nav aria-label="Main navigation">
-      <a href="#start">Quick start</a>
-      <a href="#workloads">Run Pods</a>
+      <a href="#architecture">How it works</a>
+      <a href="#start">Get started</a>
+      <a href="https://github.com/JoelShajan/winKube/tree/main/docs">Docs ↗</a>
       <a class="source" href="https://github.com/JoelShajan/winKube">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
   <main>
+    <div class="desktop">
     <section class="hero wrap" aria-labelledby="title">
       <div>
-        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.9.2">v0.9.2 release candidate <span aria-hidden="true">→</span></a>
+        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.9.2">v0.9.2 <span>Release candidate</span> ↗</a>
         <h1 id="title">Kubernetes<br>on <em>Windows.</em></h1>
-        <p>Run the Kubernetes control plane as native Windows processes. Learn how Kubernetes works with the standard kubectl client, without installing WSL or a virtual machine.</p>
+        <p>Run the Kubernetes control plane as four Windows processes. Explore the API with kubectl, without WSL or a virtual machine.</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.9.2/winKube-0.9.2-windows-x64.zip">
+          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.9.2/winKube-0.9.2-windows-x64-setup.exe">
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-            Download for Windows
+            Download installer
           </a>
-          <a class="guide" href="#start">Quick start <span aria-hidden="true">↓</span></a>
+          <a class="guide" href="#architecture">How it works <span aria-hidden="true">↓</span></a>
         </div>
-        <p class="meta">Windows 11 x64 <span>·</span> ZIP <span>·</span> Apache 2.0</p>
+        <p class="meta">Windows 11 x64 <span>·</span> <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.2/winKube-0.9.2-windows-x64.zip">Portable ZIP</a></p>
       </div>
-      <img class="diagram" src="stack.svg" width="580" height="490" alt="A cutaway view of the winKube control plane above its Windows host.">
+        <div class="window" data-running="true" role="group" aria-label="Interactive demo. No commands run on your device.">
+          <div class="titlebar">
+            <img src="mark.svg" width="18" height="19" alt="">winKube <span class="dash">/</span> <span>Interactive demo</span>
+            <span class="controls" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v14H5z"/></svg><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg></span>
+          </div>
+          <div class="switcher">
+            <button type="button" aria-controls="processes" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-7m6 7V4m6 16V9m5 11v-5"/></svg>Processes</button>
+            <button type="button" aria-controls="shell" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h20v16H2zM6 9l3 3-3 3m6 0h5"/></svg>PowerShell</button>
+          </div>
+          <div class="screen">
+            <div id="processes">
+              <table aria-label="Control plane processes from an example run">
+                <thead><tr><th>Name</th><th>PID</th><th>Status</th></tr></thead>
+                <tbody>
+                  <tr><td><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a8 3 0 1 0 16 0 8 3 0 1 0-16 0v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg>etcd.exe</td><td>25736</td><td>Running</td></tr>
+                  <tr><td><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v7H3zM3 13h18v7H3zM7 7.5h.5M7 16.5h.5"/></svg>kube-apiserver.exe</td><td>43308</td><td>Running</td></tr>
+                  <tr><td><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v6m-7 4v-4h14v4M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6z"/></svg>kube-controller-manager.exe</td><td>32300</td><td>Running</td></tr>
+                  <tr><td><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2"/></svg>kube-scheduler.exe</td><td>43792</td><td>Running</td></tr>
+                </tbody>
+              </table>
+              <p class="empty">The lab is stopped. Start it to see the four processes.</p>
+            </div>
+            <div id="shell" hidden>
+              <div class="running"><span>PS&gt;</span> winkube up<br>API ready at https://127.0.0.1:16443.<br><br><span>PS&gt;</span> winkube kubectl get namespaces<br>NAME              STATUS<br>default           Active<br>kube-node-lease   Active<br>kube-public       Active<br>kube-system       Active</div>
+              <div class="empty"><span>PS&gt;</span> winkube down<br>Stopped</div>
+            </div>
+          </div>
+          <div class="demo-footer">
+            <span class="state" role="status">API ready</span><code>127.0.0.1:16443</code>
+            <button type="button" class="toggle">Stop lab</button>
+          </div>
+        </div>
     </section>
+    </div>
     <div class="specs">
       <dl class="wrap">
         <div><dt>Kubernetes</dt><dd>v1.37.4</dd></div>
         <div><dt>kubectl</dt><dd>v1.37.4</dd></div>
         <div><dt>etcd</dt><dd>v3.7.0</dd></div>
-        <div><dt>Control plane</dt><dd>Native Windows processes</dd></div>
+        <div><dt>License</dt><dd><a href="https://github.com/JoelShajan/winKube/blob/main/LICENSE">Apache 2.0 ↗</a></dd></div>
       </dl>
     </div>
+    <section class="section wrap architecture" id="architecture" aria-labelledby="how">
+      <div>
+        <h2 id="how">How it works</h2>
+        <p><code>winkube.exe</code> starts and supervises four Windows processes. When you deploy an app, kubectl sends your request to the API server, which stores the cluster state in etcd.</p>
+        <p>Ask for two replicas and the controllers create two Pods. The scheduler assigns each Pod to a node. The worker on that node asks the runtime to start the containers.</p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/main/ARCHITECTURE.md">Read the architecture guide ↗</a></p>
+      </div>
+      <figure class="blueprint" aria-label="winKube architecture">
+        <fieldset class="modes">
+          <legend>Choose a configuration</legend>
+          <label><input type="radio" name="mode" value="api"><span>Control plane only</span></label>
+          <label><input type="radio" name="mode" value="docker" checked><span>Docker</span></label>
+          <label><input type="radio" name="mode" value="cri"><span>External CRI</span></label>
+        </fieldset>
+        <div class="host">
+          <div class="host-label"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg> Windows <small>Native processes</small></div>
+          <div class="nodes">
+            <div class="component kubectl"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h20v16H2zM6 9l3 3-3 3m6 0h5"/></svg><span>kubectl</span></div>
+            <div class="component api"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v7H3zM3 13h18v7H3zM7 7.5h.5M7 16.5h.5"/></svg><span>API server</span></div>
+            <div class="component etcd"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a8 3 0 1 0 16 0 8 3 0 1 0-16 0v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg><span>etcd</span></div>
+          </div>
+          <div class="bus" aria-hidden="true"></div>
+          <div class="nodes">
+            <div class="component controller"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v6m-7 4v-4h14v4M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6z"/></svg><span>Controller manager</span></div>
+            <div class="component scheduler"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2"/></svg><span>Scheduler</span></div>
+            <div class="component worker"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg><span>winKube worker</span></div>
+          </div>
+        </div>
+        <div class="boundary"><span class="docker-only">Docker adapter</span><span class="cri-only">CRI v1 · Local pipe</span></div>
+        <div class="runtime">
+          <div>
+            <strong class="docker-only">Docker Desktop</strong>
+            <strong class="cri-only">External CRI runtime</strong>
+            <small class="docker-only">Linux engine</small>
+            <small class="cri-only">User-managed service</small>
+          </div>
+          <div class="pod"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM7.5 8v8M12 8v8m4.5-8v8"/></svg> Linux Pods</div>
+        </div>
+        <figcaption>
+          <span class="api-only">The four control-plane processes run without a container engine. You can inspect resources, but Pods wait for a worker.</span>
+          <span class="docker-only">Docker Desktop runs the Linux containers in its VM. The control plane and worker stay on Windows.</span>
+          <span class="cri-only">The worker connects to a local CRI v1 service over a Windows named pipe. The service must support Linux amd64 containers.</span>
+        </figcaption>
+      </figure>
+    </section>
     <section id="start" class="section wrap">
       <div>
-        <h2>Quick start</h2>
-        <p>Verify the unsigned ZIP against <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.2/SHA256SUMS">SHA256SUMS</a>. Extract it and open PowerShell in the folder. Start with a stopped default lab.</p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/quick-start.md">Installation and upgrade guide</a></p>
+        <h2>Get started</h2>
+        <p>The preview is unsigned. Verify the <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.2/winKube-0.9.2-windows-x64-setup.exe">Windows installer</a> against <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.2/SHA256SUMS">SHA256SUMS</a>, then run it once.</p>
+        <p>Setup adds winKube and kubectl to your user PATH.</p>
       </div>
       <div class="steps">
-        <h3>See the control plane in PowerShell</h3>
-        <pre><code>.\winkube.exe --cluster default up
-Get-Process kube-apiserver,kube-controller-manager,kube-scheduler,etcd
-.\winkube.exe --cluster default kubectl get namespaces
-.\winkube.exe --cluster default down</code></pre>
-        <p>Look for four Windows processes and the default Kubernetes namespaces. This example runs without a container engine. The last command stops the lab and keeps its data.</p>
-      </div>
-    </section>
-    <section id="workloads" class="section wrap">
-      <div>
-        <h2>Run Linux Pods</h2>
-        <p>Start Docker Desktop in Linux container mode. Docker runs the containers in its Linux environment. The control plane stays on Windows.</p>
-        <p>Use a lab where the names <code>web</code> and <code>client</code> are free. The commands set <code>KUBECONFIG</code> for this PowerShell session.</p>
-      </div>
-      <div class="steps">
-        <h3>Deploy two replicas and expose a Service</h3>
-        <pre><code>.\winkube.exe --cluster default up --engine docker
-$env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
-.\kubectl.exe create deployment web --image=nginx:alpine --replicas=2 --port=80
-.\kubectl.exe rollout status deployment/web
-.\kubectl.exe expose deployment web --port=8081 --target-port=80</code></pre>
-        <p>The Service listens on port 8081 and sends traffic to port 80 on a ready Pod.</p>
-      </div>
-    </section>
-    <section id="example" class="section wrap">
-      <div>
-        <h2>Connect by name</h2>
-        <p>Use a second Pod to reach <code>web</code> through cluster DNS. The Service name stays the same when Kubernetes replaces a Pod.</p>
-      </div>
-      <div class="steps">
-        <h3>Request the Nginx welcome page</h3>
-        <pre><code>.\kubectl.exe run client --image=busybox:1.37 --restart=Never --command -- sleep 3600
-.\kubectl.exe wait pod/client --for=condition=Ready --timeout=120s
-.\kubectl.exe exec client -- wget -qO- http://web:8081</code></pre>
-        <p>Look for <strong>Welcome to nginx!</strong> in the response.</p>
-        <h3>Check the addresses and endpoints</h3>
-        <pre><code>.\kubectl.exe get pods -o wide
-.\kubectl.exe get service web
-.\kubectl.exe get endpointslices -l kubernetes.io/service-name=web</code></pre>
-        <h3>Remove the example and stop the cluster</h3>
-        <pre><code>.\kubectl.exe delete service web
-.\kubectl.exe delete pod client
-.\kubectl.exe delete deployment web
-.\winkube.exe --cluster default down</code></pre>
+        <h3>Open a new PowerShell window</h3>
+        <pre><code>winkube up</code></pre>
+        <p>On a fresh install, this starts the control plane. When the API is ready, you can explore the cluster with kubectl.</p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/quick-start.md">Follow the quick start ↗</a></p>
       </div>
     </section>
     <section id="guides" class="section wrap">
       <div>
         <h2>Explore your lab</h2>
-        <p>See <a href="https://github.com/JoelShajan/winKube/blob/main/docs/candidate.md">what we tested</a> in this release. If an example fails on your PC, <a href="https://github.com/JoelShajan/winKube/issues/new/choose">report an issue</a> with the Windows version and runtime you used.</p>
+        <p>Start with a web server. Then see how Kubernetes routes requests and replaces a Pod when it stops.</p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/candidate.md">Release tests and known limits ↗</a></p>
       </div>
       <ul class="guides">
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/workloads.md#deploy-an-application">Deploy your first application</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/networking.md">Connect Pods through a Service</a></li>
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/external-cri.md">Connect a local CRI runtime</a></li>
-        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/network-policy.md">Restrict Pod traffic with NetworkPolicy</a></li>
-        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/metrics.md">Monitor usage and autoscale a Deployment</a></li>
-        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/nodes.md">Run two nodes on one PC</a></li>
-        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/scheduling.md">Find out why a Pod stays Pending</a></li>
-        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/pods.md">Share storage in a Pod</a></li>
-        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/logging.md">Diagnose a container restart</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/metrics.md">Scale a Deployment under load</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/troubleshooting.md">Troubleshoot a lab</a></li>
       </ul>
     </section>
   </main>

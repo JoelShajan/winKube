@@ -33,17 +33,47 @@ async function check() {
     assert.equal(image.readUInt32BE(16), 1280);
     assert.equal(image.readUInt32BE(20), 640);
     const url = await page.locator('.primary').getAttribute('href');
-    assert.equal(url, `https://github.com/JoelShajan/winKube/releases/download/v${version}/winKube-${version}-windows-x64.zip`);
+    assert.equal(url, `https://github.com/JoelShajan/winKube/releases/download/v${version}/winKube-${version}-windows-x64-setup.exe`);
+    assert.ok(guide.includes(url));
+    const zip = await page.locator('.meta a').getAttribute('href');
+    assert.equal(zip, url.replace('-setup.exe', '.zip'));
     assert.ok(guide.includes(`winKube-${version}-windows-x64.zip`));
     for (const width of [1440, 1024, 821, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 850 });
       assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+      assert.ok(await page.locator('.blueprint').evaluate(el => el.scrollWidth <= el.clientWidth));
       assert.ok(await page.evaluate(() => [...document.images].every(i => i.naturalWidth > 0)));
       assert.ok(await page.evaluate(() => [...document.querySelectorAll('a[href^="#"]')]
         .every(a => document.getElementById(a.hash.slice(1)))));
     }
+    const diagram = page.locator('.blueprint');
+    for (const mode of ['docker', 'api', 'cri', 'docker']) {
+      await diagram.locator(`label:has(input[value="${mode}"])`).click();
+      assert.equal(await diagram.locator('.component:visible').count(), mode === 'api' ? 5 : 6);
+      assert.equal(await diagram.locator('.runtime').isVisible(), mode !== 'api');
+      assert.equal(await diagram.locator(`figcaption .${mode}-only`).isVisible(), true);
+      if (mode !== 'api') assert.equal(await diagram.locator(`.runtime strong.${mode}-only`).isVisible(), true);
+    }
+    const demo = page.locator('.window');
+    const powerShell = demo.getByRole('button', { name: 'PowerShell' });
+    const processes = demo.getByRole('button', { name: 'Processes' });
+    const toggle = demo.locator('.toggle');
+    const rows = demo.locator('tbody tr:visible');
+    assert.equal(await rows.count(), 4);
+    await powerShell.click();
+    assert.equal(await rows.count(), 0);
+    assert.match(await demo.locator('#shell').innerText(), /kube-system/);
+    await toggle.click();
+    assert.equal(await toggle.innerText(), 'Start lab');
+    assert.match(await demo.locator('#shell').innerText(), /Stopped/);
+    await processes.click();
+    assert.equal(await rows.count(), 0);
+    await toggle.click();
+    assert.equal(await rows.count(), 4);
+    assert.equal(await demo.locator('.state').innerText(), 'API ready');
     const panels = page.locator('.panel');
-    assert.equal(await panels.count(), 5);
+    assert.equal(await panels.count(), 1);
+    assert.equal(await panels.locator('code').innerText(), 'winkube up');
     for (const panel of await panels.all()) {
       const text = await panel.locator('code').textContent();
       assert.ok(guide.includes(text), 'README and website commands differ');
@@ -51,7 +81,7 @@ async function check() {
       assert.equal(await page.evaluate(() => window.lastCopy), text);
     }
     assert.deepEqual(errors, []);
-    console.log('Checked layout, links, local assets and all copy actions.');
+    console.log('Checked layout, links, local assets, process demo and copy actions.');
   } finally {
     await browser.close();
   }

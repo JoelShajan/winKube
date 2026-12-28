@@ -14,13 +14,17 @@ For an upgrade, [stop the previous version](docs/quick-start.md#upgrade-an-older
 
 ## Start the control plane
 
-Start with a stopped default lab. Open PowerShell in the extracted folder. For an installed copy, omit the `.\` prefix.
+Run the installer once, then open a new PowerShell window. The installer adds `winkube` and `kubectl` to your user `PATH`. Use `winkube up` to start the selected lab.
+
+The following example uses a stopped default lab.
+
+For the portable ZIP, open PowerShell in the extracted folder. Use `.\winkube.exe` and `.\kubectl.exe` in place of `winkube` and `kubectl` below.
 
 ```powershell
-.\winkube.exe --cluster default up
+winkube --cluster default up
 Get-Process kube-apiserver,kube-controller-manager,kube-scheduler,etcd
-.\winkube.exe --cluster default kubectl get namespaces
-.\winkube.exe --cluster default down
+winkube --cluster default kubectl get namespaces
+winkube --cluster default down
 ```
 
 Look for four native processes and the default Kubernetes namespaces. This example runs without a worker. To run Pods, use the example below.
@@ -32,38 +36,38 @@ Start Docker Desktop in Linux container mode. Use a lab where the names `web` an
 Deploy two Nginx replicas. Give them a stable Service address.
 
 ```powershell
-.\winkube.exe --cluster default up --engine docker
+winkube --cluster default up --engine docker
 $env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
-.\kubectl.exe create deployment web --image=nginx:alpine --replicas=2 --port=80
-.\kubectl.exe rollout status deployment/web
-.\kubectl.exe expose deployment web --port=8081 --target-port=80
+kubectl create deployment web --image=nginx:alpine --replicas=2 --port=80
+kubectl rollout status deployment/web
+kubectl expose deployment web --port=8081 --target-port=80
 ```
 
 Send an HTTP request from a separate Pod.
 
 ```powershell
-.\kubectl.exe run client --image=busybox:1.37 --restart=Never --command -- sleep 3600
-.\kubectl.exe wait pod/client --for=condition=Ready --timeout=120s
-.\kubectl.exe exec client -- wget -qO- http://web:8081
+kubectl run client --image=busybox:1.37 --restart=Never --command -- sleep 3600
+kubectl wait pod/client --for=condition=Ready --timeout=120s
+kubectl exec client -- wget -qO- http://web:8081
 ```
 
 Look for **Welcome to nginx!** The client resolves `web` through cluster DNS. The Service routes port 8081 to port 80 on a ready Pod.
 
 ```powershell
-.\kubectl.exe get pods -o wide
-.\kubectl.exe get service web
-.\kubectl.exe get endpointslices -l kubernetes.io/service-name=web
+kubectl get pods -o wide
+kubectl get service web
+kubectl get endpointslices -l kubernetes.io/service-name=web
 ```
 
-The Service keeps its address when Pods change. To open the site from Windows, run `.\kubectl.exe port-forward service/web 8080:8081`. Visit [localhost:8080](http://localhost:8080) and press Ctrl+C to stop forwarding.
+The Service keeps its address when Pods change. To open the site from Windows, run `kubectl port-forward service/web 8080:8081`. Visit [localhost:8080](http://localhost:8080) and press Ctrl+C to stop forwarding.
 
 Remove the example and stop the cluster.
 
 ```powershell
-.\kubectl.exe delete service web
-.\kubectl.exe delete pod client
-.\kubectl.exe delete deployment web
-.\winkube.exe --cluster default down
+kubectl delete service web
+kubectl delete pod client
+kubectl delete deployment web
+winkube --cluster default down
 ```
 
 Close the PowerShell window to clear the session setting. Cluster data and keys stay in `%LOCALAPPDATA%\winKube`. Keep this folder private.
