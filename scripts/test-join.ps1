@@ -38,7 +38,15 @@ function Stop-Peer {
     if($proc -and !$proc.HasExited){
         Invoke-Peer stop wk-east
         if(!$proc.WaitForExit(15000) -or $proc.ExitCode){throw 'Unclean peer shutdown'}
+        if(Test-Path "$join/worker.cleanup"){throw 'Successful shutdown left a cleanup record'}
     }
+}
+function Test-PeerPermissions {
+    $identity=@('--as=system:node:wk-east','--as-group=system:authenticated','--as-group=system:nodes')
+    $allowed=Invoke-Kube auth can-i list networkpolicies.networking.k8s.io --all-namespaces @identity
+    if($allowed -ne 'yes'){throw 'Peer lacks policy access'}
+    $forbidden=& $k --kubeconfig "$state/pki/admin.conf" --cache-dir "$root/cache" auth can-i list namespaces @identity 2>$null
+    if($LASTEXITCODE -ne 1 -or ($forbidden -split ' ')[0] -ne 'no'){throw 'Unexpected peer namespace access'}
 }
 function Submit-Server($Name,$Node){
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name=$Name;labels=@{app=$Name}}
@@ -81,12 +89,22 @@ try{
     $proc=Start-Peer
     Invoke-Kube wait node/wk-east --for=create --timeout=20s
     Invoke-Kube wait node/wk-east --for=condition=Ready --timeout=25s
+    Test-PeerPermissions
     Invoke-Kube get nodes -o wide
     $node=Invoke-Kube get node wk-east -o json|ConvertFrom-Json
     if($node.status.allocatable.pods -ne 5 -or $node.status.allocatable.cpu -ne '500m' -or $node.status.addresses[0].address -ne '127.0.0.11'){throw 'Incorrect worker identity or budget'}
     Invoke-Kube wait -n kube-node-lease lease/wk-east --for=create --timeout=25s
     $lease=Invoke-Kube get lease wk-east -n kube-node-lease -o json |ConvertFrom-Json
     if($lease.spec.holderIdentity -ne 'wk-east' -or $lease.metadata.ownerReferences[0].uid -ne $node.metadata.uid){throw 'Node Lease ownership mismatch'}
+    # Compare renewTime in a single process lifetime. Object changes during
+    # a restart do not demonstrate periodic renewal.
+    $until=[DateTime]::UtcNow.AddSeconds(30)
+    do{
+        Start-Sleep -Milliseconds 750
+        $renewal=Invoke-Kube get lease wk-east -n kube-node-lease -o json |ConvertFrom-Json
+        if($renewal.spec.renewTime -gt $lease.spec.renewTime){break}
+    }while([DateTime]::UtcNow -lt $until)
+    if($proc.HasExited -or $renewal.metadata.uid -ne $lease.metadata.uid -or $renewal.spec.renewTime -le $lease.spec.renewTime){throw 'Lease did not renew in one session'}
     Submit-Server east wk-east
     Submit-Server west winkube-local
     Invoke-Kube wait pod/east pod/west --for=condition=Ready --timeout=45s
@@ -118,12 +136,13 @@ try{
         if(!$proc.WaitForExit(10000)){throw 'Worker launcher did not exit'}
         Start-Sleep -Seconds 1
         if(Get-Process -Id $childId -ErrorAction SilentlyContinue){throw 'Worker outlived its launcher'}
+        if(!(Test-Path "$join/worker.cleanup")){throw 'Lost cleanup record after abrupt exit'}
         Invoke-Kube wait node/wk-east '--for=jsonpath={.status.conditions[?(@.type=="Ready")].status}=Unknown' --timeout=110s
         $stopped=Invoke-Kube get lease wk-east -n kube-node-lease -o json |ConvertFrom-Json
-        if($stopped.metadata.resourceVersion -eq $lease.metadata.resourceVersion){throw 'No independent lease renewals'}
         if((Invoke-Kube exec west '--' cat /tmp/index.html) -ne 'west'){throw 'Healthy worker unavailable after failure'}
+        Start-Sleep -Seconds 12
         $readBack=Invoke-Kube get lease wk-east -n kube-node-lease -o json |ConvertFrom-Json
-        if($readBack.spec.renewTime -ne $stopped.spec.renewTime){throw 'Stale node still renewing'}
+        if($readBack.metadata.uid -ne $stopped.metadata.uid -or $readBack.spec.renewTime -ne $stopped.spec.renewTime){throw 'Stale node still renewing'}
         $proc=Start-Peer
         Invoke-Kube wait node/wk-east --for=condition=Ready --timeout=45s
         Invoke-Kube wait pod/east --for=condition=Ready --timeout=60s
@@ -131,8 +150,17 @@ try{
         Write-Host 'Lost heartbeat and worker recovery verified. Both workers used the same Windows host.'
     }
     Invoke-Kube delete pod east west --timeout=45s
-    Stop-Peer
+    if($Failure){
+        # Leave the retired enrollment's marker for the offline recovery
+        # check below. All Pods have been deleted from the disposable lab.
+        if($proc.HasExited -or $proc.Path -ne $w){throw 'Lost disposable worker identity'}
+        $proc.Kill()
+        if(!$proc.WaitForExit(10000) -or !(Test-Path "$join/worker.cleanup")){throw 'Missing recovery record'}
+    }else{Stop-Peer}
     Invoke-Kube delete node wk-east --wait=false
+    # Recreate only the disposable lab's previous grant to check migration.
+    Invoke-Kube delete clusterrolebinding winkube-policy-reader-wk-east
+    Invoke-Kube create clusterrolebinding winkube-policy-reader-wk-east --clusterrole=winkube-policy-reader --user=system:node:wk-east
     Invoke-Lab down
     Invoke-Lab worker revoke wk-east
     $retired="$root/retired"
@@ -151,6 +179,8 @@ try{
     $proc=Start-Peer
     Invoke-Kube wait node/wk-east --for=create --timeout=25s
     Invoke-Kube wait node/wk-east --for=condition=Ready --timeout=25s
+    if((Invoke-Kube get clusterrolebinding winkube-policy-reader-wk-east -o 'jsonpath={.roleRef.name}') -ne 'winkube-peer-policy-reader'){throw 'Legacy peer grant persisted'}
+    Test-PeerPermissions
     Submit-Server renewed wk-east
     Invoke-Kube wait pod/renewed --for=condition=Ready --timeout=45s
     $id=Invoke-Kube get pod renewed -o 'jsonpath={.status.containerStatuses[0].containerID}'
@@ -160,6 +190,10 @@ try{
         throw 'Revoked worker remained active'
     }
     if(!$stale.ExitCode -or !(Select-String -Quiet -SimpleMatch 'worker authentication failed' -Path "$root/stale.log")){throw 'Expected revoked worker authentication failure'}
+    if($Failure){
+        & $w --state $retired worker stop wk-east
+        if($LASTEXITCODE -or (Test-Path "$retired/worker.cleanup")){throw 'Retired worker cleanup failed'}
+    }
     if((Invoke-Kube get pod renewed -o 'jsonpath={.status.containerStatuses[0].containerID}') -ne $id -or (Invoke-Kube exec renewed '--' cat /tmp/index.html) -ne 'renewed'){throw 'Stale worker affected the replacement'}
     Invoke-Kube delete pod renewed --timeout=30s
     Write-Host 'Enrollment, identity, logs, exec, network, restart and revocation passed on one PC.'
@@ -173,6 +207,12 @@ try{
     throw
 }finally{
     Stop-Peer
+    foreach($dir in "$root/agent","$root/retired"){
+        if(Test-Path "$dir/worker.cleanup"){
+            & $w --state $dir worker stop wk-east
+            if($LASTEXITCODE){throw 'Could not clean up the disposable worker'}
+        }
+    }
     if(Test-Path "$state/cluster.toml"){Invoke-Lab down}
     foreach($id in @($owner,$peerOwner,$newOwner)){
       $label="label=io.winkube.cluster=$id"

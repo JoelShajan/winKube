@@ -41,12 +41,22 @@ async function check() {
     const url = await page.locator('.primary').getAttribute('href');
     assert.equal(url, `https://github.com/JoelShajan/winKube/releases/download/v${version}/winKube-${version}-windows-x64-setup.exe`);
     assert.ok(guide.includes(url));
-    const zip = await page.locator('.meta a').getAttribute('href');
+    const zip = await page.locator('.meta a[href$=".zip"]').getAttribute('href');
     assert.equal(zip, url.replace('-setup.exe', '.zip'));
     assert.ok(guide.includes(`winKube-${version}-windows-x64.zip`));
+    const requirements = page.locator('#requirements');
+    assert.equal(await page.locator('.meta a[href="#requirements"]').count(), 1);
+    assert.equal(await requirements.getByRole('heading', { name: 'Requirements' }).count(), 1);
+    assert.equal(await requirements.locator('dt').count(), 5);
+    assert.equal(await requirements.locator('a[href$="#control-plane-exercise"]').count(), 1);
+    const notes = await requirements.innerText();
+    for (const item of ['Windows 11 x64', '1 GiB', '16443', '12379', '12380', 'Docker Desktop', 'CRI v1']) {
+      assert.ok(notes.includes(item) && guide.includes(item), `Check requirements for ${item}`);
+    }
     for (const width of [1440, 1024, 821, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 850 });
       assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+      assert.ok(await requirements.evaluate(el => el.scrollWidth <= el.clientWidth));
       assert.ok(await page.locator('.blueprint').evaluate(el => el.scrollWidth <= el.clientWidth));
       assert.ok(await page.evaluate(() => [...document.images].every(i => i.naturalWidth > 0)));
       assert.ok(await page.evaluate(() => [...document.querySelectorAll('a[href^="#"]')]

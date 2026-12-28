@@ -36,6 +36,7 @@ try {
     if ($first -ne (Get-Content "$state/ready" -Raw)) { throw 'Duplicate launch' }
     Invoke-LabCommand doctor
     Assert-LabFailure reset --yes
+    Assert-LabFailure renew --yes
     Assert-LabFailure logs '../unrelated'
     Invoke-LabCommand kubectl create namespace lifecycle-test
     Invoke-LabCommand restart
@@ -58,6 +59,36 @@ try {
     Invoke-LabCommand down
     Invoke-LabCommand down
     Invoke-LabCommand logs --tail 10
+    # A damaged session may represent unfinished runtime cleanup. All
+    # mutating commands must preserve it and leave the old database in place.
+    $session=Join-Path $state 'worker.session'
+    if(Test-Path -LiteralPath $session){throw 'Unexpected session in a control-plane-only lab'}
+    foreach($record in 'unknown','cri',("docker"+[Environment]::NewLine+"extra")){
+        [IO.File]::WriteAllText($session,$record)
+        Assert-LabFailure down
+        Assert-LabFailure up
+        Assert-LabFailure restart
+        Assert-LabFailure reset --yes
+        if([IO.File]::ReadAllText($session) -cne $record -or
+            !(Test-Path -LiteralPath "$state/data/member") -or
+            (Get-ChildItem -LiteralPath $state -Directory -Filter 'backup-*')){
+            throw 'Damaged session or database changed before cleanup'
+        }
+    }
+    [IO.File]::Delete($session)
+    $owner=(Get-FileHash "$state/pki/ca.crt").Hash
+    $sa=(Get-FileHash "$state/pki/sa.key").Hash
+    $cidr=Get-Content "$state/pki/service-cidr" -Raw
+    Assert-LabFailure renew
+    Invoke-LabCommand renew --yes
+    if((Get-FileHash "$state/pki/ca.crt").Hash -eq $owner -or
+       (Get-FileHash "$state/pki/runtime-owner.pem").Hash -ne $owner -or
+       (Get-FileHash "$state/pki/sa.key").Hash -ne $sa -or
+       (Get-Content "$state/pki/service-cidr" -Raw) -ne $cidr){throw 'Certificate renewal changed the lab identity'}
+    Invoke-LabCommand doctor
+    Invoke-LabCommand up
+    Invoke-LabCommand kubectl get namespace lifecycle-test
+    Invoke-LabCommand down
     Assert-LabFailure reset
     Invoke-LabCommand reset --yes
     if (!(Get-ChildItem -LiteralPath $state -Directory -Filter 'backup-*')) { throw 'Missing backup' }

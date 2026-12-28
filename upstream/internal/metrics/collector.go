@@ -18,9 +18,12 @@ import (
 const (
 	interval = 5 * time.Second
 	expiry   = 3 * interval
+	// Allow small clock differences between the Windows host and a runtime VM.
+	futureSkew = time.Second
 )
 
 // Container associates a Pod member name with a single runtime attempt.
+// A missing ID marks an unavailable member of a partially running Pod.
 type Container struct{ Name, ID string }
 
 // Pod identifies the running application containers to sample together.
@@ -37,18 +40,20 @@ type Inventory struct {
 }
 
 type counter struct {
-	stamp       int64
-	cpu, memory uint64
+	stamp, memoryStamp int64
+	cpu, memory        uint64
 }
 type usage struct {
 	cpu, memory int64
 	window      time.Duration
+	stamp       int64
 }
 
 // Collector samples runtime counters and serves recent, complete measurements.
 // It tracks CPU deltas by runtime ID so a restart starts a new series.
 type Collector struct {
 	client    cri.RuntimeServiceClient
+	now       func() time.Time
 	mu        sync.RWMutex
 	inventory Inventory
 	observed  time.Time
@@ -58,7 +63,9 @@ type Collector struct {
 }
 
 // New creates a collector. Call Replace to supply the initial inventory.
-func New(client cri.RuntimeServiceClient) *Collector { return &Collector{client: client} }
+func New(client cri.RuntimeServiceClient) *Collector {
+	return &Collector{client: client, now: time.Now}
+}
 
 // Replace takes ownership of an immutable, validated inventory. Never
 // use a Pod name as a key for counters across restarts.
@@ -66,7 +73,7 @@ func (c *Collector) Replace(inventory Inventory) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.inventory = inventory
-	c.observed = time.Now()
+	c.observed = c.now()
 }
 
 // Run samples the current inventory until the context is canceled.
@@ -83,28 +90,38 @@ func (c *Collector) Run(ctx context.Context) {
 	}
 }
 
+func fresh(stamp int64, now time.Time) bool {
+	return stamp > 0 && stamp >= now.Add(-expiry).UnixNano() && stamp <= now.Add(futureSkew).UnixNano()
+}
+
 func (c *Collector) read(ctx context.Context, id string) (counter, bool) {
 	response, err := c.client.ContainerStats(ctx, &cri.ContainerStatsRequest{ContainerId: id})
 	s := response.GetStats()
 	if err != nil || s.GetAttributes().GetId() != id || s.GetCpu().GetUsageCoreNanoSeconds() == nil || s.GetMemory().GetWorkingSetBytes() == nil {
 		return counter{}, false
 	}
-	if s.Cpu.Timestamp <= 0 || s.Memory.Timestamp <= 0 || s.Memory.WorkingSetBytes.Value > math.MaxInt64 {
+	now := c.now()
+	if !fresh(s.Cpu.Timestamp, now) || !fresh(s.Memory.Timestamp, now) || s.Memory.WorkingSetBytes.Value > math.MaxInt64 {
 		return counter{}, false
 	}
-	return counter{s.Cpu.Timestamp, s.Cpu.UsageCoreNanoSeconds.Value, s.Memory.WorkingSetBytes.Value}, true
+	// A single API timestamp must describe both measurements. Do not mix
+	// readings that are more than one sampling interval apart.
+	if time.Duration(s.Cpu.Timestamp-s.Memory.Timestamp).Abs() > interval {
+		return counter{}, false
+	}
+	return counter{stamp: s.Cpu.Timestamp, memoryStamp: s.Memory.Timestamp, cpu: s.Cpu.UsageCoreNanoSeconds.Value, memory: s.Memory.WorkingSetBytes.Value}, true
 }
 
 func delta(old, now counter) (usage, bool) {
 	elapsed := time.Duration(now.stamp - old.stamp)
-	if old.stamp <= 0 || elapsed <= 0 || elapsed > expiry || now.cpu < old.cpu {
+	if old.stamp <= 0 || elapsed <= 0 || elapsed > expiry || now.cpu < old.cpu || now.memoryStamp <= old.memoryStamp {
 		return usage{}, false
 	}
 	nano := float64(now.cpu-old.cpu) * float64(time.Second) / float64(elapsed)
 	if nano >= math.MaxInt64 {
 		return usage{}, false
 	}
-	return usage{int64(nano), int64(now.memory), elapsed}, true
+	return usage{cpu: int64(nano), memory: int64(now.memory), window: elapsed, stamp: min(now.stamp, now.memoryStamp)}, true
 }
 
 func (c *Collector) collect(parent context.Context) {
@@ -155,7 +172,7 @@ func (c *Collector) collect(parent context.Context) {
 	c.previous = current
 	c.mu.Lock()
 	c.samples = values
-	c.sampled = time.Now()
+	c.sampled = c.now()
 	c.mu.Unlock()
 }
 
@@ -176,19 +193,23 @@ type snapshot struct {
 func (c *Collector) snapshot() snapshot {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if time.Since(c.observed) > expiry || time.Since(c.sampled) > expiry {
+	now := c.now()
+	if now.Sub(c.observed) > expiry || now.Sub(c.sampled) > expiry {
 		return snapshot{}
 	}
-	stamp := meta.NewTime(c.sampled.UTC())
+	// Use the oldest constituent timestamp. Network delay or a slow batch
+	// must not make a stale reading look fresh to the autoscaler.
+	stamp := min(c.sampled.UnixNano(), now.UnixNano())
 	totals := map[string]usage{}
 	incomplete := map[string]bool{}
 	var result snapshot
 	for _, pod := range c.inventory.Pods {
-		m := api.PodMetrics{ObjectMeta: pod.Metadata, Timestamp: stamp}
+		m := api.PodMetrics{ObjectMeta: pod.Metadata}
+		podStamp := stamp
 		total := totals[pod.Node]
 		for _, item := range pod.Containers {
 			u, ok := c.samples[item.ID]
-			if !ok {
+			if !ok || !fresh(u.stamp, now) {
 				incomplete[pod.Node] = true
 				break
 			}
@@ -198,6 +219,7 @@ func (c *Collector) snapshot() snapshot {
 			}
 			total.cpu += u.cpu
 			total.memory += u.memory
+			podStamp = min(podStamp, u.stamp)
 			m.Window.Duration = max(m.Window.Duration, u.window)
 			m.Containers = append(m.Containers, api.ContainerMetrics{Name: item.Name, Usage: quantities(u)})
 		}
@@ -205,6 +227,10 @@ func (c *Collector) snapshot() snapshot {
 			continue
 		}
 		total.window = max(total.window, m.Window.Duration)
+		m.Timestamp = meta.NewTime(time.Unix(0, podStamp).UTC())
+		if total.stamp == 0 || podStamp < total.stamp {
+			total.stamp = podStamp
+		}
 		totals[pod.Node] = total
 		result.pods = append(result.pods, m)
 	}
@@ -215,8 +241,9 @@ func (c *Collector) snapshot() snapshot {
 		u := totals[n.Name]
 		if u.window == 0 {
 			u.window = interval
+			u.stamp = stamp
 		}
-		result.nodes = append(result.nodes, api.NodeMetrics{ObjectMeta: n, Timestamp: stamp, Window: meta.Duration{Duration: u.window}, Usage: quantities(u)})
+		result.nodes = append(result.nodes, api.NodeMetrics{ObjectMeta: n, Timestamp: meta.NewTime(time.Unix(0, u.stamp).UTC()), Window: meta.Duration{Duration: u.window}, Usage: quantities(u)})
 	}
 	return result
 }

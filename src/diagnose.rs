@@ -145,7 +145,7 @@ fn report(lab: &Lab) -> Value {
     }
     let mut result = json!({
         "version":env!("CARGO_PKG_VERSION"),"running":running,"apiReady":ready,
-        "provider":worker::active(&lab.dir).map(|b|b.name()),"auditConfigured":lab.profile.audit,
+        "provider":worker::active(&lab.dir).ok().flatten().map(|b|b.name()),"auditConfigured":lab.profile.audit,
         "logMiB":lab.profile.log_mib,"components":components
     });
     for kind in ["nodes", "pods", "events"] {

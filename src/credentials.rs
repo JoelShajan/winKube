@@ -59,7 +59,25 @@ pub fn generate(dir: &Path, endpoint: &str) -> Result<()> {
         .ok_or_else(|| anyhow::anyhow!("missing API port"))?
         .1
         .parse::<u16>()?;
-    let (cidr, service_ip) = service_range(port);
+    generate_for(dir, endpoint, &service_range(port).0)
+}
+
+/// Retain the stored Service range when replacing an existing trust root.
+pub(crate) fn generate_for(dir: &Path, endpoint: &str, cidr: &str) -> Result<()> {
+    let (network, bits) = cidr
+        .split_once('/')
+        .ok_or_else(|| anyhow::anyhow!("missing Service network prefix"))?;
+    let address = network.parse::<std::net::Ipv4Addr>()?;
+    anyhow::ensure!(
+        bits == "24" || cidr == "10.96.0.0/12",
+        "unsupported service prefix"
+    );
+    let service_ip = std::net::Ipv4Addr::from(
+        u32::from(address)
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("invalid service address"))?,
+    )
+    .to_string();
     fs::write(dir.join("service-cidr"), cidr)?;
     let local = ["127.0.0.1", "localhost"];
     let etcd = Authority::new(dir, "etcd-ca")?;
@@ -314,5 +332,87 @@ mod network_tests {
         assert_eq!(api, "10.128.118.1");
         assert_ne!(service_range(16444).0, cidr);
         assert_eq!(service_range(16383).0, "10.255.254.0/24");
+    }
+}
+
+/// Check the dates of locally issued credentials. Peer approvals have an
+/// independent lifetime. An expired peer must not prevent local recovery.
+pub fn check(dir: &Path) -> Result<()> {
+    let now = OffsetDateTime::now_utc();
+    let expiry = valid_until(dir, now)?;
+    if expiry - now <= Duration::days(30) {
+        eprintln!(
+            "Local certificates expire on {}. Stop the lab and run winkube renew --yes.",
+            expiry.date()
+        );
+    }
+    Ok(())
+}
+
+fn valid_until(dir: &Path, now: OffsetDateTime) -> Result<OffsetDateTime> {
+    use anyhow::{Context, ensure};
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    fn visit(path: &Path, now: OffsetDateTime, end: &mut Option<OffsetDateTime>) -> Result<()> {
+        for file in fs::read_dir(path)? {
+            let file = file?;
+            let p = file.path();
+            if file.file_type()?.is_dir() {
+                if file.file_name() != "enrolled" {
+                    visit(&p, now, end)?;
+                }
+                continue;
+            }
+            if p.extension() != Some(std::ffi::OsStr::new("crt"))
+                || matches!(
+                    p.file_name().and_then(|n| n.to_str()),
+                    Some("node-clients.crt" | "node-servers.crt" | "clients.crt")
+                )
+            {
+                continue;
+            }
+            let cert = CertificateDer::from_pem_file(&p)?;
+            let (start, expiry) = crate::windows::certificate_dates(cert.as_ref())?;
+            ensure!(
+                now >= start,
+                "certificate not valid yet. Check the system clock"
+            );
+            ensure!(
+                now < expiry,
+                "local certificate expired. Stop the lab and run winkube renew --yes"
+            );
+            *end = Some(end.map_or(expiry, |old| old.min(expiry)));
+        }
+        Ok(())
+    }
+    for file in [
+        "api.crt",
+        "admin.crt",
+        "etcd.crt",
+        "ca.crt",
+        "etcd-ca.crt",
+        "controller.crt",
+        "scheduler.crt",
+        "storage.crt",
+    ] {
+        ensure!(dir.join(file).is_file(), "missing local certificate {file}");
+    }
+    let mut end = None;
+    visit(dir, now, &mut end)?;
+    end.context("missing local certificates")
+}
+
+#[cfg(test)]
+mod date_tests {
+    use super::*;
+    #[test]
+    fn certificate_lifetime_uses_test_clock() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        generate(tmp.path(), crate::components::API)?;
+        let now = OffsetDateTime::now_utc();
+        let end = valid_until(tmp.path(), now)?;
+        assert!((end - now).whole_days() >= 364);
+        assert!(valid_until(tmp.path(), now + Duration::days(366)).is_err());
+        assert!(valid_until(tmp.path(), now - Duration::days(1)).is_err());
+        Ok(())
     }
 }

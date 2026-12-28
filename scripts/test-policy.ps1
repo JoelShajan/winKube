@@ -28,7 +28,7 @@ function Set-Policy($Name,$Selector,$Rules){
 }
 function Start-Client($Name,$Namespace='default') {
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name=$Name;namespace=$Namespace;labels=@{access='approved';client=$Name}}
-        spec=@{terminationGracePeriodSeconds=1;nodeSelector=@{'kubernetes.io/hostname'='winkube-local-2'};containers=@(@{name='test';image='python:3.11-bookworm';command=@('sleep','900')})}}
+        spec=@{terminationGracePeriodSeconds=1;nodeSelector=@{'kubernetes.io/hostname'='winkube-local-2'};containers=@(@{name='test';image='python:3.11-slim-bookworm';command=@('sleep','900')})}}
     Invoke-Kube wait -n $Namespace "pod/$Name" --for=condition=Ready --timeout=70s
 }
 function Test-Flow([string]$Source,[string]$Destination,[int]$Port,[bool]$Allowed,[string]$Protocol='tcp',[string]$Namespace='default'){
@@ -90,7 +90,7 @@ def udp():
 threading.Thread(target=udp,daemon=True).start()
 HTTPServer(('',8080),Handler).serve_forever()
 '@
-    $app=@{name='web';image='python:3.11-bookworm';command=@('python','-u','-c');args=@($server)
+    $app=@{name='web';image='python:3.11-slim-bookworm';command=@('python','-u','-c');args=@($server)
         ports=@(@{name='http';containerPort=8080},@{name='echo';containerPort=9001;protocol='UDP'})
         readinessProbe=@{httpGet=@{path='/';port='http'};periodSeconds=2}}
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='web';labels=@{app='wk-private'}}

@@ -43,6 +43,12 @@ func (s *slot) backoff(reason, message string) {
 // Cancel in-flight starts without blocking other Pods. A true result asks the
 // caller to defer removal until the next inventory includes any new member.
 func (s *podSlot) cancelStarts() bool {
+	return s.drainStarts(true)
+}
+
+// An inventory read may race an in-flight sandbox creation. Wait for the
+// next snapshot after a start completes before adopting a different ID.
+func (s *podSlot) drainStarts(cancel bool) bool {
 	pending := false
 	for _, member := range s.members {
 		if member.archive != nil {
@@ -57,7 +63,9 @@ func (s *podSlot) cancelStarts() bool {
 			continue
 		}
 		pending = true
-		member.cancel()
+		if cancel {
+			member.cancel()
+		}
 		select {
 		case <-member.pending:
 			member.pending = nil
@@ -65,6 +73,31 @@ func (s *podSlot) cancelStarts() bool {
 		}
 	}
 	return pending
+}
+
+// Refresh cached attempt state only from a complete runtime inventory. An
+// unready sandbox may be replaced after all member operations have stopped.
+func (w *worker) refreshSandbox(ctx context.Context, s *podSlot, box *cri.PodSandbox, items members) (bool, error) {
+	if !s.box.mu.TryLock() {
+		return false, nil
+	}
+	defer s.box.mu.Unlock()
+	unready := box != nil && box.State == cri.PodSandboxState_SANDBOX_NOTREADY
+	if !unready && s.box.id == box.GetId() {
+		return true, nil
+	}
+	if s.drainStarts(unready) {
+		return false, nil
+	}
+	if unready {
+		if err := w.release(ctx, items, box.Id, 0); err != nil {
+			return false, err
+		}
+		box = nil
+	}
+	s.members = map[string]*slot{}
+	s.box.id = box.GetId()
+	return !unready, nil
 }
 
 func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTable, networkReady bool) error {
@@ -107,7 +140,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 	}
 	for uid, box := range boxes {
 		if pods[uid] == nil {
-			if err := w.release(ctx, live[uid], box, 0); err != nil {
+			if err := w.release(ctx, live[uid], box.Id, 0); err != nil {
 				return err
 			}
 		}
@@ -120,7 +153,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			// another Pod's status, probes or image pull.
 			done := make(chan error, 1)
 			w.slots[uid] = &podSlot{retiring: done}
-			box := boxes[uid]
+			box := boxes[uid].GetId()
 			go func() { done <- w.retire(p, i, box) }()
 			continue
 		}
@@ -131,7 +164,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			continue
 		}
 		if w.slots[uid] == nil {
-			w.slots[uid] = &podSlot{members: map[string]*slot{}, box: sandboxRef{id: boxes[uid]}}
+			w.slots[uid] = &podSlot{members: map[string]*slot{}, box: sandboxRef{id: boxes[uid].GetId()}}
 		}
 		s := w.slots[uid]
 		if budget != nil && !finished(p) {
@@ -147,8 +180,8 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 				s.rejected = true
 			}
 			delete(live, uid)
-			if !s.cancelStarts() && boxes[uid] != "" {
-				if err := w.release(ctx, i, boxes[uid], 0); err != nil {
+			if !s.cancelStarts() && boxes[uid] != nil {
+				if err := w.release(ctx, i, boxes[uid].Id, 0); err != nil {
 					return err
 				}
 				delete(w.slots, uid)
@@ -160,6 +193,14 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 		}
 		s.rejected = false
 		if budget != nil && !finished(p) {
+			ok, err := w.refreshSandbox(ctx, s, boxes[uid], i)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				delete(live, uid)
+				continue
+			}
 			var block error
 			if !claims.reserve(p) {
 				block = errClaimInUse

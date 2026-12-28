@@ -71,4 +71,6 @@ This preview supports IPv4, TCP and UDP, numeric and named ports, inclusive port
 
 The Docker worker needs nftables in its Linux engine. It runs a short-lived helper inside the selected Pod's network namespace. Existing connections may remain active after a rule changes. Test new connections after the policy converges. Pod loopback, health probes and authenticated port forwarding remain available. A Windows loopback NodePort can reach only backends without ingress isolation.
 
+After a namespace restarts, the worker verifies the current network identity before reusing a policy. If the provider fails partway through a plan, the worker attempts to withdraw the affected Service routes. A relay stops accepting new connections when its plan expires after 150 seconds without refresh. DNS can still return the Service name during an outage. Stop all labs with the previous version before upgrading so the old helpers are removed.
+
 Policy rules apply to the whole Pod. Containers within a Pod share a network namespace. Keep untrusted workloads outside the lab. See [security](security.md#network-permissions) for the helper permissions.

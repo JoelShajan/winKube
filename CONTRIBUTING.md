@@ -44,7 +44,7 @@ Run `./scripts/test-nginx.ps1` on Windows with Docker Desktop in Linux mode. It 
 
 If another build is active, run `./scripts/build.ps1 -OutputName v0.9.2`. Set `$env:WINKUBE_TEST_BIN` to the absolute output directory for the native Rust test and pass `-Bin target/v0.9.2` to the PowerShell tests and package script.
 
-Run `./scripts/test-workloads.ps1 -Matrix` against the extracted ZIP. It uses a disposable profile on ports 18651–18653. It requires a local Linux x64 Docker engine and downloads several large official images. The script checks the two documented manifests, resource limits, exec, probes, retries, logs and volume lifetimes. Keep production data out of test manifests. See [the worker contract](docs/runtime.md).
+Run `./scripts/test-workloads.ps1 -Matrix` against the extracted ZIP. Add `-DiscardMatrixImages` to remove only newly fetched matrix images after use. It uses a disposable profile on ports 18651–18653. It requires a local Linux x64 Docker engine and downloads several large official images. The script checks the two documented manifests, resource limits, exec, probes, retries, logs and volume lifetimes. Keep production data out of test manifests. See [the worker contract](docs/runtime.md).
 
 ## Joined worker checks
 
@@ -109,7 +109,7 @@ Review README.md, ARCHITECTURE.md and DECISIONS.md every cycle. Change a documen
 
 1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Update the packaged guide. Keep the public README and website links on the last verified download until the new release is available.
 2. Run `./scripts/package.ps1` after the native build. It verifies the NuGet CLI checksum. It compares each file in the ZIP and NuGet archives with the staged build.
-3. Run `./scripts/test-installer.ps1`. Check `target/packages/<version>/SHA256SUMS`. Use the ZIP from this folder for a local installation test.
+3. Run `./scripts/test-installer-recovery.ps1` and `./scripts/test-installer.ps1`. Keep `build-info.json` with the staged binaries until packaging finishes. The notice generator checks its lock and binary digests against the staged build. Check `target/packages/<version>/SHA256SUMS`. Use the ZIP from this folder for a local installation test.
 4. Run the release checks below. Push the reviewed changes to the repository when the local checks pass.
 5. Check the version, assets and package visibility after publication. Download the published ZIP, verify its digest and run the Pod and enrollment tests on that copy. Then update the README and website links together.
 
@@ -119,6 +119,6 @@ Run the Rust and Go checks above. Run the image checks in [windows.yml](.github/
 
 ### GitHub checks and release draft
 
-Wait for the Windows and Website workflows to pass on the release commit on `main`. If a path filter skipped a workflow, run it manually on `main`. Start **Prepare release draft** on main with the successful Windows run ID. Test the downloaded artifacts locally. Verify the ZIP, installer, NuGet package and SHA256SUMS against the draft before publishing. Package registry publication is a separate operation.
+Wait for the Windows and Website workflows to pass on the release commit on `main`. If a path filter skipped a workflow, run it manually on `main`. Start **Prepare release draft** on main with the successful Windows run ID. The draft workflow checks the latest eligible Windows and Website runs for the same commit and requires an exact checksum manifest. Test the downloaded artifacts locally. Verify the ZIP, installer, NuGet package and SHA256SUMS against the draft before publishing. Package registry publication is a separate operation.
 
 Never replace a published version. If a registry upload fails, inspect the draft release and registry before retrying. The packages are unsigned.

@@ -2,7 +2,8 @@
 
 use crate::{components::Component, lifecycle::Lab};
 use anyhow::{Context, Result, ensure};
-use std::{fs, path::Path, process::Command};
+use std::{fs, io, os::windows::fs::MetadataExt, path::Path, process::Command};
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
 /// Worker executable. The selected backend supplies its arguments at startup.
 pub const COMPONENT: Component = Component {
@@ -113,19 +114,56 @@ impl CriConfig {
     }
 }
 
+struct Session {
+    engine: Backend,
+    args: Vec<String>,
+}
+
+// Only absence means there is no pending cleanup. A damaged record must
+// survive for recovery, including when the requested operation is a reset.
+fn session(dir: &Path) -> Result<Option<Session>> {
+    let path = dir.join("worker.session");
+    let metadata = match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        other => other.context("inspect worker.session")?,
+    };
+    ensure!(
+        metadata.is_file()
+            && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+            && metadata.len() <= 4096,
+        "invalid worker.session file"
+    );
+    let contents = fs::read_to_string(path).context("read worker.session")?;
+    let mut lines = contents.lines();
+    let saved = match lines.next() {
+        Some("docker") => Session {
+            engine: Backend::Docker,
+            args: Vec::new(),
+        },
+        Some("cri") => {
+            let settings: CriConfig = serde_json::from_str(
+                lines
+                    .next()
+                    .context("missing CRI settings in worker.session")?,
+            )
+            .map_err(|_| anyhow::anyhow!("invalid CRI settings in worker.session"))?;
+            Session {
+                engine: Backend::Cri,
+                args: settings
+                    .arguments()
+                    .context("invalid endpoint in worker.session")?,
+            }
+        }
+        _ => anyhow::bail!("invalid provider in worker.session"),
+    };
+    ensure!(lines.next().is_none(), "unexpected data in worker.session");
+    Ok(Some(saved))
+}
+
 /// Reads the last recorded provider. A session can outlive the worker if
 /// runtime cleanup needs another attempt.
-pub fn active(dir: &Path) -> Option<Backend> {
-    match fs::read_to_string(dir.join("worker.session"))
-        .ok()?
-        .lines()
-        .next()?
-        .trim()
-    {
-        "docker" => Some(Backend::Docker),
-        "cri" => Some(Backend::Cri),
-        _ => None,
-    }
+pub fn active(dir: &Path) -> Result<Option<Backend>> {
+    Ok(session(dir)?.map(|s| s.engine))
 }
 
 impl Lab {
@@ -156,26 +194,27 @@ impl Lab {
         Ok(())
     }
 
-    /// Runs a short-lived worker operation. Cleanup reads the recorded session
-    /// instead of resolving the current profile again.
+    /// Checks the requested runtime or reports its capabilities.
     pub fn worker_command(&self, engine: Backend, mode: &str) -> Result<()> {
+        ensure!(
+            matches!(mode, "--check" | "--capabilities"),
+            "invalid worker query"
+        );
+        let args = if mode == "--check" || engine == Backend::Cri {
+            self.runtime_arguments(engine)?
+        } else {
+            Vec::new()
+        };
+        self.run_worker(engine, mode, args)
+    }
+
+    fn run_worker(&self, engine: Backend, mode: &str, args: Vec<String>) -> Result<()> {
         let mut cmd = Command::new(self.bin.join("winkube-worker.exe"));
         if self.dir.is_dir() {
             cmd.current_dir(&self.dir);
         }
-        if mode == "--cleanup" && engine == Backend::Cri {
-            let session = fs::read_to_string(self.dir.join("worker.session"))?;
-            let saved: CriConfig = serde_json::from_str(
-                session
-                    .lines()
-                    .nth(1)
-                    .context("missing saved runtime endpoint")?,
-            )?;
-            cmd.args(saved.arguments()?);
-        } else if mode == "--check" || engine == Backend::Cri {
-            cmd.args(self.runtime_arguments(engine)?);
-        }
         let result = cmd
+            .args(args)
             .args(["--engine", engine.name(), mode])
             .output()
             .context("start winkube-worker.exe")?;
@@ -194,7 +233,7 @@ impl Lab {
     /// Reports scheduler reservations for one node or the complete lab.
     pub fn resources(&self, json: bool, node: Option<&str>) -> Result<()> {
         ensure!(
-            self.running()? && self.ready() && active(&self.dir).is_some(),
+            self.running()? && self.ready() && active(&self.dir)?.is_some(),
             "start the cluster with a worker to view resources"
         );
         let mut cmd = Command::new(self.bin.join("winkube-worker.exe"));
@@ -219,8 +258,8 @@ impl Lab {
 
     /// Clears the session only after the provider removes its owned workloads.
     pub fn cleanup_runtime(&self) -> Result<()> {
-        if let Some(engine) = active(&self.dir) {
-            self.worker_command(engine, "--cleanup")?;
+        if let Some(saved) = session(&self.dir)? {
+            self.run_worker(saved.engine, "--cleanup", saved.args)?;
             fs::remove_file(self.dir.join("worker.session"))?;
         }
         Ok(())
@@ -230,6 +269,40 @@ impl Lab {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_requires_a_complete_local_provider_record() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("worker.session");
+        assert!(active(dir.path())?.is_none());
+        for value in [
+            "",
+            "unknown",
+            "docker\nextra",
+            "cri",
+            "cri\n{}",
+            "cri\n{",
+            "cri\n{\"cri_endpoint\":\"tcp://localhost:1234\"}",
+            "cri\n{\"cri_endpoint\":\"npipe://./pipe/lab\"}\nextra",
+        ] {
+            fs::write(&path, value)?;
+            assert!(active(dir.path()).is_err());
+            assert_eq!(fs::read_to_string(&path)?, value);
+        }
+        fs::write(&path, [0xff])?;
+        assert!(active(dir.path()).is_err());
+        fs::write(&path, "docker\r\n")?;
+        assert!(active(dir.path())? == Some(Backend::Docker));
+        fs::write(&path, "cri\n{\"cri_endpoint\":\"npipe://./pipe/lab\"}")?;
+        let saved = session(dir.path())?.unwrap();
+        assert!(saved.engine == Backend::Cri);
+        assert_eq!(saved.args, ["--cri-endpoint=npipe://./pipe/lab"]);
+        fs::remove_file(&path)?;
+        fs::create_dir(&path)?;
+        assert!(active(dir.path()).is_err());
+        Ok(())
+    }
+
     #[test]
     fn accepts_only_local_named_pipe_uris() {
         for good in [

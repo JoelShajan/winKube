@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Pin hosted checks and the installer to the same compiler. Local builds can
+# use the installed stable MSVC toolchain without fetching a second copy.
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+
 jobs:
   image:
     name: Workload images
@@ -50,7 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup component add clippy rustfmt
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component clippy,rustfmt --no-self-update
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -63,6 +68,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.10'

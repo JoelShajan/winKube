@@ -1,6 +1,7 @@
 package enrollment
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
@@ -83,6 +84,13 @@ func TestWorkerIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	original, err := issue(r, p, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("pki/runtime-owner.pem", original.Authority, 0600); err != nil {
+		t.Fatal(err)
+	}
 	in, out := filepath.Join(root, "request"), filepath.Join(root, "approval")
 	if err = Approve(p, in, sum(t, in), out); err != nil {
 		t.Fatal(err)
@@ -105,9 +113,9 @@ func TestWorkerIdentity(t *testing.T) {
 	if err = readPinned(out, sum(t, out), &b); err != nil {
 		t.Fatal(err)
 	}
-	data, _ := json.Marshal(b)
-	if strings.Contains(string(data), "PRIVATE KEY") {
-		t.Fatal("private data in approval")
+	checkApproval(t, out)
+	if !bytes.Equal(b.RuntimeCA, original.Authority) {
+		t.Fatal("lost original network authority")
 	}
 	if err = Install(wrong.Name, out, sum(t, out)); err == nil {
 		t.Fatal("installed different name")
@@ -118,6 +126,9 @@ func TestWorkerIdentity(t *testing.T) {
 	if got, err := Identity(p.Name); err != nil || got != p {
 		t.Fatal(got, err)
 	}
+	if got, err := os.ReadFile("pki/runtime-owner.pem"); err != nil || !bytes.Equal(got, original.Authority) {
+		t.Fatal("wrong network identity after rotation", err)
+	}
 	block, _ := pem.Decode(b.Client)
 	leaf, err := x509.ParseCertificate(block.Bytes)
 	if err != nil || leaf.IsCA || leaf.Subject.CommonName != "system:node:wk-host" || len(leaf.Subject.Organization) != 1 || leaf.Subject.Organization[0] != "system:nodes" {
@@ -126,6 +137,62 @@ func TestWorkerIdentity(t *testing.T) {
 	for _, file := range []string{"pki/admin.key", "pki/admin.conf", "pki/ca.key", "pki/worker/proxy.key"} {
 		if _, err = os.Stat(file); !os.IsNotExist(err) {
 			t.Fatal("unexpected privileged file", file)
+		}
+	}
+}
+
+// JSON encodes byte slices as base64. Check every field from the original
+// wire object, including fields that the bundle decoder would ignore.
+func checkApproval(t *testing.T, path string) {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := readPinned(path, sum(t, path), &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Name", "Address", "Gateway", "ServiceCIDR"} {
+		var s string
+		if err := json.Unmarshal(fields[name], &s); err != nil || s == "" {
+			t.Fatal("invalid approval metadata", name)
+		}
+		delete(fields, name)
+	}
+	for _, name := range []string{"Authority", "Client", "Server", "API", "Proxy", "RuntimeCA"} {
+		var raw []byte
+		if err := json.Unmarshal(fields[name], &raw); err != nil {
+			t.Fatal("missing certificate", name)
+		}
+		block, rest := pem.Decode(raw)
+		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || len(rest) != 0 || !bytes.HasPrefix(raw, []byte("-----BEGIN CERTIFICATE-----")) {
+			t.Fatal("expected certificate only", name)
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			t.Fatal(err)
+		}
+		delete(fields, name)
+	}
+	if len(fields) != 0 {
+		t.Fatal("unexpected field in public approval")
+	}
+}
+
+func TestRejectMixedAuthorityFiles(t *testing.T) {
+	t.Chdir(t.TempDir())
+	p := Peer{"wk-east", "127.0.0.2", "127.0.0.1:19420"}
+	if err := Request(p.Name, p.Address, "request"); err != nil {
+		t.Fatal(err)
+	}
+	var r request
+	if err := readPinned("request", sum(t, "request"), &r); err != nil {
+		t.Fatal(err)
+	}
+	b, err := issue(r, p, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("test only")})
+	for _, bad := range [][]byte{nil, private, b.Client, bytes.Join([][]byte{b.Authority, private}, nil), bytes.Join([][]byte{private, b.Authority}, nil)} {
+		if publicCA(bad) {
+			t.Fatal("accepted invalid public authority")
 		}
 	}
 }

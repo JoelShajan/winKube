@@ -12,6 +12,9 @@ use std::{
     time::Duration,
 };
 
+const PEER_ROLE: &str = "winkube-peer-policy-reader";
+const COORDINATOR_ROLE: &str = "winkube-policy-reader";
+
 /// Loopback API client with the lab’s trust roots and administrator identity.
 pub struct Probe {
     config: Arc<ClientConfig>,
@@ -147,8 +150,7 @@ impl Probe {
             "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"winkube-network-reader"},
             "subjects":[{"apiGroup":"rbac.authorization.k8s.io","kind":"User","name":"system:node:winkube-local"}]
         });
-        // Keep the existing discovery grant intact on upgrades. Only the
-        // coordinator reads policy and namespace selectors.
+        // Only the coordinator needs namespace labels to evaluate selectors.
         let policy = serde_json::json!({
             "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole",
             "metadata":{"name":"winkube-policy-reader"},
@@ -164,12 +166,14 @@ impl Probe {
             ("clusterroles", policy),
             ("clusterrolebindings", policy_binding.clone()),
         ];
-        for peer in peers {
-            let mut grant = policy_binding.clone();
-            grant["metadata"]["name"] =
-                serde_json::json!(format!("winkube-policy-reader-{}", peer.name));
-            grant["subjects"][0]["name"] = serde_json::json!(format!("system:node:{}", peer.name));
-            grants.push(("clusterrolebindings", grant));
+        if !peers.is_empty() {
+            grants.push(("clusterroles", peer_policy_role()));
+            for peer in peers {
+                grants.push((
+                    "clusterrolebindings",
+                    peer_policy_binding(&peer.name, PEER_ROLE),
+                ));
+            }
         }
         if local_extensions {
             grants.extend([
@@ -189,6 +193,20 @@ impl Probe {
                         .context("missing RBAC name")?;
                     let (code, existing) =
                         self.request("GET", &format!("{path}/{name}"), "", true)?;
+                    if code == 200
+                        && let Some(options) = legacy_peer_delete(&existing, &resource)?
+                    {
+                        // Kubernetes forbids changing roleRef. Delete only the
+                        // verified legacy revision. Retry bootstrap before
+                        // opening the worker gateway, even on a conflict.
+                        let code =
+                            self.status("DELETE", &format!("{path}/{name}"), &options.to_string())?;
+                        anyhow::ensure!(
+                            matches!(code, 200 | 202 | 404 | 409),
+                            "could not retire the legacy binding for {name} (HTTP {code})"
+                        );
+                        return Ok(false);
+                    }
                     anyhow::ensure!(
                         code == 200 && matches_grant(&existing, &resource),
                         "unexpected RBAC configuration for {name}"
@@ -272,6 +290,68 @@ fn read_object_body(reader: &mut impl BufRead) -> Result<Vec<u8>> {
     }
 }
 
+fn peer_policy_role() -> serde_json::Value {
+    serde_json::json!({
+        "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole",
+        "metadata":{"name":PEER_ROLE},
+        "rules":[{"apiGroups":["networking.k8s.io"],"resources":["networkpolicies"],"verbs":["list"]}]
+    })
+}
+
+fn peer_policy_binding(name: &str, role: &str) -> serde_json::Value {
+    serde_json::json!({
+        "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRoleBinding",
+        "metadata":{"name": format!("{COORDINATOR_ROLE}-{name}")},
+        "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":role},
+        "subjects":[{"apiGroup":"rbac.authorization.k8s.io","kind":"User","name":format!("system:node:{name}")}]
+    })
+}
+
+// v0.9.3 bound individual peers to the coordinator's namespace grant.
+// Never replace a customized binding or delete a concurrent replacement.
+fn legacy_peer_delete(
+    actual: &serde_json::Value,
+    desired: &serde_json::Value,
+) -> Result<Option<serde_json::Value>> {
+    if desired["roleRef"]["name"] != PEER_ROLE || actual["roleRef"]["name"] != COORDINATOR_ROLE {
+        return Ok(None);
+    }
+    let metadata = &actual["metadata"];
+    let name = metadata["name"].as_str().context("missing binding name")?;
+    let peer = name
+        .strip_prefix("winkube-policy-reader-")
+        .context("unexpected binding name")?;
+    anyhow::ensure!(
+        peer.starts_with("wk-")
+            && actual["kind"] == "ClusterRoleBinding"
+            && actual["apiVersion"] == "rbac.authorization.k8s.io/v1"
+            && *desired == peer_policy_binding(peer, PEER_ROLE)
+            && matches_grant(actual, &peer_policy_binding(peer, COORDINATOR_ROLE))
+            && [
+                "labels",
+                "annotations",
+                "ownerReferences",
+                "finalizers",
+                "deletionTimestamp"
+            ]
+            .iter()
+            .all(|key| metadata[*key].is_null()),
+        "refusing to replace a modified binding for {name}"
+    );
+    let uid = metadata["uid"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .context("missing binding UID")?;
+    let version = metadata["resourceVersion"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .context("missing binding revision")?;
+    Ok(Some(serde_json::json!({
+        "apiVersion":"v1", "kind":"DeleteOptions",
+        "preconditions":{"uid":uid,"resourceVersion":version}
+    })))
+}
+
 fn matches_grant(actual: &serde_json::Value, expected: &serde_json::Value) -> bool {
     ["rules", "aggregationRule", "roleRef", "subjects"]
         .iter()
@@ -280,8 +360,36 @@ fn matches_grant(actual: &serde_json::Value, expected: &serde_json::Value) -> bo
 
 #[cfg(test)]
 mod tests {
-    use super::matches_grant;
+    use super::*;
     use serde_json::json;
+
+    #[test]
+    fn peer_permissions_and_legacy_migration_are_narrow() -> Result<()> {
+        assert_eq!(
+            peer_policy_role()["rules"],
+            json!([
+                {"apiGroups":["networking.k8s.io"],"resources":["networkpolicies"],"verbs":["list"]}
+            ])
+        );
+        let desired = peer_policy_binding("wk-east", PEER_ROLE);
+        let mut old = peer_policy_binding("wk-east", COORDINATOR_ROLE);
+        assert!(legacy_peer_delete(&old, &desired).is_err());
+        old["metadata"]["uid"] = json!("original");
+        old["metadata"]["resourceVersion"] = json!("99");
+        assert_eq!(
+            legacy_peer_delete(&old, &desired)?.unwrap()["preconditions"],
+            json!({"uid":"original", "resourceVersion":"99"})
+        );
+        assert!(legacy_peer_delete(&desired, &desired)?.is_none());
+        assert!(legacy_peer_delete(&old, &old)?.is_none());
+        assert!(legacy_peer_delete(&old, &peer_policy_binding("wk-west", PEER_ROLE)).is_err());
+        let mut custom = old.clone();
+        custom["subjects"][0]["name"] = json!("system:node:wk-other");
+        assert!(legacy_peer_delete(&custom, &desired).is_err());
+        old["metadata"]["labels"] = json!({"owner":"custom"});
+        assert!(legacy_peer_delete(&old, &desired).is_err());
+        Ok(())
+    }
 
     #[test]
     fn handles_bounded_bootstrap_responses() {

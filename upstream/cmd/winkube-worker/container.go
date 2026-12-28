@@ -87,13 +87,18 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 			}
 			return prev, nil
 		}
+		// Missing or contradictory status must never turn the protobuf zero
+		// value for exit code into a successful init container or Job.
+		if i.State != cri.ContainerState_CONTAINER_EXITED {
+			return waiting("ContainerStatusUnknown", "Waiting for a known runtime state")
+		}
 		info, err := w.backend.Runtime.ContainerStatus(ctx, &cri.ContainerStatusRequest{ContainerId: i.Id})
 		if err != nil {
-			return prev, err
+			return waiting("ContainerStatusUnknown", "Container status unavailable")
 		}
 		state := info.GetStatus()
-		if state.GetId() != i.Id {
-			return prev, fmt.Errorf("missing or mismatched container status")
+		if state.GetId() != i.Id || state.GetState() != cri.ContainerState_CONTAINER_EXITED {
+			return waiting("ContainerStatusUnknown", "Waiting for confirmed container exit")
 		}
 		terminated := &v1.ContainerStateTerminated{ContainerID: status.ContainerID, ExitCode: state.ExitCode, Reason: state.Reason,
 			StartedAt: meta.NewTime(time.Unix(0, state.StartedAt)), FinishedAt: meta.NewTime(time.Unix(0, state.FinishedAt))}

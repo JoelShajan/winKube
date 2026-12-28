@@ -41,7 +41,7 @@ function Wait-Check($pod,$code) {
     throw "Network check failed for $pod - $result"
 }
 function Start-Client {
-    Invoke-Kube run client --image=python:3.11-bookworm --restart=Never --command '--' sleep 900
+    Invoke-Kube run client --image=python:3.11-slim-bookworm --restart=Never --command '--' sleep 900
     Invoke-Kube wait pod/client --for=condition=Ready --timeout=120s
 }
 try {
@@ -65,7 +65,7 @@ def udp():
 threading.Thread(target=udp, daemon=True).start()
 ThreadingHTTPServer(("", 8000), Handler).serve_forever()
 '@
-    $container=@{name='app';image='python:3.11-bookworm';command=@('python','-u','-c');args=@($app)
+    $container=@{name='app';image='python:3.11-slim-bookworm';command=@('python','-u','-c');args=@($app)
         ports=@(@{name='http';containerPort=8000},@{name='echo';containerPort=9999;protocol='UDP'})
         readinessProbe=@{exec=@{command=@('test','!','-f','/tmp/drain')};periodSeconds=1;failureThreshold=1}}
     Submit-Object @{apiVersion='apps/v1';kind='Deployment';metadata=@{name='app'};spec=@{replicas=2;selector=@{matchLabels=@{app='service-test'}};template=@{metadata=@{labels=@{app='service-test'}};spec=@{containers=@($container);terminationGracePeriodSeconds=1}}}}
@@ -122,7 +122,7 @@ print('Kubernetes Service TLS identity and authentication passed')
     Write-Host 'Ready endpoint restored'
     Invoke-Kube create namespace clients
     Invoke-Kube wait -n clients --for=create serviceaccount/default --timeout=60s
-    Invoke-Kube -n clients run external-client --image=python:3.11-bookworm --restart=Never --command '--' sleep 500
+    Invoke-Kube -n clients run external-client --image=python:3.11-slim-bookworm --restart=Never --command '--' sleep 500
     Invoke-Kube -n clients wait pod/external-client --for=condition=Ready --timeout=90s
     Invoke-Kube -n clients exec external-client '--' python -c "import socket; assert socket.gethostbyname('web.default')=='$vip'"
     Write-Host 'Namespace-qualified lookup passed'

@@ -25,6 +25,9 @@ The default API address is `https://127.0.0.1:16443`. If you use a named lab, su
 | The API does not become ready | Read the API and etcd logs. Check the first error before restarting. |
 | External CRI startup fails | Run `winkube --cluster lab capabilities --engine cri` with your CRI profile name in place of `lab`. Check both pipe names, the pipe permissions and the [runtime requirements](external-cri.md). |
 | `down` cannot reach the CRI runtime | Restore the original runtime pipe and retry. Keep the profile and its `worker.session` file until cleanup succeeds. |
+| The lab reports an invalid worker.session | Restore the original record from a trusted backup. Check the runtime and repeat `down`. Keep the database and session file intact until cleanup succeeds. |
+| Local certificates have expired | Stop the lab and follow [offline renewal](security.md#renew-local-certificates). |
+| Restored state is rejected | Check the owner and [private access rules](security.md#restoring-a-lab) before starting the lab. |
 | The worker cannot reach Docker | Start Docker Desktop in Linux mode. Use `docker context show` to confirm the selected context. Check the server with `docker version`. |
 
 ```powershell

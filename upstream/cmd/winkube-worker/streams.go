@@ -9,9 +9,13 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
+	v1 "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 	pf "k8s.io/cri-streaming/pkg/streaming/portforward"
 	remote "k8s.io/cri-streaming/pkg/streaming/remotecommand"
 	utilexec "k8s.io/utils/exec"
@@ -56,14 +60,68 @@ func (w *worker) server() (*http.Server, error) {
 }
 
 func (w *worker) lookup(req *http.Request) (route, bool) {
+	previous, _ := strconv.ParseBool(req.URL.Query().Get("previous"))
+	return w.authorizeRoute(req.Context(), req, false, previous)
+}
+
+// A route is a hint from the last reconciliation. A Pod name can be reused,
+// and an attempt can change during an upgrade to a streaming connection.
+// Do not hold the route lock during either external call.
+func (w *worker) authorizeRoute(parent context.Context, req *http.Request, running, previous bool) (route, bool) {
+	ns, name := req.PathValue("namespace"), req.PathValue("pod")
+	key := ns + "/" + name + "/" + req.PathValue("container")
+	w.mu.RLock()
+	r, ok := w.routes[key]
+	w.mu.RUnlock()
+	if !ok || r.uid == "" || r.container == "" {
+		return route{}, false
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	p, err := w.client.Pods(ns).Get(ctx, name, meta.GetOptions{})
+	if err != nil || p.Namespace != ns || p.Name != name || string(p.UID) != r.uid || p.Spec.NodeName != w.name() || p.DeletionTimestamp != nil {
+		return route{}, false
+	}
+	for _, group := range [][]v1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+		for _, current := range group {
+			if current.Name != r.container {
+				continue
+			}
+			if previous {
+				last := current.LastTerminationState.Terminated
+				if last == nil || last.ContainerID != r.previous || r.previous == "" {
+					return route{}, false
+				}
+				// Archived attempts are intentionally absent from the runtime.
+				if r.previous != w.engine+"://"+r.id {
+					return w.confirmRoute(key, r)
+				}
+			} else if current.ContainerID != w.engine+"://"+r.id || (running && current.State.Running == nil) {
+				return route{}, false
+			}
+			if r.id == "" {
+				return route{}, false
+			}
+			result, err := w.backend.Runtime.ContainerStatus(ctx, &cri.ContainerStatusRequest{ContainerId: r.id})
+			state := result.GetStatus()
+			if err != nil || state.GetId() != r.id || (state.GetState() != cri.ContainerState_CONTAINER_RUNNING && (running || state.GetState() != cri.ContainerState_CONTAINER_EXITED)) {
+				return route{}, false
+			}
+			return w.confirmRoute(key, r)
+		}
+	}
+	return route{}, false
+}
+
+func (w *worker) confirmRoute(key string, expected route) (route, bool) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	r, ok := w.routes[req.PathValue("namespace")+"/"+req.PathValue("pod")+"/"+req.PathValue("container")]
-	return r, ok
+	r, ok := w.routes[key]
+	return r, ok && r == expected
 }
 
 func (w *worker) forward(out http.ResponseWriter, req *http.Request) {
-	r, ok := w.lookup(req)
+	r, ok := w.authorizeRoute(req.Context(), req, true, false)
 	if !ok {
 		http.NotFound(out, req)
 		return
@@ -77,11 +135,12 @@ func (w *worker) forward(out http.ResponseWriter, req *http.Request) {
 		http.Error(out, "bad port-forward request", 400)
 		return
 	}
-	pf.ServePortForward(out, req, forwarder{w.backend, r}, req.PathValue("pod"), r.uid, opts, 5*time.Minute, 30*time.Second, pf.SupportedProtocols)
+	pf.ServePortForward(out, req, forwarder{w, req, r}, req.PathValue("pod"), r.uid, opts, 5*time.Minute, 30*time.Second, pf.SupportedProtocols)
 }
 
 type forwarder struct {
-	backend  contract.Extensions
+	worker   *worker
+	request  *http.Request
 	instance route
 }
 
@@ -91,7 +150,10 @@ func (f forwarder) PortForward(ctx context.Context, _ string, uid string, port i
 	if uid != f.instance.uid || port < 1 || port > 65535 {
 		return errors.New("invalid Pod UID or TCP port")
 	}
-	conn, err := f.backend.Dial(ctx, f.instance.id, port)
+	if current, ok := f.worker.authorizeRoute(ctx, f.request, true, false); !ok || current != f.instance {
+		return errors.New("port forward target changed")
+	}
+	conn, err := f.worker.backend.Dial(ctx, f.instance.id, port)
 	if err != nil {
 		return err
 	}
@@ -108,7 +170,7 @@ func (f forwarder) PortForward(ctx context.Context, _ string, uid string, port i
 }
 
 func (w *worker) exec(out http.ResponseWriter, req *http.Request) {
-	r, ok := w.lookup(req)
+	r, ok := w.authorizeRoute(req.Context(), req, true, false)
 	if !ok || r.id == "" || r.container != req.PathValue("container") {
 		http.NotFound(out, req)
 		return
@@ -126,11 +188,12 @@ func (w *worker) exec(out http.ResponseWriter, req *http.Request) {
 		http.Error(out, "provider supports non-interactive exec only", 501)
 		return
 	}
-	remote.ServeExec(out, req, executor{w.backend, r}, req.PathValue("pod"), r.uid, r.container, req.URL.Query()["command"], opts, 5*time.Minute, 30*time.Second, remote.SupportedStreamingProtocols)
+	remote.ServeExec(out, req, executor{w, req, r}, req.PathValue("pod"), r.uid, r.container, req.URL.Query()["command"], opts, 5*time.Minute, 30*time.Second, remote.SupportedStreamingProtocols)
 }
 
 type executor struct {
-	backend contract.Extensions
+	worker  *worker
+	request *http.Request
 	r       route
 }
 
@@ -139,6 +202,9 @@ type executor struct {
 func (e executor) ExecInContainer(ctx context.Context, _ string, uid, container string, cmd []string, in io.Reader, out, stderr io.WriteCloser, tty bool, sizes <-chan remote.TerminalSize, _ time.Duration) error {
 	if uid != e.r.uid || container != e.r.container {
 		return errors.New("invalid exec target")
+	}
+	if current, ok := e.worker.authorizeRoute(ctx, e.request, true, false); !ok || current != e.r {
+		return errors.New("exec target changed")
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -165,7 +231,7 @@ func (e executor) ExecInContainer(ctx context.Context, _ string, uid, container 
 			}
 		}()
 	}
-	code, err := e.backend.StreamExec(ctx, e.r.id, cmd, session)
+	code, err := e.worker.backend.StreamExec(ctx, e.r.id, cmd, session)
 	if err != nil {
 		return err
 	}

@@ -92,10 +92,29 @@ func readPeer(ctx context.Context, c *http.Client, p enrollment.Peer) map[string
 	return members
 }
 
-func (p *peerInventory) endpoints(local map[string]string, service netip.Prefix, slices []discovery.EndpointSlice) map[string]string {
-	out := maps.Clone(local)
+// Publish only after policy discovery. A joined worker cannot enforce a
+// selected policy, so withhold the Pod even while its stop is pending.
+func (w *worker) publishMembers(view nodeView, owned map[string]string, networkErr error) {
+	if networkErr != nil || view.unsupportedPolicy == nil {
+		w.published.Store(nil)
+		return
+	}
+	addresses := make(map[string]memberAddress)
+	for uid, ip := range owned {
+		if pod := view.pods[uid]; pod != nil && !view.unsupportedPolicy[uid] && ip != "" {
+			addresses[uid] = memberAddress{pod.Namespace, pod.Name, ip}
+		}
+	}
+	w.published.Store(&snapshot{at: time.Now(), addresses: addresses})
+}
+
+// A peer can originate a connection without being a Service endpoint.
+// Authorize its address separately from the matching EndpointSlice and
+// never add a remote UID to the local runtime ownership table.
+func (p *peerInventory) endpoints(local map[string]string, service netip.Prefix, slices []discovery.EndpointSlice) (destinations, participants map[string]string) {
+	destinations, participants = maps.Clone(local), maps.Clone(local)
 	if !service.Addr().Is4() || service.Bits() != 24 {
-		return out
+		return destinations, participants
 	}
 	base := service.Addr().As4()
 	base[2]++
@@ -117,6 +136,17 @@ func (p *peerInventory) endpoints(local map[string]string, service netip.Prefix,
 			ips[member.IP]++
 		}
 	}
+	for _, s := range p.nodes {
+		if time.Since(s.at) > peerExpiry {
+			continue
+		}
+		for uid, member := range s.addresses {
+			ip, err := netip.ParseAddr(member.IP)
+			if uid != "" && member.Namespace != "" && member.Name != "" && err == nil && pool.Contains(ip) && ids[uid] == 1 && ips[member.IP] == 1 {
+				participants[uid] = ip.String()
+			}
+		}
+	}
 	// Leave local membership to the local inventory. Strip each remote
 	// address first so approval on one slice cannot authorize another slice.
 	for _, slice := range slices {
@@ -133,15 +163,11 @@ func (p *peerInventory) endpoints(local map[string]string, service netip.Prefix,
 			uid := string(ref.UID)
 			node := p.nodes[*ep.NodeName]
 			member, ok := node.addresses[uid]
-			if !ok || time.Since(node.at) > peerExpiry || member.Name != ref.Name || member.Namespace != ref.Namespace || member.IP != ep.Addresses[0] || ids[uid] != 1 || ips[member.IP] != 1 {
-				continue
-			}
-			ip, err := netip.ParseAddr(member.IP)
-			if err == nil && pool.Contains(ip) {
+			if ok && time.Since(node.at) <= peerExpiry && member.Name == ref.Name && member.Namespace == ref.Namespace && member.IP != "" && member.IP == ep.Addresses[0] && participants[uid] == member.IP {
 				slice.Endpoints[i].Addresses = ep.Addresses
-				out[uid] = ip.String()
+				destinations[uid] = member.IP
 			}
 		}
 	}
-	return out
+	return destinations, participants
 }

@@ -45,13 +45,19 @@ func (g *workerGroup) metricsInventory(views []nodeView) metrics.Inventory {
 				continue
 			}
 			pod := metrics.Pod{Metadata: meta.ObjectMeta{Namespace: p.Namespace, Name: p.Name, UID: p.UID, Labels: maps.Clone(p.Labels)}, Node: w.name()}
+			running := false
 			for _, item := range p.Spec.Containers {
+				member := metrics.Container{Name: item.Name}
 				c := views[i].live[uid][item.Name]
 				if c != nil && c.State == cri.ContainerState_CONTAINER_RUNNING {
-					pod.Containers = append(pod.Containers, metrics.Container{Name: item.Name, ID: c.Id})
+					member.ID = c.Id
+					running = true
 				}
+				pod.Containers = append(pod.Containers, member)
 			}
-			if len(pod.Containers) == len(p.Spec.Containers) && len(pod.Containers) > 0 {
+			// Keep missing members in partially running Pods so the collector
+			// withholds the node total instead of dropping the remaining load.
+			if running {
 				inventory.Pods = append(inventory.Pods, pod)
 			}
 		}

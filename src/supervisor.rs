@@ -5,8 +5,9 @@ use crate::{cluster::Cluster, components::*, lifecycle::Lab, logs, windows};
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::VecDeque,
-    fs,
+    fs, io,
     os::windows::process::CommandExt,
+    path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
@@ -19,6 +20,33 @@ struct Supervisor {
     children: Vec<(&'static Component, Child)>,
     stop: Receiver<()>,
     failures: VecDeque<Instant>,
+}
+
+fn clear_worker_ready(dir: &Path) -> Result<()> {
+    match fs::remove_file(dir.join("worker.ready")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result.context("remove stale worker.ready"),
+    }
+}
+
+// The worker publishes a complete record by rename. Only a missing file
+// means startup is still in progress. A zero port disables metrics.
+fn worker_port(dir: &Path, expected_pid: u32) -> Result<Option<u16>> {
+    let ready = match fs::read_to_string(dir.join("worker.ready")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        result => result.context("read worker.ready")?,
+    };
+    let mut fields = ready.split_whitespace();
+    ensure!(
+        fields.next().and_then(|s| s.parse::<u32>().ok()) == Some(expected_pid),
+        "worker.ready does not belong to the current worker"
+    );
+    let port = fields
+        .next()
+        .context("missing metrics port")?
+        .parse::<u16>()?;
+    ensure!(fields.next().is_none(), "unexpected data in worker.ready");
+    Ok(Some(port))
 }
 
 impl Supervisor {
@@ -162,22 +190,22 @@ impl Supervisor {
                     )? {
                         continue;
                     }
-                    let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
+                    clear_worker_ready(&self.lab.dir)?;
                     self.lab.save_runtime(engine)?;
                     self.start(&crate::worker::COMPONENT)?;
                 }
-                if !probe.default_account()
-                    || (self.lab.backend.is_some() && !self.lab.dir.join("worker.ready").is_file())
-                {
+                if !probe.default_account() {
                     continue;
                 }
                 let port = if self.lab.backend.is_some() {
-                    let ready = fs::read_to_string(self.lab.dir.join("worker.ready"))?;
-                    let port = ready
-                        .split_whitespace()
-                        .nth(1)
-                        .context("missing metrics port")?
-                        .parse::<u16>()?;
+                    let (_, child) = self
+                        .children
+                        .iter()
+                        .find(|(component, _)| component.name == crate::worker::COMPONENT.name)
+                        .context("worker process missing")?;
+                    let Some(port) = worker_port(&self.lab.dir, child.id())? else {
+                        continue;
+                    };
                     (port != 0).then_some(port)
                 } else {
                     None
@@ -219,7 +247,9 @@ impl Supervisor {
             }
             let _ = child.wait();
             if component.name == crate::worker::COMPONENT.name {
-                let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
+                if let Err(err) = clear_worker_ready(&self.lab.dir) {
+                    eprintln!("{err:#}");
+                }
                 for index in 1..=self.lab.profile.node.count() {
                     let name = crate::nodes::name(index);
                     let result = self
@@ -260,7 +290,8 @@ pub fn run(lab: Lab) -> Result<()> {
         let _ = send.send(());
     })?;
     let cluster = Cluster::open(lab.dir.clone())?;
-    if let Some(saved) = crate::worker::active(&lab.dir)
+    crate::credentials::check(&lab.dir.join("pki"))?;
+    if let Some(saved) = crate::worker::active(&lab.dir)?
         && (Some(saved) != lab.backend || saved == crate::worker::Backend::Cri)
     {
         lab.cleanup_runtime()?;
@@ -284,4 +315,30 @@ pub fn run(lab: Lab) -> Result<()> {
     host.start(&ETCD)?;
     host.start(&SERVER)?;
     host.monitor()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_readiness_belongs_to_the_spawned_process() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("worker.ready");
+        clear_worker_ready(dir.path())?;
+        assert_eq!(worker_port(dir.path(), 42)?, None);
+        for value in ["", "10 7777", "42", "abc 0", "42 65536", "42 0 extra"] {
+            fs::write(&path, value)?;
+            assert!(worker_port(dir.path(), 42).is_err());
+        }
+        for port in [0, 7777] {
+            fs::write(&path, format!("42 {port}"))?;
+            assert_eq!(worker_port(dir.path(), 42)?, Some(port));
+            clear_worker_ready(dir.path())?;
+        }
+        fs::create_dir(&path)?;
+        assert!(clear_worker_ready(dir.path()).is_err());
+        assert!(worker_port(dir.path(), 42).is_err());
+        Ok(())
+    }
 }

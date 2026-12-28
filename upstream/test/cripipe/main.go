@@ -33,6 +33,7 @@ type server struct {
 	owner, dir string
 	ctx        context.Context
 	paths      sync.Map
+	copies     sync.Map // container ID to *logCopy
 	writers    sync.WaitGroup
 }
 
@@ -51,7 +52,10 @@ func run() (err error) {
 		return errors.New("missing test directory")
 	}
 	state := filepath.Join(root, "winKubeProfiles", "lab-cri")
-	ca, err := os.ReadFile(filepath.Join(state, "pki", "ca.crt"))
+	ca, err := os.ReadFile(filepath.Join(state, "pki", "runtime-owner.pem"))
+	if os.IsNotExist(err) {
+		ca, err = os.ReadFile(filepath.Join(state, "pki", "ca.crt"))
+	}
 	if err != nil {
 		return err
 	}
@@ -173,6 +177,11 @@ func (s *server) CreateContainer(ctx context.Context, r *cri.CreateContainerRequ
 	return out, err
 }
 
+type logCopy struct {
+	done chan struct{}
+	err  error
+}
+
 // StartContainer copies engine output to a CRI file until the stream ends.
 func (s *server) StartContainer(ctx context.Context, r *cri.StartContainerRequest) (*cri.StartContainerResponse, error) {
 	path, ok := s.paths.LoadAndDelete(r.ContainerId)
@@ -188,9 +197,11 @@ func (s *server) StartContainer(ctx context.Context, r *cri.StartContainerReques
 		f.Close()
 		return nil, err
 	}
+	copyState := &logCopy{done: make(chan struct{})}
+	s.copies.Store(r.ContainerId, copyState)
 	s.writers.Go(func() {
-		defer f.Close()
-		_ = s.backend.Logs(s.ctx, r.ContainerId, contract.LogOptions{Tail: -1, Follow: true}, func(rec contract.LogRecord) error {
+		defer close(copyState.done)
+		streamErr := s.backend.Logs(s.ctx, r.ContainerId, contract.LogOptions{Tail: -1, Follow: true}, func(rec contract.LogRecord) error {
 			data := string(rec.Data)
 			flag := "F"
 			if !strings.HasSuffix(data, "\n") {
@@ -200,6 +211,10 @@ func (s *server) StartContainer(ctx context.Context, r *cri.StartContainerReques
 			_, err := fmt.Fprintf(f, "%s %s %s %s", rec.Time.UTC().Format(time.RFC3339Nano), rec.Stream, flag, data)
 			return err
 		})
+		copyState.err = errors.Join(streamErr, f.Close())
+		if copyState.err != nil && s.ctx.Err() == nil {
+			log.Printf("fixture log copy failed for %s: %v", r.ContainerId, copyState.err)
+		}
 	})
 	return out, nil
 }
@@ -226,6 +241,21 @@ func (s *server) StopContainer(ctx context.Context, r *cri.StopContainerRequest)
 
 // RemoveContainer forwards removal to the owning runtime.
 func (s *server) RemoveContainer(ctx context.Context, r *cri.RemoveContainerRequest) (*cri.RemoveContainerResponse, error) {
+	// The worker may unlink the assigned file as soon as this RPC returns.
+	// Windows requires us to close the log writer first.
+	if val, ok := s.copies.Load(r.ContainerId); ok {
+		writer := val.(*logCopy)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-writer.done:
+			s.copies.Delete(r.ContainerId)
+			if writer.err != nil {
+				return nil, writer.err
+			}
+		}
+	}
+	s.paths.Delete(r.ContainerId)
 	return s.backend.Runtime.RemoveContainer(ctx, r)
 }
 

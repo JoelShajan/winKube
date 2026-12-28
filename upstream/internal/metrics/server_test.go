@@ -4,16 +4,13 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	api "k8s.io/metrics/pkg/apis/metrics"
 )
 
 func TestReadOnlyAPI(t *testing.T) {
-	r := &fakeRuntime{at: int64(time.Second)}
-	c := New(r)
-	c.Replace(fixture())
+	c, r := newFixture()
 	c.collect(t.Context())
 	r.at += int64(interval)
 	c.collect(t.Context())

@@ -2,6 +2,7 @@
 param([string]$PreviousInstaller,[string]$Bin = (Join-Path $PSScriptRoot '../target/native'))
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
+& "$PSScriptRoot/test-installer-recovery.ps1"
 $version = (& "$Bin/winkube.exe" version).Split(' ')[1]
 $setup = "$project/target/packages/$version/winKube-$version-windows-x64-setup.exe"
 if ($PreviousInstaller) { $PreviousInstaller = (Resolve-Path -LiteralPath $PreviousInstaller).Path }
@@ -35,11 +36,22 @@ try {
     } else {
         # Simulate an earlier installation without depending on another release.
         Invoke-SetupTest
-        [IO.File]::WriteAllText("$programs/bin/.winkube-install",('winKube ' + '0' * 64))
+        $marker = [IO.File]::ReadAllText("$programs/bin/.winkube-install")
+        $earlier = $marker -replace '^winKube [A-F0-9]{64} ', ('winKube ' + '0' * 64 + ' ')
+        if ($earlier -eq $marker) { throw 'Missing content digest' }
+        [IO.File]::WriteAllText("$programs/bin/.winkube-install",$earlier)
     }
     $before = Get-Content "$programs/bin/.winkube-install" -Raw
     Invoke-SetupTest
+    $expected = (Get-FileHash -LiteralPath $exe).Hash
+    $expectedReadme = (Get-FileHash -LiteralPath "$programs/bin/README.md").Hash
+    [IO.File]::Delete($exe)
+    [IO.File]::WriteAllText("$programs/bin/README.md",'changed')
     Invoke-SetupTest
+    if ((Get-FileHash -LiteralPath $exe).Hash -ne $expected -or
+        (Get-FileHash -LiteralPath "$programs/bin/README.md").Hash -ne $expectedReadme) {
+        throw 'Same-version install did not repair missing and changed files.'
+    }
     if ((& $exe version) -ne "winkube $version") { throw 'Wrong version installed' }
     Invoke-SetupTest --rollback
     if ((Get-Content "$programs/bin/.winkube-install" -Raw) -ne $before) { throw 'Rollback failed' }

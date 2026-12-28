@@ -19,7 +19,9 @@ type pool struct {
 // opening the relay connection, which will have its own source address.
 func (p *pool) choose(client string) string {
 	cfg := current.Load()
-	if p.index >= len(cfg.Listeners) {
+	// The controller may have lost access to Docker during a policy change.
+	// Never keep routing on an expired or unversioned snapshot.
+	if cfg == nil || time.Now().Unix() >= cfg.RelayDeadline || p.index >= len(cfg.Listeners) {
 		return ""
 	}
 	l := cfg.Listeners[p.index]

@@ -55,20 +55,30 @@ type dockerRuntime struct {
 // Only a local named pipe can serve ports on this Windows host. Never
 // fall back to a network endpoint. The caller must close the provider.
 func New(ctx context.Context, owner string, logMiB int) (*contract.Provider, error) {
-	return NewJoined(ctx, owner, "", logMiB, false)
+	endpoint, err := Endpoint(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return NewJoined(endpoint, owner, "", logMiB, false)
 }
 
-// NewJoined separates workload ownership from network membership. Only
-// the coordinating host can manage the shared DNS and Service frontends.
-func NewJoined(ctx context.Context, owner, shared string, logMiB int, sameHost bool) (*contract.Provider, error) {
+// Endpoint resolves the selected local engine once. A joined worker saves
+// this endpoint so a later change of context cannot redirect cleanup.
+func Endpoint(ctx context.Context) (string, error) {
 	endpoint := os.Getenv("DOCKER_HOST")
 	if endpoint == "" || os.Getenv("DOCKER_CONTEXT") != "" {
 		out, err := exec.CommandContext(ctx, "docker.exe", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").Output()
 		if err != nil {
-			return nil, fmt.Errorf("read Docker context: %w", err)
+			return "", fmt.Errorf("read Docker context: %w", err)
 		}
 		endpoint = strings.TrimSpace(string(out))
 	}
+	return endpoint, nil
+}
+
+// NewJoined separates workload ownership from network membership. Only
+// the coordinating host can manage the shared DNS and Service frontends.
+func NewJoined(endpoint, owner, shared string, logMiB int, sameHost bool) (*contract.Provider, error) {
 	pipe, err := runtimepipe.Path(endpoint)
 	if err != nil {
 		return nil, errors.New("select a local Docker named-pipe context")

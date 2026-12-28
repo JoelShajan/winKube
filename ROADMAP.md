@@ -16,6 +16,7 @@
 | 0.9.1 | Add NetworkPolicy enforcement and strengthen workload isolation. | Verify allowed and denied traffic across nodes and namespaces. |
 | 0.9.2 | Support external CRI runtimes. | Test runtime selection and capability reporting. Keep winELF optional. |
 | 0.9.3 | Join independent Windows worker hosts to one control plane. | Verify enrollment, cross-host traffic and recovery after host loss on [separate Windows machines](docs/distributed-testing.md). |
+| 0.9.4 | Harden recovery, runtime ownership and workload status. | Check interrupted installation, offline certificate renewal, runtime failures, policy updates and stale samples. |
 
 Use the [worker enrollment guide](docs/worker-enrollment.md) for the experimental 0.9.3 path. Separate hosts remain unverified. Run an independent worker and runtime on each host. Give each worker its own credentials, heartbeat and capacity report. Test network partitions and storage ownership before claiming distributed support. Keep the single-PC lab available for learning.
 
@@ -27,7 +28,7 @@ Offer a worker-only Windows package later. Include the worker commands, provider
 
 ## Public candidate and remaining review
 
-[v0.9.2](docs/candidate.md) is the first public release candidate for local development. Keep the preview on 0.9.x. Complete the [stress and security test plan](docs/preview-review.md) before the stable release. Include simulated dependencies, failure injection and independent adversarial reviews across all components. This review has no version number. Create a new patch release only if findings require changes. Repeat the affected checks on that build.
+[v0.9.2](https://github.com/JoelShajan/winKube/releases/tag/v0.9.2) was the first public release candidate for local development. Keep the preview on 0.9.x. Complete the [stress and security test plan](docs/preview-review.md) before the stable release. Include simulated dependencies, failure injection and independent adversarial reviews across all components. This review has no version number. Create a new patch release only if findings require changes. Repeat the affected checks on that build.
 
 Review the release assets and installation instructions for each candidate. Collect feedback on the public preview and use further 0.9.x releases for fixes.
 

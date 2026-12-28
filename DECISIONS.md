@@ -14,7 +14,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | [Local and distributed nodes](#nodes) | 027–029, 030, 038 |
 | [Metrics and autoscaling](#metrics) | 031–032 |
 | [Network isolation](#policy) | 033–034 |
-| Distribution and release review | 005, 036–037 |
+| Distribution and release review | 005, 036–037, 039–040 |
 
 Decisions 009 and 011 describe the first workload demos. Decisions 013, 015 and 018 replace their execution limits.
 
@@ -239,3 +239,15 @@ Use `winkube worker` on the joining PC. Keep control-plane startup separate. Eac
 Use offline approval and compare fingerprints over a separate trusted channel. Keep the worker key on its originating machine. Require a new issuer for every enrollment. Scope cleanup to the certificate. Start no remote API gateway until the operator approves a specific peer and listener.
 
 Pin new local volumes to the provisioning computer's logical nodes. A joined worker must refuse a local persistent claim. Keep separate-host support unverified until the [distributed test plan](docs/distributed-testing.md) passes on independent machines.
+
+## 039 · Confirm ownership before recovery
+
+Store cleanup intent before a joined worker changes the runtime. Preserve the original endpoint and certificate identity across a failed stop. Require local cleanup to complete before changing providers. A new enrollment cannot clean up the old identity. For a local disk, persist the PV and its finalizer before provisioning. After an uncertain API response, use the next complete inventory to decide whether to retry.
+
+Replace a stopped lab's local certificates under exclusive ownership. Keep the original public CA as a stable runtime identifier. Reject restored credentials with untrusted permissions. Keep the service-account signing key independent of TLS renewal.
+
+## 040 · Require complete evidence before reporting success
+
+Confirm container exit, Pod readiness gates and source timestamps before reporting completion, readiness or resource usage. Bind each stream to the current Pod and container attempt. Invalidate cached policy when the namespace changes. Expire Service routes if reconciliation cannot refresh them.
+
+Check the content of an installation before accepting a same-version repair or rollback. Verify the checksum manifest and both hosted workflows against the intended release commit. Record compiler identities and resolved dependencies in the packaged notices.

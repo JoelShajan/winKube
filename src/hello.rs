@@ -37,7 +37,7 @@ fn kubectl(lab: &Lab, args: &[&str], input: Option<Value>) -> Result<String> {
 
 /// Submits the example Pod with kubectl and checks its completion status.
 pub fn run(lab: &Lab, engine: Option<worker::Backend>) -> Result<()> {
-    let active = worker::active(&lab.dir);
+    let active = worker::active(&lab.dir)?;
     ensure!(
         lab.running()? && active.is_some() && (engine.is_none() || engine == active),
         "start the selected worker with winkube up --engine docker or --engine cri"

@@ -2,15 +2,24 @@
 
 winKube runs the Kubernetes control plane directly on Windows 11 x64. Use the standard `kubectl` client to deploy applications and see how Kubernetes responds when a Pod stops.
 
-The API server, controller manager, scheduler and etcd run as Windows processes. You can use the control plane without Docker, WSL or a virtual machine. To run Linux containers, start Docker Desktop in Linux container mode or [connect a local CRI v1 runtime](docs/external-cri.md).
+The API server, controller manager, scheduler and etcd run as Windows processes. You can use the control plane without Docker, WSL or a virtual machine.
 
 [Download v0.9.3](https://github.com/JoelShajan/winKube/releases/tag/v0.9.3) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+
+## Requirements
+
+- Use Windows 11 x64. The installer includes kubectl. The examples use PowerShell.
+- Allow 1 GiB of free space for a fresh install, plus space for lab data and container images.
+- Keep local TCP ports `16443`, `12379` and `12380` free for the default lab.
+- To run Linux Pods, use Docker Desktop in Linux container mode or [connect a compatible local CRI v1 runtime](docs/external-cri.md).
+
+See [setup and resource notes](docs/quick-start.md#requirements) for disk usage, memory measurements and port selection.
 
 ## Install
 
 Download the [offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/winKube-0.9.3-windows-x64-setup.exe) or extract [`winKube-0.9.3-windows-x64.zip`](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/winKube-0.9.3-windows-x64.zip). Compare the file hash with [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.3/SHA256SUMS). The [release candidate](docs/candidate.md) is unsigned. Use trusted images and test data in a single-user lab.
 
-For an upgrade, [stop the previous version](docs/quick-start.md#upgrade-an-older-lab) first. Keep `winkube-netd` with the other files when you extract the ZIP.
+For an upgrade, [stop the previous workers and control plane](docs/quick-start.md#upgrade-an-older-lab) first. Keep `winkube-netd` with the other files when you extract the ZIP.
 
 ## Start the control plane
 

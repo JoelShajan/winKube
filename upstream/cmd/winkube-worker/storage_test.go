@@ -6,10 +6,13 @@ import (
 	"testing"
 
 	v1 "k8s.io/api/core/v1"
+	storage "k8s.io/api/storage/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	fakecore "k8s.io/client-go/kubernetes/typed/core/v1/fake"
+	fakestorage "k8s.io/client-go/kubernetes/typed/storage/v1/fake"
 	ktest "k8s.io/client-go/testing"
 	"k8s.io/utils/ptr"
 )
@@ -43,6 +46,7 @@ func TestBindingIdentity(t *testing.T) {
 	}
 	original := pv.DeepCopy()
 	for name, mutate := range map[string]func(){
+		"pending":   func() { pv.Annotations[provisionPending] = "true" },
 		"namespace": func() { pv.Spec.ClaimRef.Namespace = "other" },
 		"claim":     func() { pv.Spec.ClaimRef.UID = "claim-two" },
 		"driver":    func() { pv.Spec.CSI.Driver = "foreign.local" },
@@ -106,5 +110,97 @@ func TestReclaimRequiresCommittedDeletion(t *testing.T) {
 	disk.err = nil
 	if err := p.release(ctx, v); err != nil || disk.calls != 2 || client.Actions()[1].GetVerb() != "patch" {
 		t.Fatal("failed to retry reclaim", err)
+	}
+}
+
+type reservationDisk struct {
+	provisioned []string
+	removed     []string
+}
+
+func (d *reservationDisk) Provision(_ context.Context, id string) error {
+	d.provisioned = append(d.provisioned, id)
+	return nil
+}
+func (d *reservationDisk) Reclaim(_ context.Context, id string) error {
+	d.removed = append(d.removed, id)
+	return nil
+}
+
+func TestReservationPrecedesBackendAndSurvivesInterruption(t *testing.T) {
+	ctx := t.Context()
+	claim := testClaim()
+	claim.Status.Phase = v1.ClaimPending
+	api := &fakecore.FakeCoreV1{Fake: &ktest.Fake{}}
+	sc := &fakestorage.FakeStorageV1{Fake: &ktest.Fake{}}
+	sc.AddReactor("get", "storageclasses", func(ktest.Action) (bool, runtime.Object, error) {
+		return true, &storage.StorageClass{Provisioner: driverName}, nil
+	})
+	disk := &reservationDisk{}
+	p := &provisioner{api: api, classes: sc.StorageClasses(), backend: disk}
+	var pv *v1.PersistentVolume
+	api.AddReactor("list", "persistentvolumeclaims", func(ktest.Action) (bool, runtime.Object, error) {
+		list := &v1.PersistentVolumeClaimList{}
+		if claim != nil {
+			list.Items = []v1.PersistentVolumeClaim{*claim}
+		}
+		return true, list, nil
+	})
+	api.AddReactor("list", "persistentvolumes", func(ktest.Action) (bool, runtime.Object, error) {
+		list := &v1.PersistentVolumeList{}
+		if pv != nil {
+			list.Items = []v1.PersistentVolume{*pv.DeepCopy()}
+		}
+		return true, list, nil
+	})
+	var createErr error
+	api.AddReactor("create", "persistentvolumes", func(action ktest.Action) (bool, runtime.Object, error) {
+		if createErr != nil {
+			return true, nil, createErr
+		}
+		pv = action.(ktest.CreateAction).GetObject().(*v1.PersistentVolume).DeepCopy()
+		pv.UID = "pv"
+		pv.ResourceVersion = "1"
+		return true, pv, nil
+	})
+	for _, err := range []error{context.DeadlineExceeded, apierrors.NewAlreadyExists(v1.Resource("persistentvolumes"), "pvc-claim-one")} {
+		createErr = err
+		if p.reconcile(ctx) == nil || len(disk.provisioned) != 0 {
+			t.Fatal("backend called before reservation")
+		}
+	}
+	createErr = nil
+	api.AddReactor("patch", "persistentvolumes", func(action ktest.Action) (bool, runtime.Object, error) {
+		if pv.DeletionTimestamp != nil {
+			return true, pv, nil
+		}
+		if len(disk.provisioned) == 1 {
+			return true, nil, context.DeadlineExceeded
+		}
+		delete(pv.Annotations, provisionPending)
+		return true, pv, nil
+	})
+	if p.reconcile(ctx) == nil || pv.Annotations[provisionPending] != "true" || len(disk.provisioned) != 1 {
+		t.Fatal("lost interrupted reservation")
+	}
+	claim.Status.Phase = v1.ClaimBound
+	claim.Spec.VolumeName = pv.Name
+	if err := p.reconcile(ctx); err != nil || len(disk.provisioned) != 2 || disk.provisioned[0] != disk.provisioned[1] {
+		t.Fatal("retry after binding", err)
+	}
+	if err := p.reconcile(ctx); err != nil || len(disk.provisioned) != 2 {
+		t.Fatal("recreated completed disk", err)
+	}
+	claim = nil
+	pv.Status.Phase = v1.VolumeReleased
+	api.AddReactor("delete", "persistentvolumes", func(ktest.Action) (bool, runtime.Object, error) {
+		pv.DeletionTimestamp = ptr.To(meta.Now())
+		return true, nil, nil
+	})
+	if err := p.reconcile(ctx); err != nil || len(disk.removed) != 0 {
+		t.Fatal("early reclaim", err)
+	}
+	if err := p.reconcile(ctx); err != nil || len(disk.removed) != 1 || disk.removed[0] != "claim-one" {
+		t.Fatal("reclaim", err)
 	}
 }

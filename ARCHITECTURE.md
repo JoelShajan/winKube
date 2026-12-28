@@ -34,6 +34,8 @@ See the [source guide](docs/source.md) for the Rust and Go boundary, worker pack
 | `src/profile.rs` | Select and validate cluster profiles. |
 | `src/main.rs` | Parse CLI options and resolve local paths. |
 | `src/components.rs` | Define component arguments and ports. |
+| `src/private.rs` | Validate restored lab ownership, access rules and credential paths. |
+| `src/renewal.rs` | Exchange stopped-lab credentials and recover interrupted directory moves. |
 | `src/cluster.rs` | Own the state lock and publish credentials. |
 | `src/credentials.rs` | Issue certificates and write kubeconfigs. |
 | `src/lifecycle.rs` | Start the supervisor and coordinate user commands. |
@@ -144,8 +146,16 @@ Service relays start new connections. They select from authorized endpoints for 
 
 Each named profile stores its own TOML configuration and credentials. Its API port selects the first of three consecutive loopback ports. The background supervisor loads the same profile from its explicit state path. A Windows Job Object limits aggregate commit memory and CPU rate when requested. External engines stay outside that job.
 
+## Recovery boundaries
+
+A worker session is absent only when its marker does not exist. Reset requires successful cleanup. The supervisor checks the current worker PID before advertising its metrics endpoint. A joined worker persists its endpoint and identity before runtime changes. The original host can retry cleanup without contacting the control plane.
+
+Certificate replacement runs under the command and cluster locks. The launcher stages new local credentials and records a pending exchange before renaming directories. A subsequent invocation finishes the exchange before loading the profile. Service-account keys, the Service range and the original public CA used for provider ownership survive the change.
+
+The worker verifies the current Pod and attempt before serving streams. A lost sandbox invalidates the cached reference. The local provisioner commits a claim-scoped reservation with a finalizer before requesting storage and clears the pending annotation only after provider confirmation.
+
 ## Installation boundary
 
-The setup executable carries the offline ZIP as a trailer. The Rust bootstrapper extracts it to a unique file. Windows PowerShell checks the embedded digest and stages the contents. The installer keeps one prior version under the installation root. Only the default installation changes the current user's PATH. The state directory stays outside this tree.
+The setup executable carries the offline ZIP as a trailer. The Rust bootstrapper extracts it to a unique file. Windows PowerShell checks the embedded digest and stages the contents. The installer verifies the installed files against a content digest. It uses a recoverable directory exchange and keeps one verified prior version for rollback. Only the default installation changes the current user's PATH. The state directory stays outside this tree.
 
 On first start from an installed folder, winKube can create a default client configuration. It references keys in the private state directory. It does not overwrite an existing config or change a user-selected KUBECONFIG.

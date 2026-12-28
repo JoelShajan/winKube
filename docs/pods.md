@@ -49,6 +49,8 @@ kubectl wait "pv/$pv" --for=delete --timeout=60s
 
 ## Storage limits
 
+The provisioner records the claim identity and finalizer in Kubernetes before requesting a disk. A Pod waits for the provider to confirm the disk. A pending volume can be retried after interruption. Do not remove the pending annotation or finalizer manually.
+
 - Set `storageClassName: winkube-local` explicitly. Use a filesystem with `ReadWriteOnce`. Several Pods on the same node can mount the claim in its namespace. In a [multi-node lab](nodes.md), another node waits for the first node to release the claim. Use `readOnly: true` on mounts that need no write access.
 - The requested size is used for binding. Docker stores the files in a local named volume without a size quota. Check free space in Docker Desktop. Back up data separately from the cluster database.
 - A normal shutdown keeps persistent data. Delete unwanted claims before resetting the cluster. A reset archives the database and can leave volumes in Docker. A new claim with the same name gets a new volume.

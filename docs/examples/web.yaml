@@ -15,7 +15,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: web
-          image: python:3.11-bookworm
+          image: python:3.11-slim-bookworm
           imagePullPolicy: IfNotPresent
           command: ["python", "-u", "-c"]
           args:

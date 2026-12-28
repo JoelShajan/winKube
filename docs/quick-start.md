@@ -1,6 +1,20 @@
 # Quick start
 
-winKube runs the Kubernetes control plane on Windows 11 x64 without a container engine. This guide uses Docker Desktop's Linux engine to run applications. If you already have a compatible runtime, see [External CRI](external-cri.md).
+## Requirements
+
+Use Windows 11 x64. The release includes kubectl and the control-plane binaries. The installer uses Windows PowerShell and installs under your Windows account. You can start the API without a container engine, WSL or a virtual machine.
+
+| Resource | What to plan for |
+|---|---|
+| Storage | Allow 1 GiB free for a fresh install. The v0.9.3 ZIP expands to about 443 MiB. Setup also needs temporary space. An upgrade keeps one previous installation for rollback. Allow extra space for the cluster database, logs, images and volumes. |
+| Memory | The four native control-plane processes used about 387 MiB at baseline and 515 MiB at the highest sample in the [v0.9.3 exercise](candidate.md#control-plane-exercise). These measurements exclude Windows and the workload runtime. A minimum RAM configuration has not been established. |
+| Local ports | The default API uses TCP `16443`. The etcd client and peer listeners use TCP `12379` and `12380`. These listeners use loopback. If a port is busy, [create a separate lab](#use-a-separate-lab) with an available port range. |
+
+### To run Linux Pods
+
+The examples use Docker Desktop with a local Linux amd64 engine. Start Docker Desktop in Linux container mode. You need registry access to pull images unless the runtime already has the images and the pull policy permits cached copies.
+
+If you already have a [compatible CRI v1 runtime](external-cri.md), use its local Windows named pipe. It must run Linux amd64 containers and write logs to Windows paths. Check the [supported features](external-cri.md#supported-features) before choosing this mode.
 
 ## Install
 
@@ -17,11 +31,14 @@ For a portable installation, extract the ZIP. Keep all executables and the exten
 1. Check the active lab with `winkube list`. The examples below use the default lab.
 2. While the old lab is running, review its workloads with `winkube --cluster default kubectl get pods -A`. The new worker can run images that older versions rejected.
 3. Check `winkube --cluster default kubectl get networkpolicy -A`. The Docker worker enforces [NetworkPolicy](network-policy.md).
-4. Stop the old lab with `winkube --cluster default down`. Stop any other running labs before installing the new version.
+4. Stop any enrolled workers before the control plane. Use the previous build to finish cleanup. Older workers do not record the endpoint needed for offline cleanup.
+5. Stop the old lab with `winkube --cluster default down`. Stop any other running labs before installing the new version.
 
 Labs created with v0.6.0 retain the same Service address range. Start only one of those labs with Docker at a time. Create new profiles to run networked labs concurrently.
 
-Use the installer with `--rollback` to switch back one installed version or `--uninstall` to remove the executables. Both operations keep cluster state. A rollback cannot add support for new manifests to an older worker.
+Run the new installer again to repair a missing or changed program file. Use the new setup executable for `--rollback` and `--uninstall`. Rollback checks both installations. Setup can verify the published v0.9.3 payload and newer installations with a content digest. It cannot offer an unverified legacy copy as a rollback target. Uninstall preserves cluster state and pre-existing PATH entries.
+
+If setup was interrupted, rerun it and check `winkube version`. Before switching versions, keep a backup of your manifests and application data. A binary rollback does not restore database or volume contents. See [certificate renewal](security.md#renew-local-certificates) before rolling back a lab that has replaced its trust roots.
 
 ## Choose a startup mode
 

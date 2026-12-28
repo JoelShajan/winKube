@@ -18,13 +18,36 @@ The review covered the new Pod lifecycle, API permissions and storage boundary. 
 | Registry credentials | The worker selects credentials for each image and respects repository path boundaries. | Registry and path selection tests |
 | Installation | Setup keeps the ZIP open for reading from checksum verification through extraction. | Offline upgrade, rollback and removal test |
 
+## Renew local certificates
+
+The local certificates last one year. Run `winkube doctor` to check them. Startup and diagnostics warn within 30 days of expiry. If the certificates have expired, you can replace them offline. Back up the private lab and application data first.
+
+1. Check the selected lab with `winkube list`. Retire and revoke enrolled workers before replacing the trust roots. See [worker retirement](worker-enrollment.md#remove-a-worker).
+2. Stop the lab. If cleanup fails, restore the original runtime and finish cleanup before continuing.
+3. Run the following commands for the default lab.
+
+```powershell
+winkube --cluster default down
+winkube --cluster default renew --yes
+winkube --cluster default doctor
+winkube --cluster default up --engine docker
+```
+
+For a control-plane-only lab, omit `--engine docker`. The renewal replaces the local trust roots and client keys. It keeps the database, Service range and service-account signing key. The original public CA in `pki/runtime-owner.pem` identifies existing volumes and networks. Keep this file intact. Earlier workers that derive ownership from the current CA cannot safely manage a renewed lab.
+
+Certificates embedded in copied kubeconfigs will stop working. Refresh those copies. The bundled client reads the current files directly. Treat the `retired-pki-*` directory as sensitive because it contains previous keys. Protect any incomplete staging directories in the same way. Re-enroll workers with new identities. Their credentials last 30 days.
+
+## Restoring a lab
+
+Preserve the original Windows owner and private access rules. The lab root must have a protected access control list. Credentials and control files must remain private to the owner and LocalSystem. Reparse points are rejected. If a restore fails these checks, use a trusted private backup with its original permissions. Do not grant access to Everyone to work around a failure.
+
 ## Local node identities
 
 Each [local node](nodes.md) has a distinct client key and serving key. The worker reads assigned Pods with that node's identity. The API restricts access to referenced Secrets and claims. All nodes run under the same Windows account and share the worker process. Use the lab with trusted workloads. The loopback addresses do not accept joins from another PC.
 
 ## Network permissions
 
-The coordinator receives list access to NetworkPolicies and namespaces for selector evaluation. The Docker adapter installs IPv4 filters inside a verified Pod network namespace. A temporary helper runs as root with only NET_ADMIN and a read-only filesystem. It receives no host bind mounts, credentials or Docker socket. Application containers drop NET_ADMIN and NET_RAW. They do not inherit the helper's privileges.
+The coordinator receives list access to NetworkPolicies and namespaces for selector evaluation. Each joined worker uses the narrower `winkube-peer-policy-reader` role to list NetworkPolicies. The bootstrap check migrates only recognized legacy bindings. The Docker adapter installs IPv4 filters inside a verified Pod network namespace. A temporary helper runs as root with only NET_ADMIN and a read-only filesystem. It receives no host bind mounts, credentials or Docker socket. Application containers drop NET_ADMIN and NET_RAW. They do not inherit the helper's privileges.
 
 Changes take time to reach each Pod and Service. A policy is not a substitute for application authentication or isolation between mutually untrusted users. The engine administrator can change runtime settings. See [policy limits](network-policy.md#scope).
 
@@ -48,7 +71,7 @@ The API server authorizes reads of `pods` and `nodes` in `metrics.k8s.io`. The m
 
 Enrollment is optional. Keep the API server and etcd on loopback. Only an explicit [worker approval](worker-enrollment.md) enables the additional mutual TLS gateway. The gateway checks the source address and enrolled client certificate before forwarding the inner API TLS connection. Restrict both machines to a private lab network.
 
-Stop and drain a retiring worker before replacing its credentials. Kubernetes [assumes continuity when a Node name is reused](https://kubernetes.io/docs/concepts/architecture/nodes/#node-name-uniqueness). A replacement gets a new runtime owner ID. Remove the old host's workload network access separately. A stopped or disconnected process cannot be fenced through API permissions alone.
+Drain a retiring worker and stop it before replacing its credentials. Kubernetes [assumes continuity when a Node name is reused](https://kubernetes.io/docs/concepts/architecture/nodes/#node-name-uniqueness). A replacement gets a new runtime owner ID. Remove the old host's workload network access separately. A stopped or disconnected process cannot be fenced through API permissions alone.
 
 ## Local runtime pipes
 

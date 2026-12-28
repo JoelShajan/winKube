@@ -12,8 +12,10 @@ mod lifecycle;
 mod logs;
 mod metrics;
 mod nodes;
+mod private;
 mod profile;
 mod readiness;
+mod renewal;
 mod supervisor;
 mod windows;
 mod worker;
@@ -109,6 +111,12 @@ enum Action {
         #[arg(long)]
         previous: bool,
     },
+    /// Replace local certificates in a stopped lab. Retire enrolled peers first.
+    Renew {
+        /// Confirm replacing the lab trust roots.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Archive the stopped database. The next start creates a new database.
     Reset {
         #[arg(long)]
@@ -147,6 +155,13 @@ fn main() -> Result<()> {
             _ => profile::resolve(cli.cluster)?,
         },
     };
+    if dir.try_exists()?
+        && (!dir.join("cluster.toml").try_exists()?
+            || matches!(cli.action, Action::Down | Action::Logs { .. }))
+    {
+        private::validate_lab(&dir)?;
+        renewal::recover(&dir)?;
+    }
     let standard = default_profile && cli.bin_dir.is_none();
     let profile = if matches!(cli.action, Action::Down | Action::Logs { .. }) {
         profile::Profile::default()
@@ -162,7 +177,7 @@ fn main() -> Result<()> {
     };
     let backend = match cli.action {
         Action::Up { engine, .. } => engine,
-        Action::Restart => worker::active(&dir),
+        Action::Restart => worker::active(&dir)?,
         _ => None,
     };
     let lab = Lab {
@@ -201,6 +216,13 @@ fn main() -> Result<()> {
             tail,
             previous,
         } => logs::tail(&lab.dir, &component, tail as usize, previous),
+        Action::Renew { yes } => {
+            ensure!(
+                yes,
+                "stop the lab and use renew --yes to replace local certificates"
+            );
+            renewal::renew(&lab)
+        }
         Action::Reset { yes } => {
             ensure!(
                 yes,

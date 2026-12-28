@@ -18,7 +18,7 @@ type nodeView struct {
 	unsupportedPolicy map[string]bool
 	pods              map[string]*v1.Pod
 	live              map[string]members
-	boxes             map[string]string
+	boxes             map[string]*cri.PodSandbox
 }
 
 // Complete every node-scoped read before deciding that a sandbox is orphaned.
@@ -33,7 +33,7 @@ func (g *workerGroup) observe(ctx context.Context) ([]nodeView, map[string]*v1.P
 		if err != nil {
 			return nil, nil, fmt.Errorf("list pods for %s: %w", name, err)
 		}
-		v := nodeView{pods: map[string]*v1.Pod{}, live: map[string]members{}, boxes: map[string]string{}}
+		v := nodeView{pods: map[string]*v1.Pod{}, live: map[string]members{}, boxes: map[string]*cri.PodSandbox{}}
 		for uid := range w.slots {
 			owner[uid] = i
 		}
@@ -68,7 +68,7 @@ func (g *workerGroup) observe(ctx context.Context) ([]nodeView, map[string]*v1.P
 	for uid, box := range boxes {
 		idx, ok := owner[uid]
 		if !ok {
-			if err := primary.release(ctx, live[uid], box, 0); err != nil {
+			if err := primary.release(ctx, live[uid], box.Id, 0); err != nil {
 				return nil, nil, err
 			}
 			continue
@@ -100,6 +100,12 @@ func (g *workerGroup) observe(ctx context.Context) ([]nodeView, map[string]*v1.P
 func (g *workerGroup) reconcile(ctx context.Context) error {
 	views, pods, err := g.observe(ctx)
 	if err != nil {
+		// A failed snapshot cannot authorize any previously cached stream.
+		for _, w := range g.nodes {
+			w.mu.Lock()
+			w.routes = nil
+			w.mu.Unlock()
+		}
 		return err
 	}
 	primary := g.nodes[0]
@@ -118,7 +124,7 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	owned, targets := map[string]string{}, map[string]string{}
 	for _, view := range views {
 		for uid, items := range view.live {
-			if p := pods[uid]; p == nil || p.DeletionTimestamp != nil {
+			if p := pods[uid]; p == nil || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
 				continue
 			}
 			for _, i := range items {
@@ -128,14 +134,6 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 				}
 			}
 		}
-	}
-	if primary.peer != nil && primary.sharedDNS != "" {
-		addresses := map[string]memberAddress{}
-		for uid, ip := range owned {
-			pod := pods[uid]
-			addresses[uid] = memberAddress{pod.Namespace, pod.Name, ip}
-		}
-		primary.published.Store(&snapshot{at: time.Now(), addresses: addresses})
 	}
 	networkErr := primary.syncNetwork(ctx, owned, pods, targets)
 	if g.unmanaged != nil {
@@ -157,6 +155,9 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 				}
 			}
 		}
+	}
+	if primary.peer != nil && primary.sharedDNS != "" {
+		primary.publishMembers(views[0], owned, networkErr)
 	}
 	var failures []error
 	if networkErr != nil {

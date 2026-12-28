@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"k8s.io/apimachinery/pkg/types"
 	"log"
 	"slices"
 	"time"
@@ -15,6 +14,7 @@ import (
 	storage "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	storageclient "k8s.io/client-go/kubernetes/typed/storage/v1"
 	"k8s.io/client-go/rest"
@@ -22,6 +22,7 @@ import (
 )
 
 const (
+	provisionPending = "local.winkube.io/provision-pending"
 	storageFinalizer = "local.winkube.io/storage-protection"
 	className        = "winkube-local"
 	driverName       = "local.winkube.io"
@@ -111,7 +112,7 @@ func (w *worker) claim(ctx context.Context, ns, name string) (string, error) {
 		return "", fmt.Errorf("claim %s is not bound to supported local storage", name)
 	}
 	v, err := w.client.PersistentVolumes().Get(ctx, c.Spec.VolumeName, meta.GetOptions{})
-	if err != nil || !managedPV(v) || v.DeletionTimestamp != nil || v.Status.Phase != v1.VolumeBound ||
+	if err != nil || !managedPV(v) || v.Annotations[provisionPending] != "" || v.DeletionTimestamp != nil || v.Status.Phase != v1.VolumeBound ||
 		v.Spec.ClaimRef.UID != c.UID || v.Spec.ClaimRef.Namespace != ns || v.Spec.ClaimRef.Name != name {
 		return "", fmt.Errorf("invalid volume binding for claim %s", name)
 	}
@@ -141,13 +142,13 @@ func (p *provisioner) reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	present, existing := map[string]bool{}, map[string]bool{}
+	present, existing := map[string]bool{}, map[string]*v1.PersistentVolume{}
 	for _, c := range claims.Items {
 		present[string(c.UID)] = true
 	}
 	var failures []error
 	for _, v := range list.Items {
-		existing[v.Name] = true
+		existing[v.Name] = &v
 		if !managedPV(&v) || !slices.Contains(v.Finalizers, storageFinalizer) || present[string(v.Spec.ClaimRef.UID)] {
 			continue
 		}
@@ -156,7 +157,25 @@ func (p *provisioner) reconcile(ctx context.Context) error {
 		}
 	}
 	for _, c := range claims.Items {
-		if c.DeletionTimestamp != nil || c.Spec.VolumeName != "" || c.Status.Phase != v1.ClaimPending || !supportedClaim(&c) {
+		if c.DeletionTimestamp != nil || !supportedClaim(&c) {
+			continue
+		}
+		name := "pvc-" + string(c.UID)
+		if found := existing[name]; found != nil {
+			if !managedPV(found) || found.Spec.ClaimRef.Namespace != c.Namespace || found.Spec.ClaimRef.Name != c.Name || found.Spec.ClaimRef.UID != c.UID {
+				failures = append(failures, fmt.Errorf("conflicting volume identity %s", name))
+				continue
+			}
+			if found.Annotations[provisionPending] == "true" && found.DeletionTimestamp == nil &&
+				(c.Spec.VolumeName == "" || c.Spec.VolumeName == name) &&
+				(c.Status.Phase == v1.ClaimPending || c.Status.Phase == v1.ClaimBound) {
+				if err := p.prepareDisk(ctx, found); err != nil {
+					failures = append(failures, err)
+				}
+			}
+			continue
+		}
+		if c.Spec.VolumeName != "" || c.Status.Phase != v1.ClaimPending {
 			continue
 		}
 		v := localPV(&c, policy)
@@ -169,18 +188,41 @@ func (p *provisioner) reconcile(ctx context.Context) error {
 			}
 			v.Spec.NodeAffinity = &v1.VolumeNodeAffinity{Required: affinity}
 		}
-		if existing[v.Name] {
+		// Commit the claim identity and finalizer before the first backend
+		// write. On timeout or AlreadyExists wait for the next complete list.
+		v.Annotations[provisionPending] = "true"
+		created, err := volumes.Create(ctx, v, meta.CreateOptions{})
+		if err != nil {
+			failures = append(failures, fmt.Errorf("reserve volume %s: %w", name, err))
 			continue
 		}
-		if err := p.backend.Provision(ctx, string(c.UID)); err != nil {
-			failures = append(failures, err)
+		if created.Name != name || created.Spec.ClaimRef == nil || created.Spec.ClaimRef.Name != c.Name || created.Spec.ClaimRef.Namespace != c.Namespace {
+			failures = append(failures, errors.New("unexpected provisioned volume identity"))
 			continue
 		}
-		if _, err := volumes.Create(ctx, v, meta.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		if err = p.prepareDisk(ctx, created); err != nil {
 			failures = append(failures, err)
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// Claim resolution refuses the volume until this conditional patch is
+// visible. Replaying Provision for the same UID is safe after interruption.
+func (p *provisioner) prepareDisk(ctx context.Context, v *v1.PersistentVolume) error {
+	if !managedPV(v) || v.UID == "" || v.ResourceVersion == "" || v.DeletionTimestamp != nil ||
+		!slices.Contains(v.Finalizers, storageFinalizer) || v.Annotations[provisionPending] != "true" {
+		return errors.New("invalid volume reservation")
+	}
+	if err := p.backend.Provision(ctx, string(v.Spec.ClaimRef.UID)); err != nil {
+		return err
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"uid": v.UID, "resourceVersion": v.ResourceVersion, "annotations": map[string]any{provisionPending: nil}}})
+	if err != nil {
+		return err
+	}
+	_, err = p.api.PersistentVolumes().Patch(ctx, v.Name, types.MergePatchType, patch, meta.PatchOptions{})
+	return err
 }
 
 // First commit the delete decision in Kubernetes. The finalizer keeps the

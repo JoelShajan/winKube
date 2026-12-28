@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([string]$Bin=(Join-Path $PSScriptRoot '../target/native'),[switch]$Matrix)
+param([string]$Bin=(Join-Path $PSScriptRoot '../target/native'),[switch]$Matrix,[switch]$DiscardMatrixImages)
 $ErrorActionPreference='Stop'
 $base=(Resolve-Path "$PSScriptRoot/../target").Path
 $root=Join-Path $base ('workload-test-'+[guid]::NewGuid().ToString('N'))
@@ -68,6 +68,18 @@ function Test-ApplicationMatrix {
     )
     foreach($case in $cases) {
         $name=$case.name
+        $downloaded=$null
+        if($DiscardMatrixImages){
+            # Only remove an image this run pulled. Preserve every existing tag.
+            $before=@(docker image ls -q --no-trunc --filter "reference=$($case.image)")
+            if($LASTEXITCODE){throw 'Cannot verify original image inventory'}
+            if(!$before.Count){
+                docker pull --quiet $case.image | Out-Host
+                if($LASTEXITCODE){throw "Cannot pull $name"}
+                $downloaded=docker image inspect $case.image --format '{{.Id}}'
+                if($LASTEXITCODE -or $downloaded -notmatch '^sha256:[a-f0-9]{64}$'){throw "Unknown image for $name"}
+            }
+        }
         $container=@{name='service';image=$case.image;imagePullPolicy='IfNotPresent';readinessProbe=@{tcpSocket=@{port=$case.port};periodSeconds=2;timeoutSeconds=2}}
         if ($case.env){$container.env=$case.env}
         if ($case.command){$container.command=$case.command}
@@ -99,6 +111,15 @@ function Test-ApplicationMatrix {
         }
         Write-Host "$($case.image) accepted TCP on $($case.port)"
         Invoke-Kube delete pod $name --timeout=60s
+        if($downloaded -and $info.Image -eq $downloaded){
+            $current=docker image inspect $case.image --format '{{.Id}}'
+            if($LASTEXITCODE -or $current -ne $downloaded){continue}
+            $users=@(docker ps -aq --filter "ancestor=$downloaded")
+            if(!$LASTEXITCODE -and !$users.Count){
+                docker image rm $case.image | Out-Null
+                if($LASTEXITCODE){throw "Cannot release fixture image $name"}
+            }
+        }
     }
     Add-TestPod shell @{name='main';image='busybox:1.37';command=@('sh','-ec');args=@('echo "$(GREETING)"; exit 0');env=@(@{name='GREETING';value='expanded'})}
     Wait-TestPod shell Succeeded

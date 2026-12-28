@@ -34,12 +34,12 @@ For an operator walkthrough, see [logs and events](logging.md).
 
 Run `cargo doc --locked --no-deps --document-private-items --open` from the repository root. For the Go packages, change to `upstream` and run `go doc ./internal/contract` or `go doc ./internal/network`. See [code documentation](../CONTRIBUTING.md#code-documentation) before editing an interface.
 
-## Source size in v0.9.3
+## Source size in v0.9.4
 
 | Language | Files | Source lines | Share |
 |---|---:|---:|---:|
-| Go | 86 | 10,148 | 75.1% |
-| Rust | 19 | 3,362 | 24.9% |
+| Go | 92 | 11,636 | 72.8% |
+| Rust | 21 | 4,343 | 27.2% |
 
 The count includes tests and the Rust installer. It excludes blank lines and lines that start with `//` after indentation. The comparison covers only Go and Rust files in this repository. Upstream dependencies, PowerShell scripts and website assets are outside the count. Source size does not measure execution time or memory use.
 

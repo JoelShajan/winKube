@@ -52,6 +52,35 @@ function Test-Grant($Identity,$Verb,$Resource,$Expected){
     if(($result -split ' ')[0] -ne $Expected){throw "Unexpected $Identity permission for $Verb $Resource ($result)"}
 }
 
+function Test-ReadinessGate {
+    $gate='tests.winkube.local/approved'
+    Add-TestPod gated @{name='app';image='alpine:3.22';command=@('sleep','300')} Never @{
+        readinessGates=@(@{conditionType=$gate})
+        terminationGracePeriodSeconds=1
+    }
+    Invoke-Kube label pod gated app=gated
+    Invoke-Kube expose pod gated --port=80 --target-port=8080
+    Invoke-Kube wait pod/gated --for=condition=ContainersReady --timeout=60s
+    foreach($stateName in 'Missing','True','False','Unknown','True'){
+        if($stateName -ne 'Missing'){
+            $patch=@{status=@{conditions=@(@{type=$gate;status=$stateName})}} | ConvertTo-Json -Compress -Depth 6
+            Invoke-Kube patch pod gated --subresource=status --type=strategic -p $patch
+        }
+        $ready=$stateName -eq 'True'
+        Invoke-Kube wait pod/gated "--for=condition=Ready=$ready" --timeout=30s
+        $until=[DateTime]::UtcNow.AddSeconds(25)
+        do{
+            $slices=Invoke-Kube get endpointslices -l kubernetes.io/service-name=gated -o json |ConvertFrom-Json
+            $ep=@($slices.items.endpoints | Where-Object { $_.targetRef.name -eq 'gated' })
+            if($ep.Count -eq 1 -and $ep[0].conditions.ready -eq $ready){break}
+            if([DateTime]::UtcNow -gt $until){throw "Endpoint readiness disagrees with gate $stateName"}
+            Start-Sleep -Milliseconds 500
+        }while($true)
+    }
+    Invoke-Kube delete service/gated pod/gated --timeout=45s
+    Write-Host 'Readiness gates agree with EndpointSlice membership'
+}
+
 $example="$PSScriptRoot/../docs/examples/pod.yaml"
 try {
     $local=$env:LOCALAPPDATA
@@ -71,6 +100,7 @@ try {
     Test-Grant system:node:winkube-local get nodes/winkube-local yes
     Test-Grant system:node:winkube-local create persistentvolumes no
     Test-Grant system:node:winkube-local delete persistentvolumes no
+    Test-ReadinessGate
     Invoke-Kube apply -f $example
     Invoke-Kube wait pvc/wk-data '--for=jsonpath={.status.phase}=Bound' --timeout=45s
     $claim=Invoke-Kube get pvc wk-data -o json|ConvertFrom-Json
@@ -102,9 +132,13 @@ try {
     Test-Content saved
     Invoke-Lab down
     if(@(docker volume ls -q --filter $label).Count -ne 1){throw 'Expected only the persistent volume after shutdown'}
+    # Renewal changes the TLS roots, never the storage identity.
+    Invoke-Lab renew --yes
+    if((Get-FileHash "$state/pki/runtime-owner.pem").Hash.Substring(0,24).ToLowerInvariant() -ne $owner){throw 'Lost runtime identity during renewal'}
     Invoke-Lab up --engine docker
     $null=Wait-Pair
     Test-Content saved
+    Write-Host 'The same claim and volume data survived certificate renewal'
     Invoke-Kube delete pod wk-pair --timeout=45s
     Invoke-Kube delete pvc wk-data --timeout=45s
     Invoke-Kube wait "pv/$pv" --for=delete --timeout=45s

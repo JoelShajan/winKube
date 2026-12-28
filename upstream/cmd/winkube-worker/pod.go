@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"reflect"
+	"slices"
 
 	"github.com/JoelShajan/winKube/internal/network"
 	v1 "k8s.io/api/core/v1"
@@ -51,7 +52,7 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 			pod.members[c.Name] = &slot{box: &pod.box}
 		}
 		i, prev := live[c.Name], previous[c.Name]
-		if i != nil && prev.ContainerID == w.engine+"://"+i.Id && prev.State.Terminated != nil && prev.Image == c.Image {
+		if i != nil && i.State == cri.ContainerState_CONTAINER_EXITED && prev.ContainerID == w.engine+"://"+i.Id && prev.State.Terminated != nil && prev.Image == c.Image {
 			return prev, nil
 		}
 		return w.syncContainer(ctx, p, c, pod.members[c.Name], i, prev, policy)
@@ -132,10 +133,26 @@ func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initi
 			conditions = append(conditions, old)
 		}
 	}
+	// Custom readiness conditions belong to their controllers. They gate
+	// PodReady independently of container probes and initialization.
+	gatesReady := true
+	for _, gate := range p.Spec.ReadinessGates {
+		if !slices.ContainsFunc(conditions, func(c v1.PodCondition) bool {
+			return c.Type == gate.ConditionType && c.Status == v1.ConditionTrue
+		}) {
+			gatesReady = false
+			break
+		}
+	}
 	for _, kind := range []v1.PodConditionType{v1.PodInitialized, v1.ContainersReady, v1.PodReady} {
 		v := v1.PodCondition{Type: kind, Status: v1.ConditionFalse, LastTransitionTime: now, Reason: reason, Message: message}
 		if ready {
 			v.Status = v1.ConditionTrue
+		}
+		if kind == v1.PodReady && ready && !gatesReady {
+			v.Status = v1.ConditionFalse
+			v.Reason = "ReadinessGatesNotReady"
+			v.Message = "Waiting for Pod readiness gates"
 		}
 		if kind == v1.PodInitialized && initialized {
 			v.Status = v1.ConditionTrue

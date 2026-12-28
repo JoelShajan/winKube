@@ -78,14 +78,27 @@ try {
     if($node.nodeInfo.containerRuntimeVersion -ne 'pipe-lab://cri-v1' -or $node.allocatable.pods -ne 4){throw 'Incorrect runtime or node budget'}
     Invoke-Kube wait serviceaccount/default --for=create --timeout=30s
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='sample';labels=@{app='sample'}}
-        spec=@{terminationGracePeriodSeconds=1;initContainers=@(@{name='init';image='alpine:3.22';command=@('echo','initialized')})
+        spec=@{terminationGracePeriodSeconds=1;initContainers=@(@{name='init';image='alpine:3.22';command=@('sh','-c','echo preparing; echo initialized')})
             containers=@(@{name='app';image='alpine:3.22';ports=@(@{containerPort=8080});command=@('sh','-c','echo started; echo diagnostic >&2; exec sleep 600')
                 readinessProbe=@{exec=@{command=@('true')};periodSeconds=2}})}}
     Invoke-Kube wait pod/sample --for=condition=Ready --timeout=65s
     $pod=Invoke-Kube get pod sample -o json | ConvertFrom-Json
     if(!$pod.status.podIP){throw 'Missing sandbox IP'}
     if((Invoke-Kube exec sample -c app '--' echo exec-ok) -ne 'exec-ok'){throw 'ExecSync failed'}
-    if((Invoke-Kube logs sample -c init) -ne 'initialized' -or (Invoke-Kube logs sample -c app --tail=1) -ne 'diagnostic'){throw 'Invalid CRI logs'}
+    # Readiness and log delivery are independent. Check tail order with
+    # stdout only. Docker may multiplex stdout and stderr in either order.
+    $until=[DateTime]::UtcNow.AddSeconds(15)
+    do{
+        $init=@(Invoke-Kube logs sample -c init)
+        $app=@(Invoke-Kube logs sample -c app)
+        if($init.Count -ge 2 -and $app.Count -ge 2){break}
+        Start-Sleep -Milliseconds 250
+    }while([DateTime]::UtcNow -lt $until)
+    if(($init -join ',') -ne 'preparing,initialized'){throw "Incomplete init output ($($init.Count) lines)"}
+    if((Invoke-Kube logs sample -c init --tail=1) -ne 'initialized'){throw 'Wrong final line in the init stdout stream'}
+    if($app.Count -ne 2 -or 'started' -notin $app -or 'diagnostic' -notin $app){throw "Missing app stdout or stderr ($($app.Count) lines)"}
+    if((Invoke-Kube logs sample -c app --tail=1) -ne $app[-1]){throw 'App tail differs from the recorded order'}
+    Write-Host 'Verified both streams and single-stream tail order'
     $until=[DateTime]::UtcNow.AddSeconds(50)
     do {
         $usage=& $k --kubeconfig "$state/pki/admin.conf" --cache-dir "$root/cache" top pod sample 2>$null

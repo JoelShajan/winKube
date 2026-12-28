@@ -121,6 +121,8 @@ An ordinary disk-backed `emptyDir` survives a container restart within a running
 
 ## Compatibility checks
 
+A custom readiness gate must report True before the Pod is Ready. A missing, false or unknown gate keeps the Pod out of ordinary ready Service endpoints. A container with an unknown runtime state cannot complete a Job or advance an init sequence.
+
 The Windows test suite ran Nginx, Apache HTTP Server, Redis, PostgreSQL, MySQL, MongoDB, RabbitMQ, BusyBox, Alpine, Python and Node.js. Each ran through the same Pod translator and CRI adapter. These are smoke tests. They do not establish database durability or full application compatibility.
 
 ## Scope

@@ -149,11 +149,6 @@ func (g *workerGroup) serve(ctx context.Context) error {
 		case err := <-fail:
 			return err
 		case <-tick.C:
-			if g.nodes[0].peer != nil {
-				if _, err := os.Stat("worker.stop"); err == nil {
-					return nil
-				}
-			}
 			pass, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			err := g.reconcile(pass)
 			cancel()

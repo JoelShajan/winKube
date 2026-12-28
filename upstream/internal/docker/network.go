@@ -15,15 +15,31 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/JoelShajan/winKube/internal/network"
 )
 
 const helperKey = "io.winkube.relay"
+const protocolKey = "io.winkube.relay-protocol"
+const protocolVersion = "2"
 
 type bridge struct {
 	name, image, dns string
-	configs          map[string][]byte
+	configs          map[string]publishedConfig
+}
+
+// Renew in the background of regular reconciliation. Allow a full two-minute
+// worker pass and margin before the helper closes admission to new traffic.
+const (
+	relayLifetime = 150 * time.Second
+	relayRefresh  = 15 * time.Second
+)
+
+type publishedConfig struct {
+	data []byte
+	sent time.Time
+	dns  bool
 }
 
 func (d *dockerRuntime) networkOwner() string {
@@ -97,12 +113,15 @@ func (d *dockerRuntime) loadHelper(ctx context.Context) (string, error) {
 		if existing.Config.Labels[ownerKey] != d.owner {
 			return "", errors.New("network image name is already in use")
 		}
+		if existing.Config.Labels[protocolKey] != protocolVersion {
+			return "", errors.New("incompatible network helper image. Run winkube down before restarting this lab")
+		}
 		return existing.ID, nil
 	}
 	if !errors.Is(err, errMissing) {
 		return "", err
 	}
-	q := url.Values{"fromSrc": {"-"}, "repo": {strings.TrimSuffix(d.imageName(), ":local")}, "tag": {"local"}, "platform": {"linux/amd64"}, "changes": {"LABEL " + ownerKey + "=" + d.owner}}
+	q := url.Values{"fromSrc": {"-"}, "repo": {strings.TrimSuffix(d.imageName(), ":local")}, "tag": {"local"}, "platform": {"linux/amd64"}, "changes": {"LABEL " + ownerKey + "=" + d.owner + " " + protocolKey + "=" + protocolVersion}}
 	rc, err := d.send(ctx, "POST", "/images/create?"+q.Encode(), payload, map[string]string{"Content-Type": "application/x-tar"})
 	if err != nil {
 		return "", err
@@ -123,18 +142,41 @@ func (d *dockerRuntime) loadHelper(ctx context.Context) (string, error) {
 	if err := d.call(ctx, "GET", "/images/"+d.imageName()+"/json", nil, &existing); err != nil {
 		return "", err
 	}
-	if existing.Config.Labels[ownerKey] != d.owner {
-		return "", errors.New("invalid network image owner")
+	if existing.Config.Labels[ownerKey] != d.owner || existing.Config.Labels[protocolKey] != protocolVersion {
+		return "", errors.New("invalid network helper identity")
 	}
 	return existing.ID, nil
 }
+
+type allocation struct{ Subnet, Gateway, IPRange string }
 
 type networkInfo struct {
 	Driver     string
 	Attachable bool
 	ID         string
 	Labels     map[string]string
-	IPAM       struct{ Config []struct{ Subnet string } }
+	IPAM       struct{ Config []allocation }
+}
+
+// Reusing an operator-created overlay requires the same reserved address
+// ranges as a fresh bridge. Otherwise Pod addresses can overlap Services.
+func (m networkInfo) validate(subnet, gateway, pool string, remote bool) error {
+	switch m.Driver {
+	case "bridge":
+		if remote {
+			return errors.New("remote Docker worker requires an operator-managed attachable overlay")
+		}
+	case "overlay":
+		if !m.Attachable {
+			return errors.New("Docker overlay must be attachable")
+		}
+	default:
+		return errors.New("unsupported Docker network driver")
+	}
+	if len(m.IPAM.Config) != 1 || m.IPAM.Config[0] != (allocation{subnet, gateway, pool}) {
+		return errors.New("Docker network subnet, gateway or Pod address pool does not match the lab")
+	}
+	return nil
 }
 
 func (d *dockerRuntime) inspectBridge(ctx context.Context) (networkInfo, error) {
@@ -160,9 +202,6 @@ func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, e
 		if err != nil {
 			return "", errors.New("approved lab network unavailable on this worker")
 		}
-		if !d.sameHost && (m.Driver != "overlay" || !m.Attachable) {
-			return "", errors.New("remote Docker worker requires an operator-managed attachable overlay")
-		}
 	}
 	if errors.Is(err, errMissing) {
 		request := map[string]any{"Name": d.netName(), "Driver": "bridge", "Labels": map[string]string{ownerKey: d.owner},
@@ -172,14 +211,14 @@ func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, e
 		}
 	} else if err != nil {
 		return "", err
-	} else if len(m.IPAM.Config) != 1 || m.IPAM.Config[0].Subnet != subnet {
-		return "", errors.New("unexpected bridge range")
+	} else if err := m.validate(subnet, gateway, pool, d.sharedOwner != "" && !d.sameHost); err != nil {
+		return "", err
 	}
 	image, err := d.loadHelper(ctx)
 	if err != nil {
 		return "", err
 	}
-	d.bridge = &bridge{name: d.netName(), image: image, dns: dns, configs: map[string][]byte{}}
+	d.bridge = &bridge{name: d.netName(), image: image, dns: dns, configs: map[string]publishedConfig{}}
 	return dns, nil
 }
 
@@ -221,7 +260,7 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg network
 		}
 	}
 	b := d.bridge
-	signature := strings.Join(shape, ",")
+	signature := protocolVersion + ":" + strings.Join(shape, ",")
 	if h.ID != "" && (h.State != "running" || h.Labels["io.winkube.ports"] != signature) {
 		delete(b.configs, h.ID)
 		if err := d.removeHelper(ctx, h); err != nil {
@@ -233,8 +272,17 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg network
 	if err != nil {
 		return err
 	}
-	if h.ID != "" && bytes.Equal(b.configs[h.ID], data) {
+	now := time.Now()
+	if prev, ok := b.configs[h.ID]; ok && bytes.Equal(prev.data, data) && (cfg.DNS || now.Sub(prev.sent) < relayRefresh) {
 		return nil
+	}
+	wire := data
+	if !cfg.DNS {
+		cfg.RelayDeadline = now.Add(relayLifetime).Unix()
+		wire, err = json.Marshal(cfg)
+		if err != nil {
+			return err
+		}
 	}
 	fresh := h.ID == ""
 	if fresh {
@@ -247,7 +295,7 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg network
 			return err
 		}
 	}
-	archive, err := pack("routes.json", data, 0444)
+	archive, err := pack("routes.json", wire, 0444)
 	if err != nil {
 		return err
 	}
@@ -262,7 +310,7 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg network
 			return err
 		}
 	}
-	b.configs[h.ID] = data
+	b.configs[h.ID] = publishedConfig{data, now, cfg.DNS}
 	return nil
 }
 
@@ -296,11 +344,19 @@ func frontends(dns string, services map[string][]network.Listener) map[string][]
 }
 
 // ApplyNetwork reconciles the lab's helpers and Pod rules with a complete plan.
-func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) error {
-	if err := d.syncFilters(ctx, plan); err != nil {
-		return err
-	}
+func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) (err error) {
+	// A partial update can leave the old relay grant in front of a stricter
+	// Pod filter. Withdraw all known relays on failure, including when
+	// discovery or DNS failed before their individual update was attempted.
 	helpers, err := d.helpers(ctx)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, d.withdrawRelays(helpers))
+		}
+	}()
+	if filterErr := d.syncFilters(ctx, plan); filterErr != nil {
+		return errors.Join(err, filterErr)
+	}
 	if err != nil {
 		return err
 	}
@@ -329,12 +385,35 @@ func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) err
 	var failures []error
 	for ip, ports := range public {
 		if err := d.ensureHelper(ctx, ip, network.Config{Listeners: ports}, helpers[ip]); err != nil {
-			// Do not keep an old, potentially more permissive listener on failure.
-			if previous := helpers[ip]; previous.ID != "" && len(plan.Policies) > 0 {
-				failures = append(failures, d.removeHelper(ctx, previous))
-			}
 			failures = append(failures, fmt.Errorf("service %s: %w", ip, err))
 		}
+	}
+	return errors.Join(failures...)
+}
+
+// withdrawRelays uses a fresh cleanup deadline even if the caller timed out.
+// A cached ID identifies a helper created or verified by this same adapter.
+// A relay that cannot be reached stops accepting new clients at its deadline.
+func (d *dockerRuntime) withdrawRelays(helpers map[string]helper) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ids := make(map[string]bool)
+	for ip, h := range helpers {
+		if ip != d.bridge.dns {
+			ids[h.ID] = true
+		}
+	}
+	for id, cfg := range d.bridge.configs {
+		if !cfg.dns {
+			ids[id] = true
+		}
+	}
+	var failures []error
+	for id := range ids {
+		if err := d.removeHelper(ctx, helper{ID: id}); err != nil {
+			failures = append(failures, fmt.Errorf("withdraw service relay: %w", err))
+		}
+		delete(d.bridge.configs, id)
 	}
 	return errors.Join(failures...)
 }

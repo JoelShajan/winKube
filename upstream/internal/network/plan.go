@@ -58,7 +58,10 @@ type Listener struct {
 
 // Config is the subset of a plan sent to one network helper.
 type Config struct {
-	DNS       bool
-	Records   map[string]Record
-	Listeners []Listener
+	// RelayDeadline is the Unix deadline for accepting new connections. DNS
+	// does not use this field. Each complete reconciliation can extend it.
+	RelayDeadline int64
+	DNS           bool
+	Records       map[string]Record
+	Listeners     []Listener
 }

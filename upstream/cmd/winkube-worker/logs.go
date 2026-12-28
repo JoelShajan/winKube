@@ -114,6 +114,32 @@ func (w *worker) logs(out http.ResponseWriter, req *http.Request) {
 		http.NotFound(out, req)
 		return
 	}
+	w.serveLogs(out, req, r)
+}
+
+// Count writes after filtering. A provider can return many records before
+// any one of them reaches the response.
+type logResponse struct {
+	http.ResponseWriter
+	wrote bool
+}
+
+func (out *logResponse) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	n, err := out.ResponseWriter.Write(p)
+	out.wrote = out.wrote || n > 0
+	return n, err
+}
+
+func (out *logResponse) Flush() {
+	if f, ok := out.ResponseWriter.(http.Flusher); ok && out.wrote {
+		f.Flush()
+	}
+}
+
+func (w *worker) serveLogs(out http.ResponseWriter, req *http.Request, r route) {
 	opt, err := parseLogs(req.URL.Query(), time.Now())
 	if err != nil {
 		http.Error(out, "invalid container log options", 400)
@@ -129,9 +155,8 @@ func (w *worker) logs(out http.ResponseWriter, req *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
-	wrote := false
-	sink := opt.sink(out)
-	emit := func(rec contract.LogRecord) error { wrote = true; return sink(rec) }
+	response := &logResponse{ResponseWriter: out}
+	emit := opt.sink(response)
 	switch {
 	case opt.previous && r.previous != w.engine+"://"+r.id:
 		err = w.history.read(ctx, r, opt.Tail, emit)
@@ -143,7 +168,7 @@ func (w *worker) logs(out http.ResponseWriter, req *http.Request) {
 		}
 		err = w.backend.Logs(ctx, r.id, opt.LogOptions, emit)
 	}
-	if err == nil || errors.Is(err, errLimit) || ctx.Err() != nil || wrote {
+	if err == nil || errors.Is(err, errLimit) || ctx.Err() != nil || response.wrote {
 		return
 	}
 	if errors.Is(err, errNoHistory) {

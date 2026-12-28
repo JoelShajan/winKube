@@ -135,7 +135,7 @@ type members map[string]*cri.Container
 
 // Join container and sandbox lists by Pod UID and runtime sandbox ID. Reject
 // ambiguous results before any cleanup can act on an incomplete ownership map.
-func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]string, error) {
+func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]*cri.PodSandbox, error) {
 	r := w.backend.Runtime
 	list, err := r.ListContainers(ctx, &cri.ListContainersRequest{Filter: &cri.ContainerFilter{LabelSelector: map[string]string{contract.Cluster: w.owner}}})
 	if err != nil {
@@ -145,25 +145,34 @@ func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]
 	if err != nil {
 		return nil, nil, err
 	}
+	if list == nil || boxes == nil {
+		return nil, nil, errors.New("missing runtime inventory")
+	}
 	instances := map[string]members{}
-	sandboxes := map[string]string{}
+	sandboxes := map[string]*cri.PodSandbox{}
 	seenBoxes, seenMembers := map[string]bool{}, map[string]bool{}
-	for _, sb := range boxes.Items {
+	for _, sb := range boxes.GetItems() {
+		if sb == nil || (sb.Labels[contract.Cluster] == w.owner && sb.Labels[contract.PodUID] == "") {
+			return nil, nil, errors.New("incomplete sandbox inventory")
+		}
 		if uid := sb.Labels[contract.PodUID]; uid != "" && sb.Labels[contract.Cluster] == w.owner {
-			if sb.Id == "" || seenBoxes[sb.Id] || sandboxes[uid] != "" {
+			if sb.Id == "" || seenBoxes[sb.Id] || sandboxes[uid] != nil || (sb.State != cri.PodSandboxState_SANDBOX_READY && sb.State != cri.PodSandboxState_SANDBOX_NOTREADY) {
 				return nil, nil, errors.New("missing or duplicate sandbox ID")
 			}
 			seenBoxes[sb.Id] = true
-			sandboxes[uid] = sb.Id
+			sandboxes[uid] = sb
 		}
 	}
-	for _, c := range list.Containers {
+	for _, c := range list.GetContainers() {
+		if c == nil || (c.Labels[contract.Cluster] == w.owner && c.Labels[contract.PodUID] == "") {
+			return nil, nil, errors.New("incomplete container inventory")
+		}
 		if uid := c.Labels[contract.PodUID]; uid != "" && c.Labels[contract.Cluster] == w.owner {
 			name := c.GetMetadata().GetName()
 			if instances[uid] == nil {
 				instances[uid] = members{}
 			}
-			if c.Id == "" || seenMembers[c.Id] || c.PodSandboxId == "" || sandboxes[uid] != c.PodSandboxId || name == "" || instances[uid][name] != nil {
+			if c.Id == "" || seenMembers[c.Id] || c.PodSandboxId == "" || sandboxes[uid].GetId() != c.PodSandboxId || name == "" || instances[uid][name] != nil {
 				return nil, nil, errors.New("invalid or duplicate Pod member")
 			}
 			instances[uid][name] = c
@@ -250,8 +259,8 @@ func (w *worker) cleanup(ctx context.Context) error {
 		return err
 	}
 	var failures []error
-	for uid, id := range boxes {
-		if err := w.release(ctx, instances[uid], id, 0); err != nil {
+	for uid, box := range boxes {
+		if err := w.release(ctx, instances[uid], box.Id, 0); err != nil {
 			log.Printf("remove sandbox %s: %v", uid, err)
 			failures = append(failures, err)
 		}

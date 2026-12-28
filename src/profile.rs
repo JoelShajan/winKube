@@ -126,6 +126,8 @@ impl Profile {
         if !path.try_exists()? {
             return Ok(Self::default());
         }
+        crate::private::validate_lab(dir)?;
+        crate::renewal::recover(dir)?;
         let cfg: Self = toml::from_str(&fs::read_to_string(&path)?)
             .with_context(|| format!("read {}", path.display()))?;
         cfg.validate()?;

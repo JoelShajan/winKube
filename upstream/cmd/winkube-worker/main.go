@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -32,7 +33,6 @@ import (
 	policyclient "k8s.io/client-go/kubernetes/typed/networking/v1"
 	"k8s.io/client-go/rest"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
-	"net/http"
 )
 
 func main() {
@@ -106,12 +106,27 @@ func main() {
 	}
 }
 
-func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count int, config external.Config, features bool, peerName string) error {
+// Preserve the original runtime and volume labels across API CA rotation.
+func localCA() ([]byte, error) {
+	ca, err := os.ReadFile("pki/runtime-owner.pem")
+	if errors.Is(err, os.ErrNotExist) {
+		ca, err = os.ReadFile("pki/ca.crt")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(string(ca)) == "" {
+		return nil, errors.New("empty runtime owner certificate")
+	}
+	return ca, nil
+}
+
+func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count int, config external.Config, features bool, peerName string) (result error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var owner string
 	if !check && !features {
-		ca, err := os.ReadFile("pki/ca.crt")
+		ca, err := localCA()
 		if err != nil {
 			return err
 		}
@@ -120,37 +135,50 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	var clientConfig *rest.Config
 	var peer *enrollment.Peer
 	var peers []enrollment.Peer
+	var session enrollment.Runtime
 	networkOwner := owner
 	if peerName != "" {
 		identity, err := enrollment.Identity(peerName)
 		if err != nil {
 			return err
 		}
-		if count != 1 || features || check || clean {
+		if count != 1 || features || check {
 			return errors.New("use one independent worker per host")
 		}
 		peer = &identity
 		api = "https://" + peer.Gateway
 		// A re-enrolled name must never reuse a previous owner's runtime objects.
-		clientPEM, err := os.ReadFile("pki/worker/node.crt")
+		owner, err = enrollment.RuntimeOwner(peer.Name)
 		if err != nil {
 			return err
 		}
-		owner = fmt.Sprintf("%x", sha256.Sum256(clientPEM))[:24]
-		clientConfig = nodeID(0).config(api)
-		clientConfig.ServerName = "127.0.0.1"
-		clientConfig.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
-		clientConfig.Dial, err = peer.Dialer()
-		if err != nil {
-			return err
-		}
-		// Authenticate before provider operations, including deferred cleanup.
-		auth, err := core.NewForConfig(clientConfig)
-		if err != nil {
-			return err
-		}
-		if _, err = auth.Nodes().Get(ctx, peer.Name, meta.GetOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			return errors.New("worker authentication failed: check enrollment and gateway availability")
+		if clean {
+			// Recovery can run offline after revocation. It never registers a
+			// Node or starts a workload. Ignore any caller-supplied endpoint.
+			session, err = enrollment.Pending(peer.Name, owner)
+			if err != nil {
+				return err
+			}
+			engine = session.Engine
+			config = external.Config{Endpoint: session.Endpoint}
+		} else {
+			go enrollment.WatchStop(ctx, stop)
+			clientConfig = nodeID(0).config(api)
+			clientConfig.ServerName = "127.0.0.1"
+			clientConfig.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+			clientConfig.Dial, err = peer.Dialer()
+			if err != nil {
+				return err
+			}
+			// Authenticate before provider operations, including deferred cleanup.
+			auth, err := core.NewForConfig(clientConfig)
+			if err != nil {
+				return err
+			}
+			if _, err = auth.Nodes().Get(ctx, peer.Name, meta.GetOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				return errors.New("worker authentication failed: check enrollment and gateway availability")
+			}
+			session = enrollment.Runtime{Name: peer.Name, Owner: owner, Engine: engine, Endpoint: config.Endpoint}
 		}
 	} else if !clean && !check && !features {
 		endpoint, err := url.Parse(api)
@@ -173,7 +201,13 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		if peer == nil {
 			backend, err = docker.New(initCtx, owner, logMiB)
 		} else {
-			backend, err = docker.NewJoined(initCtx, owner, networkOwner, logMiB, netip.MustParseAddr(peer.Address).IsLoopback())
+			if !clean {
+				session.Endpoint, err = docker.Endpoint(initCtx)
+				if err != nil {
+					return err
+				}
+			}
+			backend, err = docker.NewJoined(session.Endpoint, owner, networkOwner, logMiB, netip.MustParseAddr(peer.Address).IsLoopback())
 		}
 	default:
 		return errors.New("unknown worker runtime")
@@ -220,7 +254,11 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	}
 	defer w.history.close()
 	if clean {
-		return w.cleanup(initCtx)
+		err := w.cleanup(initCtx)
+		if peer != nil {
+			return session.Finish(err)
+		}
+		return err
 	}
 
 	if clientConfig == nil {
@@ -243,6 +281,11 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	policies, err := policyclient.NewForConfig(clientConfig)
 	if err != nil {
 		return err
+	}
+	if peer != nil {
+		if err := session.Begin(); err != nil {
+			return err
+		}
 	}
 	if provider, ok := backend.Extensions.(network.Provider); ok {
 		cidr := "10.96.0.0/12"
@@ -284,17 +327,19 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		}
 	}
 	group := &workerGroup{nodes: []*worker{&w}}
-	if w.network == nil {
-		group.unmanaged = policies.NetworkPolicies("")
-	}
 	defer func() {
 		stop()
 		stopCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		if err := group.close(stopCtx); err != nil {
-			log.Printf("cleanup: %v", err)
+		err := group.close(stopCtx)
+		if peer != nil {
+			err = session.Finish(err)
 		}
+		result = errors.Join(result, err)
 	}()
+	if w.network == nil {
+		group.unmanaged = policies.NetworkPolicies("")
+	}
 	for index := 1; index < count; index++ {
 		id := nodeID(index)
 		local := &worker{id: id, budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}, network: w.network, history: w.history}

@@ -53,7 +53,7 @@ fn kubectl(lab: &Lab, args: &[&str]) -> Result<()> {
 /// Applies a node lifecycle operation to the selected lab.
 pub fn run(lab: &Lab, action: Action) -> Result<()> {
     ensure!(
-        lab.running()? && lab.ready() && worker::active(&lab.dir).is_some(),
+        lab.running()? && lab.ready() && worker::active(&lab.dir)?.is_some(),
         "start a cluster with a worker first"
     );
     let target = match &action {

@@ -54,7 +54,7 @@ pub enum Action {
         #[command(flatten)]
         cri: CriConfig,
     },
-    /// Request an orderly stop on this worker PC.
+    /// Stop this worker or retry incomplete cleanup on the original runtime.
     Stop { name: String },
     /// Remove the trust root from a stopped control plane.
     Revoke { name: String },
@@ -66,6 +66,21 @@ fn busy(lock: &fs::File) -> Result<bool> {
         Err(fs::TryLockError::WouldBlock) => Ok(true),
         Err(fs::TryLockError::Error(e)) => Err(e.into()),
     }
+}
+
+// The launcher holds the enrollment lock. Put both long-running workers and
+// offline cleanup in its Job Object so neither can outlive that lock.
+fn supervise(cmd: &Command) -> Result<()> {
+    ensure!(
+        Path::new(cmd.get_program()).is_file(),
+        "missing winkube-worker.exe"
+    );
+    // The child receives Ctrl+C directly. Keep the launcher alive until exit.
+    ctrlc::set_handler(|| {})?;
+    std::mem::forget(crate::windows::supervise_descendants(
+        &profile::Profile::default(),
+    )?);
+    Ok(())
 }
 
 /// Keep node keys on the joining host. Both administrative operations
@@ -118,6 +133,7 @@ pub fn run(
         .env_remove("KUBECONFIG");
     let request = matches!(action, Action::Request { .. });
     let _cluster = if admin {
+        crate::private::validate_lab(&dir)?;
         ensure!(
             dir.join("pki/admin.conf").is_file(),
             "create the control plane first"
@@ -134,6 +150,7 @@ pub fn run(
             crate::windows::create_private_dir(&dir)?;
             fs::write(dir.join("worker.name"), &name)?;
         }
+        crate::private::validate_lab(&dir)?;
         ensure!(
             fs::read_to_string(dir.join("worker.name"))? == name,
             "worker directory mismatch"
@@ -147,17 +164,37 @@ pub fn run(
         .truncate(false)
         .open(dir.join("enrollment.lock"))?;
     if matches!(action, Action::Stop { .. }) {
+        let pending = dir.join("worker.cleanup");
         if busy(&lock)? {
-            fs::write(stop, b"stop")?;
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
             while busy(&lock)? {
+                // A worker can still be starting and clearing an earlier stop.
+                if !stop.try_exists()? {
+                    match fs::File::create_new(&stop) {
+                        Ok(_) => {}
+                        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                        Err(err) => return Err(err.into()),
+                    }
+                }
                 ensure!(
                     std::time::Instant::now() < deadline,
-                    "worker stop timed out"
+                    "worker stop timed out. Check the original runtime and repeat worker stop {name}"
                 );
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
+        } else if pending.try_exists()? {
+            // Keep the lock until the adapter has checked the original key,
+            // endpoint and inventory. This operation does not start a Node.
+            supervise(&cmd)?;
+            ensure!(
+                cmd.arg("--cleanup").status()?.success(),
+                "worker cleanup failed. Restore the original runtime and repeat worker stop {name}"
+            );
         }
+        ensure!(
+            !pending.try_exists()?,
+            "worker cleanup incomplete. Restore the original runtime and repeat worker stop {name}"
+        );
         return Ok(());
     }
     lock.try_lock().context("worker is already running")?;
@@ -214,12 +251,7 @@ pub fn run(
             } else {
                 ensure!(cri.empty(), "CRI options require --engine cri");
             }
-            // A failed launcher must not leave a worker running after releasing
-            // its ownership lock. The child receives Ctrl+C directly.
-            ctrlc::set_handler(|| {})?;
-            std::mem::forget(crate::windows::supervise_descendants(
-                &profile::Profile::default(),
-            )?);
+            supervise(&cmd)?;
             cmd.args(budget.arguments())
                 .args(["--engine", engine.name()]);
             if stop.try_exists()? {
@@ -242,4 +274,33 @@ pub fn run(
     }
     ensure!(status?.success(), "worker operation failed");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_stop_preserves_pending_cleanup_if_worker_is_missing() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("peer");
+        crate::windows::create_private_dir(&dir)?;
+        fs::write(dir.join("worker.name"), "wk-lab")?;
+        let stop = || {
+            run(
+                Action::Stop {
+                    name: "wk-lab".into(),
+                },
+                Some(dir.clone()),
+                None,
+                root.path(),
+            )
+        };
+        stop()?;
+        let marker = dir.join("worker.cleanup");
+        fs::write(&marker, "pending")?;
+        assert!(stop().is_err());
+        assert_eq!(fs::read_to_string(&marker)?, "pending");
+        Ok(())
+    }
 }

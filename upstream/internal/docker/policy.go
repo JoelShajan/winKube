@@ -25,7 +25,14 @@ const policyKey = "io.winkube.policy"
 type guardState struct {
 	sync.Mutex
 	desired   map[string]network.Policy
-	installed map[string][]byte
+	installed map[string]installedFilter
+}
+
+// Docker can reuse a container ID after recreating its network namespace.
+// The old kernel rules no longer attest to the new namespace.
+type installedFilter struct {
+	sandbox, started string
+	data             []byte
 }
 
 func allow(ip, proto string, port int32) network.Rule {
@@ -120,7 +127,7 @@ func (d *dockerRuntime) syncFilters(ctx context.Context, plan network.Plan) erro
 	defer d.guards.Unlock()
 	d.guards.desired = effectivePolicies(plan, d.bridge.dns)
 	if d.guards.installed == nil {
-		d.guards.installed = map[string][]byte{}
+		d.guards.installed = map[string]installedFilter{}
 	}
 	var failures []error
 	for uid, id := range plan.Targets {
@@ -145,33 +152,16 @@ func (d *dockerRuntime) syncFilters(ctx context.Context, plan network.Plan) erro
 	return errors.Join(failures...)
 }
 
-func (d *dockerRuntime) ensureFilter(ctx context.Context, uid, id string) error {
+func (d *dockerRuntime) ensureFilter(parent context.Context, uid, id string) error {
 	policy := d.guards.desired[uid]
 	before := d.guards.installed[id]
-	if !policy.Isolated() && before == nil {
+	if !policy.Isolated() && before.data == nil {
 		return nil
 	}
 	data, err := json.Marshal(policy)
 	if err != nil || len(data) > 120<<10 {
 		return errors.New("network policy exceeds filter capacity")
 	}
-	if bytes.Equal(data, before) {
-		return nil
-	}
-	if err := d.applyFilter(ctx, uid, id, data); err != nil {
-		return err
-	}
-	if policy.Isolated() {
-		d.guards.installed[id] = data
-	} else {
-		delete(d.guards.installed, id)
-	}
-	return nil
-}
-
-// Run the bundled helper only in a verified, cluster-owned namespace.
-// It has no mount, host network, engine socket or application credentials.
-func (d *dockerRuntime) applyFilter(parent context.Context, uid, id string, data []byte) error {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	if len(id) != 64 || !safeID.MatchString(uid) {
@@ -180,7 +170,11 @@ func (d *dockerRuntime) applyFilter(parent context.Context, uid, id string, data
 	var target struct {
 		Config     struct{ Labels map[string]string }
 		HostConfig struct{ NetworkMode string }
-		State      struct{ Running bool }
+		State      struct {
+			Running   bool
+			StartedAt string
+		}
+		NetworkSettings struct{ SandboxID string }
 	}
 	if err := d.call(ctx, "GET", "/containers/"+id+"/json", nil, &target); err != nil {
 		return err
@@ -189,6 +183,24 @@ func (d *dockerRuntime) applyFilter(parent context.Context, uid, id string, data
 	if labels[ownerKey] != d.owner || (labels[podKey] != uid && labels[pauseKey] != uid) || target.HostConfig.NetworkMode != d.bridge.name || !target.State.Running {
 		return errors.New("refusing to modify an unowned or inactive network")
 	}
+	sandbox, started := target.NetworkSettings.SandboxID, target.State.StartedAt
+	if sandbox != "" && started != "" && sandbox == before.sandbox && started == before.started && bytes.Equal(data, before.data) {
+		return nil
+	}
+	// Clear the cache first. A failed or interrupted helper must run again.
+	delete(d.guards.installed, id)
+	if err := d.applyFilter(ctx, uid, id, data); err != nil {
+		return err
+	}
+	if policy.Isolated() {
+		d.guards.installed[id] = installedFilter{sandbox, started, data}
+	}
+	return nil
+}
+
+// Run the bundled helper only in a verified, cluster-owned namespace.
+// It has no mount, host network, engine socket or application credentials.
+func (d *dockerRuntime) applyFilter(ctx context.Context, uid, id string, data []byte) error {
 	body := map[string]any{
 		"Image": d.bridge.image, "Cmd": []string{"/netd", "policy", string(data)}, "User": "0:0",
 		"Labels": map[string]string{ownerKey: d.owner, policyKey: uid},

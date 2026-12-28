@@ -3,6 +3,7 @@
 package enrollment
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -41,6 +42,7 @@ type bundle struct {
 	Peer
 	Authority, Client, Server []byte
 	API, Proxy                []byte
+	RuntimeCA                 []byte `json:",omitempty"`
 	ServiceCIDR               string
 }
 
@@ -167,6 +169,22 @@ func issue(r request, p Peer, now time.Time) (bundle, error) {
 	return b, nil
 }
 
+// Require a single public CA certificate. Never export arbitrary file
+// contents in a public approval, even from the private state directory.
+func publicCA(data []byte) bool {
+	const header = "-----BEGIN CERTIFICATE-----"
+	data = bytes.TrimSpace(data)
+	if !bytes.HasPrefix(data, []byte(header)) || bytes.Count(data, []byte("-----BEGIN ")) != 1 {
+		return false
+	}
+	block, rest := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 {
+		return false
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	return err == nil && cert.IsCA
+}
+
 // Approve installs a dedicated public trust root. The ephemeral issuer key
 // never enters the approval file or the control-plane state directory.
 func Approve(p Peer, in, digest, out string) error {
@@ -194,6 +212,14 @@ func Approve(p Peer, in, digest, out string) error {
 	b.Proxy, err = os.ReadFile("pki/worker/ca.crt")
 	if err != nil {
 		return err
+	}
+	// Keep the original network identity across rotation of the API CA.
+	b.RuntimeCA, err = os.ReadFile("pki/runtime-owner.pem")
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if !publicCA(b.API) || !publicCA(b.Proxy) || (err == nil && !publicCA(b.RuntimeCA)) {
+		return errors.New("expected a public certificate for each authority")
 	}
 	cidr, err := os.ReadFile("pki/service-cidr")
 	if err != nil {
@@ -299,6 +325,9 @@ func Install(name, in, digest string) error {
 	if _, err = netip.ParsePrefix(b.ServiceCIDR); err != nil {
 		return err
 	}
+	if !publicCA(b.API) || !publicCA(b.Proxy) || (b.RuntimeCA != nil && !publicCA(b.RuntimeCA)) {
+		return errors.New("invalid public enrollment authority")
+	}
 	tmp, err := os.MkdirTemp(".", "join-")
 	if err != nil {
 		return err
@@ -310,6 +339,11 @@ func Install(name, in, digest string) error {
 	identity, err := json.Marshal(b.Peer)
 	if err != nil {
 		return err
+	}
+	if b.RuntimeCA != nil {
+		if err = save(filepath.Join(tmp, "runtime-owner.pem"), b.RuntimeCA); err != nil {
+			return err
+		}
 	}
 	for rel, data := range map[string][]byte{"worker/node.key": key, "worker/server.key": key, "worker/node.crt": b.Client, "worker/server.crt": b.Server, "worker/ca.crt": b.Proxy, "ca.crt": b.API, "service-cidr": []byte(b.ServiceCIDR), "identity.json": identity} {
 		if err = save(filepath.Join(tmp, rel), data); err != nil {

@@ -150,3 +150,41 @@ pub fn detach_stdio() -> Result<()> {
     }
     Ok(())
 }
+
+/// Decode certificate validity using Windows' X.509 parser. Validation of
+/// trust and peer identity remains the responsibility of the TLS clients.
+pub(crate) fn certificate_dates(
+    der: &[u8],
+) -> Result<(time::OffsetDateTime, time::OffsetDateTime)> {
+    use windows_sys::Win32::{
+        Foundation::FILETIME,
+        Security::Cryptography::{
+            CertCreateCertificateContext, CertFreeCertificateContext, X509_ASN_ENCODING,
+        },
+    };
+    fn to_time(stamp: FILETIME) -> Result<time::OffsetDateTime> {
+        let ticks = u64::from(stamp.dwHighDateTime) << 32 | u64::from(stamp.dwLowDateTime);
+        // FILETIME counts 100 ns ticks since 1601-01-01.
+        let seconds = i64::try_from(ticks / 10_000_000)? - 11_644_473_600;
+        Ok(time::OffsetDateTime::from_unix_timestamp(seconds)?)
+    }
+    // SAFETY: The slice remains valid during parsing. The API copies the
+    // DER data and returns either a complete context or a null pointer.
+    let cert = unsafe {
+        CertCreateCertificateContext(X509_ASN_ENCODING, der.as_ptr(), der.len().try_into()?)
+    };
+    if cert.is_null() {
+        return Err(io::Error::last_os_error().into());
+    }
+    // SAFETY: The context owns its decoded CERT_INFO. Copy both values
+    // before releasing the sole context reference.
+    let (begin, end) = unsafe {
+        let info = &*(*cert).pCertInfo;
+        (info.NotBefore, info.NotAfter)
+    };
+    // SAFETY: This successful create call owns one reference, released once.
+    if unsafe { CertFreeCertificateContext(cert) } == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok((to_time(begin)?, to_time(end)?))
+}

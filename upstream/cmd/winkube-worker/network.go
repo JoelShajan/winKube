@@ -45,9 +45,9 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	}
 	// Only controller-managed endpoints on approved peers can extend the
 	// forwarding table. Keep remote identities out of cleanup and local policy.
-	destinations := owned
+	destinations, participants := owned, owned
 	if w.verified != nil {
-		destinations = w.verified.endpoints(owned, w.network.cidr, slices.Items)
+		destinations, participants = w.verified.endpoints(owned, w.network.cidr, slices.Items)
 	}
 	plan := w.network.plan(svcs.Items, slices.Items, destinations)
 	plan.Targets = targets
@@ -70,7 +70,7 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 				inventory.namespaces[ns.Name] = ns.Labels
 			}
 			plan.Policies = inventory.compile(rules.Items)
-			plan.FilterServices(owned)
+			plan.FilterServices(participants)
 		}
 	}
 	for uid, addr := range owned {

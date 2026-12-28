@@ -10,6 +10,8 @@ kubectl top pods --containers
 
 Allow about 10 seconds for a new container to produce two readings. CPU is the average over the sample window. Memory is the estimated working set. Each local node reports the sum of its assigned application containers. Windows processes, the shared Docker VM and network helpers are outside that total. Use [winkube resources](scheduling.md) for scheduling reservations.
 
+The collector rejects samples older than 15 seconds or more than one second in the future. CPU and memory timestamps must be within five seconds of each other and advance between readings. The oldest contributing sample determines the reported timestamp. If a running Pod has incomplete readings or a restarting member, the worker withholds the affected totals. Check the runtime clock and wait for two fresh readings before diagnosing an autoscaling failure.
+
 ## Scale from one replica to three
 
 Use a lab with at least three free Pod slots, 300m of available CPU and 48 MiB of available memory. Check that the name `wk-scale` is free. Run the commands from the repository root or save [autoscaling.yaml](examples/autoscaling.yaml) and use its local path.

@@ -98,7 +98,7 @@ func TestHistoryRetentionAndIsolation(t *testing.T) {
 		req.SetPathValue(k, v)
 	}
 	out := httptest.NewRecorder()
-	w.logs(out, req)
+	w.serveLogs(out, req, r)
 	if out.Code != 200 || out.Body.String() != "partia" || fake.calls != 1 {
 		t.Fatal(out.Code, out.Body.String())
 	}

@@ -1,6 +1,6 @@
 # Stress and security review
 
-Run the full review at the end of 0.9.x. The [v0.9.2 report](candidate.md) records the smaller set of checks for the first public candidate. Keep sensitive findings private. This review has no separate version. Use the same signed-off commit and checksums for testing and publication. If a finding requires changes, issue a patch, retest the affected components and repeat the release checks. The repository owner decides when to release 1.0.0.
+Run the full review at the end of 0.9.x. The [v0.9.2 report](https://github.com/JoelShajan/winKube/blob/24c51189db025a205c002ec01cdd7b3dcbf124f1/docs/candidate.md) records the smaller set of checks for the first public candidate. Keep sensitive findings private. This review has no separate version. Use the same signed-off commit and checksums for testing and publication. If a finding requires changes, issue a patch, retest the affected components and repeat the release checks. The repository owner decides when to release 1.0.0.
 
 ## Test setup
 

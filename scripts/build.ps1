@@ -25,8 +25,22 @@ try {
         [Environment]::SetEnvironmentVariable($name, $settings[$name])
     }
     New-Item -ItemType Directory -Path $output -Force | Out-Null
-    cargo build --release --locked --target-dir target
+    $compiler = rustc --version --verbose
+    if ($LASTEXITCODE -or 'host: x86_64-pc-windows-msvc' -notin $compiler) { throw 'Use the Windows x64 MSVC Rust toolchain.' }
+    $cargo = cargo --version
+    if ($LASTEXITCODE) { throw 'Cannot check Cargo version.' }
+    # Compiler records include cached crates, build dependencies and procedural
+    # macros. The whole lockfile also includes inactive features and test tools.
+    $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    cargo build --release --locked --target-dir target --message-format=json-render-diagnostics |
+        ForEach-Object {
+            $record = $_ | ConvertFrom-Json -AsHashtable
+            if ($record.reason -eq 'compiler-artifact' -and $record.package_id -notlike 'path+*') {
+                [void]$ids.Add($record.package_id)
+            }
+        }
     if ($LASTEXITCODE) { throw 'Rust build failed.' }
+    if (!$ids.Count) { throw 'Cargo did not report any dependency artifacts.' }
 
     Set-Location -LiteralPath (Join-Path $root 'upstream')
     $packages = @(
@@ -53,6 +67,24 @@ try {
     # Go names the etcd server executable after the module directory.
     Move-Item -LiteralPath (Join-Path $output 'server.exe') -Destination (Join-Path $output 'etcd.exe') -Force
     Copy-Item -LiteralPath (Join-Path $root 'target/release/winkube.exe') -Destination $output -Force
+    # This sidecar belongs to the local build. Packaging checks it before
+    # writing dependency texts and toolchain versions to the public notice.
+    $inputs = [ordered]@{}
+    foreach ($name in 'Cargo.toml','Cargo.lock','upstream/go.mod','upstream/go.sum') {
+        $inputs[$name] = (Get-FileHash -LiteralPath (Join-Path $root $name)).Hash
+    }
+    $files = [ordered]@{}
+    foreach ($name in 'winkube.exe','winkube-worker.exe','winkube-netd','kubectl.exe','etcd.exe','kube-apiserver.exe','kube-controller-manager.exe','kube-scheduler.exe') {
+        $files[$name] = (Get-FileHash -LiteralPath (Join-Path $output $name)).Hash
+    }
+    [ordered]@{
+        rustc = $compiler
+        cargo = $cargo
+        crates = @($ids | Sort-Object -CaseSensitive)
+        go = $settings.GOTOOLCHAIN
+        inputs = $inputs
+        binaries = $files
+    } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$output/build-info.json" -Encoding utf8NoBOM
     Write-Host "Built $output"
 } finally {
     foreach ($name in $previous.Keys) {

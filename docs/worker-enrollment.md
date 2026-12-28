@@ -26,7 +26,8 @@ Before starting the control plane, inspect the lab identity and Service range. T
 
 ```powershell
 $pki = Join-Path $env:LOCALAPPDATA 'winKubeProfiles/lab-training/pki'
-$owner = (Get-FileHash "$pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
+$identity = if (Test-Path "$pki/runtime-owner.pem") { "$pki/runtime-owner.pem" } else { "$pki/ca.crt" }
+$owner = (Get-FileHash $identity).Hash.Substring(0,24).ToLowerInvariant()
 "Network name: winkube-$owner"
 "Network label: io.winkube.cluster=$owner"
 Get-Content "$pki/service-cidr"
@@ -88,6 +89,8 @@ winkube --cluster training down
 winkube --cluster training worker revoke wk-east
 winkube --cluster training up --engine docker
 ```
+
+If shutdown reports incomplete cleanup, keep the entire worker directory. Restore the original runtime endpoint and repeat `winkube worker stop wk-east` on that machine. The saved `worker.cleanup` record permits a local retry even after revocation or expiry. It requires the original credential files. A replacement identity cannot claim the old objects. A worker stopped abruptly before v0.9.4 has no such record.
 
 Remove the retired machine's network access separately. Revocation takes effect when the control plane restarts. It cannot stop processes on a disconnected host.
 

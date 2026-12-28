@@ -93,6 +93,10 @@ impl Lab {
     /// Checks the active API or the port bindings needed for the next startup.
     pub fn doctor(&self) -> Result<()> {
         let active = self.running()?;
+        if self.dir.try_exists()? {
+            crate::credentials::check(&self.dir.join("pki"))?;
+            crate::worker::active(&self.dir)?;
+        }
         self.preflight(!active)?;
         println!("Binaries: {}", self.bin.display());
         println!("State: {}", self.dir.display());
@@ -141,8 +145,21 @@ impl Lab {
         }
         Cluster::prepare(&self.dir)?;
         let _command = self.lock_command()?;
+        if start && !self.dir.join("pki").try_exists()? {
+            // Recover first use before the launcher creates its supervisor log.
+            drop(Cluster::open_at(
+                self.dir.clone(),
+                &self.profile.endpoint(),
+            )?);
+        }
         let active = self.running()?;
-        let mode = crate::worker::active(&self.dir);
+        // Stopping must remain possible when a session is unreadable. The
+        // subsequent cleanup still requires a valid provider record.
+        let mode = if start {
+            crate::worker::active(&self.dir)?
+        } else {
+            None
+        };
         let attach = start && self.backend.is_some() && mode != self.backend;
         if start
             && active
