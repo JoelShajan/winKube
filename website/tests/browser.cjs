@@ -8,8 +8,13 @@ async function check() {
   const root = path.resolve(__dirname, '../..');
   const site = process.argv[2] || path.join(root, 'website');
   const read = (name) => fs.readFileSync(path.join(root, name), 'utf8').replaceAll('\r', '');
-  const version = read('Cargo.toml').match(/^version = "([^"]+)"/m)[1];
+  // The release build can be newer than the published downloads. Keep site
+  // links on the last verified release until GitHub serves its replacement.
   const guide = read('README.md');
+  const version = guide.match(/\[Download v(\d+\.\d+\.\d+)\]/)[1];
+  const release = `https://github.com/JoelShajan/winKube/releases/tag/v${version}`;
+  assert.ok(guide.includes(`[Download v${version}](${release})`));
+  assert.ok(fs.existsSync(path.join(root, 'packaging/releases', `${version}.md`)));
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   try {
     const page = await browser.newPage();
@@ -32,6 +37,7 @@ async function check() {
     const image = fs.readFileSync(path.join(site, 'share.png'));
     assert.equal(image.readUInt32BE(16), 1280);
     assert.equal(image.readUInt32BE(20), 640);
+    assert.equal(await page.locator('.version').getAttribute('href'), release);
     const url = await page.locator('.primary').getAttribute('href');
     assert.equal(url, `https://github.com/JoelShajan/winKube/releases/download/v${version}/winKube-${version}-windows-x64-setup.exe`);
     assert.ok(guide.includes(url));

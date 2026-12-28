@@ -27,6 +27,7 @@ Use trusted images and test data in a local lab.
 | Rust and Go responsibilities | [Source guide](source.md) and [language decision](../DECISIONS.md#languages) |
 | Process boundaries and credentials | [Architecture](../ARCHITECTURE.md) |
 | Worker and provider integration | [Runtime contract](runtime.md) |
+| Run a separately enrolled worker | [Worker enrollment](worker-enrollment.md) |
 | Plan tests on separate machines | [Distributed acceptance plan](distributed-testing.md) |
 | Check the v0.9.2 test results and known limits | [Release candidate](candidate.md) |
 | Plan a full release review | [Stress and security review](preview-review.md) |

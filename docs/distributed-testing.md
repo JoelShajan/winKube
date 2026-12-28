@@ -1,6 +1,6 @@
 # Test plan for separate Windows hosts
 
-**Status.** This is an acceptance plan for a future distributed build. The local worker group uses loopback endpoints and one runtime. A local drain checks scheduling and orderly eviction. It cannot demonstrate recovery from a machine or network failure.
+**Status.** Separate-host support remains unverified. The [worker enrollment guide](worker-enrollment.md) describes the experimental commands. Use the same winKube build on both hosts. The loopback test runs independent processes with one Docker engine and cannot establish host-level isolation.
 
 ## Test environment
 
@@ -16,9 +16,9 @@ Two PCs suffice for a first test if A also runs one worker. Disconnect only the 
 
 ## Prerequisites
 
-- Add explicit enrollment for a single worker identity. Generate its private key on the joining host. Authenticate the control plane and verify the worker name before approving its certificate. Test expiration and revocation. Never copy an administrator key, a signing key or an entire lab directory to a worker.
-- Implement authenticated [control-plane and node communication](https://kubernetes.io/docs/concepts/architecture/control-plane-node-communication/). Keep etcd and local runtime sockets private. Restrict network access to the designated lab. Check the serving certificate against the endpoint used by the API proxy.
-- Give each host a disjoint Pod address range. Verify routing between those ranges. Distribute Service membership and DNS updates to each host. Restrict runtime inventory and cleanup to the local machine.
+- Enroll one worker identity per host. Generate its private key on the joining host. Authenticate the control plane and verify the worker name before approving its certificate. Test expiration and revocation. Never copy an administrator key, a signing key or an entire lab directory to a worker.
+- Check authenticated [control-plane and node communication](https://kubernetes.io/docs/concepts/architecture/control-plane-node-communication/). Keep etcd and local runtime sockets private. Restrict network access to the designated lab. Check the serving certificate against the endpoint used by the API proxy.
+- Require disjoint Pod addresses across hosts and verify the runtime IP allocation policy. Verify routing between those ranges. Distribute Service membership and DNS updates to each host. Restrict runtime inventory and cleanup to the local machine.
 - Use an independent heartbeat per host. Report each host's own capacity. Bind local disks to their owner with volume node affinity. Require storage that supports movement and prevents simultaneous writers before testing a stateful failover.
 
 ## Acceptance checks

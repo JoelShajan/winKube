@@ -76,6 +76,16 @@ The [lifecycle commands](src/nodes.rs) use kubectl and the existing lab credenti
 
 All logical nodes share a host and worker process. A distributed cluster requires independent agents and a different network and storage design. See [separate-host verification](docs/distributed-testing.md).
 
+## Enrolled workers
+
+The [host commands](src/hosts.rs) use the same installation on both PCs. The joining PC creates its key in a private directory. The control plane checks the request against an explicit Node name, IPv4 address and SHA-256 fingerprint. An ephemeral per-enrollment issuer signs the Node client and serving certificates. Its private key is discarded. The operator accepts the public response on the joining PC using a second fingerprint.
+
+Enrollment and revocation require a stopped control plane. The supervisor rebuilds the API client and worker server trust bundles on startup. A lab without approvals has no enrollment listener. For a lab with an approved peer, the [gateway](upstream/internal/enrollment/gateway.go) accepts mutual TLS at the configured address. It checks the client certificate against the address assignment. It forwards only to this lab's loopback API. The inner Kubernetes TLS session preserves Node authorization and NodeRestriction. Neither etcd nor the runtime socket is forwarded.
+
+Each worker uses the [upstream Lease controller](upstream/cmd/winkube-worker/lease.go) and kubelet's Node owner-reference helper. The Lease records liveness separately from the capacity and Ready updates. Kubernetes handles the transition to Unknown when heartbeats stop. Each joined process publishes its own Node status, capacity and stream endpoint. The worker authenticates before opening the runtime. Its client certificate fingerprint scopes container ownership, so replacing a credential cannot transfer cleanup rights. The worker process belongs to the joining CLI's Windows job. Its lifetime is independent of the control-plane supervisor.
+
+For Docker, the coordinating worker runs the Service and DNS helpers. The [peer inventory](upstream/cmd/winkube-worker/peers.go) uses authenticated worker endpoints and expires stale addresses. The coordinator checks EndpointSlice membership against the remote Pod UID and address. Remote addresses never become local cleanup targets. Docker membership requires a shared network. External CRI providers supply their own networking. See the [acceptance plan](docs/distributed-testing.md) for the limits of the single-PC test.
+
 ## Node resources and scheduling
 
 A worker provider implements [capacity discovery](upstream/internal/contract/provider.go). The Docker adapter reads CPU and memory from the local engine. The [worker](upstream/cmd/winkube-worker/capacity.go) splits the provider pool across configured nodes, applies optional per-node ceilings and publishes Node capacity and allocatable resources through a status update. This preserves labels, taints and the cordon setting. The worker refreshes capacity with its heartbeat. A failure after registration marks the node NotReady, sets allocatable values to zero and suspends new admissions until recovery.

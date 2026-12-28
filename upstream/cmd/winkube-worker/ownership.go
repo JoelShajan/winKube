@@ -28,7 +28,7 @@ func (g *workerGroup) observe(ctx context.Context) ([]nodeView, map[string]*v1.P
 	all := map[string]*v1.Pod{}
 	owner := map[string]int{}
 	for i, w := range g.nodes {
-		name := w.id.name()
+		name := w.name()
 		list, err := w.client.Pods("").List(ctx, meta.ListOptions{FieldSelector: "spec.nodeName=" + name})
 		if err != nil {
 			return nil, nil, fmt.Errorf("list pods for %s: %w", name, err)
@@ -128,6 +128,14 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 				}
 			}
 		}
+	}
+	if primary.peer != nil && primary.sharedDNS != "" {
+		addresses := map[string]memberAddress{}
+		for uid, ip := range owned {
+			pod := pods[uid]
+			addresses[uid] = memberAddress{pod.Namespace, pod.Name, ip}
+		}
+		primary.published.Store(&snapshot{at: time.Now(), addresses: addresses})
 	}
 	networkErr := primary.syncNetwork(ctx, owned, pods, targets)
 	if g.unmanaged != nil {

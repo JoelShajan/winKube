@@ -81,7 +81,7 @@ impl CriConfig {
         Ok(())
     }
 
-    fn arguments(&self) -> Result<Vec<String>> {
+    pub(crate) fn arguments(&self) -> Result<Vec<String>> {
         let endpoint = self
             .cri_endpoint
             .as_deref()

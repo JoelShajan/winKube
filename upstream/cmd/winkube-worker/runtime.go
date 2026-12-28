@@ -51,11 +51,15 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	client := w.backend.Runtime
 	cfg := plan.config
 	cfg.Labels[contract.Cluster] = w.owner
-	cfg.Labels[contract.Node] = w.id.name()
-	plan.sandbox.Labels[contract.Node] = w.id.name()
+	cfg.Labels[contract.Node] = w.name()
+	plan.sandbox.Labels[contract.Node] = w.name()
 	plan.sandbox.Labels[contract.Cluster] = w.owner
-	if w.network != nil && p.Spec.DNSPolicy != v1.DNSDefault {
-		plan.sandbox.DnsConfig = &cri.DNSConfig{Servers: []string{w.network.dns}, Searches: []string{p.Namespace + ".svc." + network.Domain, "svc." + network.Domain, network.Domain}, Options: []string{"ndots:5"}}
+	dns := w.sharedDNS
+	if w.network != nil {
+		dns = w.network.dns
+	}
+	if dns != "" && p.Spec.DNSPolicy != v1.DNSDefault {
+		plan.sandbox.DnsConfig = &cri.DNSConfig{Servers: []string{dns}, Searches: []string{p.Namespace + ".svc." + network.Domain, "svc." + network.Domain, network.Domain}, Options: []string{"ndots:5"}}
 	}
 	ref := cfg.Image
 	available := false

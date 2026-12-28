@@ -1,6 +1,6 @@
 // Command winkube-worker reconciles Pods assigned to local Kubernetes Nodes.
 // It translates Pod specs into CRI requests and serves authenticated kubelet
-// endpoints on loopback. Each worker uses its own Node credentials.
+// endpoints on loopback or the enrolled worker address. Each worker uses its own Node credentials.
 package main
 
 import (
@@ -22,12 +22,17 @@ import (
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/docker"
+	"github.com/JoelShajan/winKube/internal/enrollment"
 	"github.com/JoelShajan/winKube/internal/external"
 	"github.com/JoelShajan/winKube/internal/network"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	discoveryclient "k8s.io/client-go/kubernetes/typed/discovery/v1"
 	policyclient "k8s.io/client-go/kubernetes/typed/networking/v1"
+	"k8s.io/client-go/rest"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+	"net/http"
 )
 
 func main() {
@@ -50,7 +55,33 @@ func main() {
 	flag.StringVar(&config.Endpoint, "cri-endpoint", "", "local CRI v1 runtime pipe")
 	flag.StringVar(&config.ImageEndpoint, "cri-image-endpoint", "", "optional image service pipe")
 	flag.StringVar(&config.Handler, "cri-handler", "", "optional runtime handler")
+	peerName := flag.String("peer-name", "", "enrolled worker name")
+	verb := flag.String("enroll", "", "offline enrollment operation")
+	address := flag.String("peer-address", "", "IPv4 worker address")
+	gateway := flag.String("gateway", "", "approved API gateway endpoint")
+	in := flag.String("file", "", "public enrollment file")
+	digest := flag.String("sha256", "", "expected SHA-256 of public enrollment file")
+	out := flag.String("out", "", "output enrollment file")
 	flag.Parse()
+	if *verb != "" {
+		var err error
+		switch *verb {
+		case "request":
+			err = enrollment.Request(*peerName, *address, *out)
+		case "approve":
+			err = enrollment.Approve(enrollment.Peer{Name: *peerName, Address: *address, Gateway: *gateway}, *in, *digest, *out)
+		case "revoke":
+			err = enrollment.Revoke(*peerName)
+		case "join":
+			err = enrollment.Install(*peerName, *in, *digest)
+		default:
+			err = errors.New("unknown enrollment operation")
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	config.Capacity = contract.Capacity{CPUMillis: int64(budget.cpu), MemoryBytes: int64(budget.memory) << 20, MaxPods: int64(budget.pods)}
 	if *count < 1 || *count >= 1<<24-1 {
 		log.Fatal("worker count must be positive and fit the loopback address space")
@@ -70,12 +101,12 @@ func main() {
 		}
 		return
 	}
-	if err := run(*api, *engine, *check, *clean, *size, budget, *count, config, *features); err != nil {
+	if err := run(*api, *engine, *check, *clean, *size, budget, *count, config, *features, *peerName); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count int, config external.Config, features bool) error {
+func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count int, config external.Config, features bool, peerName string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var owner string
@@ -86,6 +117,51 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		}
 		owner = fmt.Sprintf("%x", sha256.Sum256(ca))[:24]
 	}
+	var clientConfig *rest.Config
+	var peer *enrollment.Peer
+	var peers []enrollment.Peer
+	networkOwner := owner
+	if peerName != "" {
+		identity, err := enrollment.Identity(peerName)
+		if err != nil {
+			return err
+		}
+		if count != 1 || features || check || clean {
+			return errors.New("use one independent worker per host")
+		}
+		peer = &identity
+		api = "https://" + peer.Gateway
+		// A re-enrolled name must never reuse a previous owner's runtime objects.
+		clientPEM, err := os.ReadFile("pki/worker/node.crt")
+		if err != nil {
+			return err
+		}
+		owner = fmt.Sprintf("%x", sha256.Sum256(clientPEM))[:24]
+		clientConfig = nodeID(0).config(api)
+		clientConfig.ServerName = "127.0.0.1"
+		clientConfig.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+		clientConfig.Dial, err = peer.Dialer()
+		if err != nil {
+			return err
+		}
+		// Authenticate before provider operations, including deferred cleanup.
+		auth, err := core.NewForConfig(clientConfig)
+		if err != nil {
+			return err
+		}
+		if _, err = auth.Nodes().Get(ctx, peer.Name, meta.GetOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return errors.New("worker authentication failed: check enrollment and gateway availability")
+		}
+	} else if !clean && !check && !features {
+		endpoint, err := url.Parse(api)
+		if err != nil {
+			return err
+		}
+		peers, err = enrollment.Serve(ctx, endpoint.Host)
+		if err != nil {
+			return err
+		}
+	}
 	initCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	var backend *contract.Provider
@@ -94,7 +170,11 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	case "cri":
 		backend, err = external.New(initCtx, config, owner, clean)
 	case "docker":
-		backend, err = docker.New(initCtx, owner, logMiB)
+		if peer == nil {
+			backend, err = docker.New(initCtx, owner, logMiB)
+		} else {
+			backend, err = docker.NewJoined(initCtx, owner, networkOwner, logMiB, netip.MustParseAddr(peer.Address).IsLoopback())
+		}
 	default:
 		return errors.New("unknown worker runtime")
 	}
@@ -133,7 +213,7 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	if features {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"provider": engine, "cri": "v1", "runtime": info.RuntimeName, "features": backend.Capabilities(), "capacitySource": "profile"})
 	}
-	w := worker{budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
+	w := worker{peer: peer, budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
 	w.history, err = openHistory("pod-logs", logMiB<<20)
 	if err != nil {
 		return err
@@ -143,17 +223,18 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		return w.cleanup(initCtx)
 	}
 
-	clientConfig := w.id.config(api)
-	w.client, err = core.NewForConfig(clientConfig)
-	if err != nil {
+	if clientConfig == nil {
+		clientConfig = w.id.config(api)
+	}
+	if err = w.connectNode(ctx, clientConfig); err != nil {
 		return err
 	}
-	if backend.Capabilities().PersistentVolumes {
+	if peer == nil && backend.Capabilities().PersistentVolumes {
 		storage, ok := backend.Extensions.(contract.PersistentStorage)
 		if !ok {
 			return errors.New("missing provider storage operations")
 		}
-		controller, err := newProvisioner(clientConfig, storage)
+		controller, err := newProvisioner(clientConfig, storage, count)
 		if err != nil {
 			return err
 		}
@@ -190,7 +271,17 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		if err != nil {
 			return fmt.Errorf("open network: %w", err)
 		}
-		w.network = &networking{policies: policies.NetworkPolicies(""), provider: provider, discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
+		if peer != nil {
+			w.sharedDNS = dns
+		} else {
+			w.network = &networking{policies: policies.NetworkPolicies(""), provider: provider, discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
+		}
+	}
+	if len(peers) > 0 && w.network != nil {
+		w.verified, err = watchPeers(ctx, peers)
+		if err != nil {
+			return err
+		}
 	}
 	group := &workerGroup{nodes: []*worker{&w}}
 	if w.network == nil {
@@ -206,12 +297,11 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	}()
 	for index := 1; index < count; index++ {
 		id := nodeID(index)
-		client, err := core.NewForConfig(id.config(api))
-		if err != nil {
+		local := &worker{id: id, budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}, network: w.network, history: w.history}
+		if err = local.connectNode(ctx, id.config(api)); err != nil {
 			return err
 		}
-		group.nodes = append(group.nodes, &worker{id: id, client: client, budget: budget, owner: owner, lifetime: ctx, backend: backend,
-			engine: info.RuntimeName, slots: map[string]*podSlot{}, network: w.network, history: w.history})
+		group.nodes = append(group.nodes, local)
 	}
 	return group.serve(ctx)
 }

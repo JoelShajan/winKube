@@ -156,7 +156,10 @@ impl Supervisor {
                 if let Some(engine) = self.lab.backend
                     && self.children.len() == ALL.len()
                 {
-                    if !probe.worker_access(engine == crate::worker::Backend::Docker)? {
+                    if !probe.worker_access(
+                        engine == crate::worker::Backend::Docker,
+                        &crate::credentials::enrolled(&self.lab.dir.join("pki"))?,
+                    )? {
                         continue;
                     }
                     let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
@@ -257,6 +260,11 @@ pub fn run(lab: Lab) -> Result<()> {
         let _ = send.send(());
     })?;
     let cluster = Cluster::open(lab.dir.clone())?;
+    if let Some(saved) = crate::worker::active(&lab.dir)
+        && (Some(saved) != lab.backend || saved == crate::worker::Backend::Cri)
+    {
+        lab.cleanup_runtime()?;
+    }
     if let Some(engine) = lab.backend {
         lab.worker_command(engine, "--check")?;
         crate::credentials::worker_group(&lab.dir.join("pki"), lab.profile.node.count())?;

@@ -44,10 +44,16 @@ The API server authorizes reads of `pods` and `nodes` in `metrics.k8s.io`. The m
 - Application logs can contain secrets. Treat the private `pod-logs` directory and optional `audit.log` as sensitive. Review [diagnostics and retention](logging.md) before sharing a report.
 - Verify downloads against the release checksums. The Windows preview packages are unsigned.
 
-## External runtime trust
+## Enrolled worker trust
 
-The [external client](external-cri.md) sends image pull credentials and Pod configuration to a service you select. Use only a trusted service with a restricted pipe ACL. Windows pipe ownership checks do not verify which program serves the pipe. A process under the same account is inside the trust boundary.
+Enrollment is optional. Keep the API server and etcd on loopback. Only an explicit [worker approval](worker-enrollment.md) enables the additional mutual TLS gateway. The gateway checks the source address and enrolled client certificate before forwarding the inner API TLS connection. Restrict both machines to a private lab network.
 
-The client restricts connections to local named pipes and uses anonymous impersonation. It suppresses gRPC error bodies. It opens logs by a generated name inside the private `cri-logs` directory. Protect that directory as you protect `pod-logs`. The runtime must enforce security settings and manage its network. Use Docker if your application requires NetworkPolicy.
+Stop and drain a retiring worker before replacing its credentials. Kubernetes [assumes continuity when a Node name is reused](https://kubernetes.io/docs/concepts/architecture/nodes/#node-name-uniqueness). A replacement gets a new runtime owner ID. Remove the old host's workload network access separately. A stopped or disconnected process cannot be fenced through API permissions alone.
+
+## Local runtime pipes
+
+The Docker adapter and [external CRI client](external-cri.md) send image pull credentials and Pod configuration to the selected local service. Both check the owner on each connection. The owner must be the current user, LocalSystem or the built-in Administrators group. Both request anonymous impersonation. Use only a trusted service with a restricted pipe ACL. Windows pipe ownership checks do not verify which program serves the pipe. A process under the same account is inside the trust boundary.
+
+The external CRI client suppresses gRPC error bodies. It opens logs by a generated name inside the private `cri-logs` directory. Protect that directory as you protect `pod-logs`. The runtime must enforce security settings and manage its network. Use Docker if your application requires NetworkPolicy.
 
 See [Contributing](../CONTRIBUTING.md) for the test commands. The checks use disposable labs on a Windows host with Docker Desktop.

@@ -26,7 +26,13 @@ type bridge struct {
 	configs          map[string][]byte
 }
 
-func (d *dockerRuntime) netName() string   { return "winkube-" + d.owner }
+func (d *dockerRuntime) networkOwner() string {
+	if d.sharedOwner != "" {
+		return d.sharedOwner
+	}
+	return d.owner
+}
+func (d *dockerRuntime) netName() string   { return "winkube-" + d.networkOwner() }
 func (d *dockerRuntime) imageName() string { return "winkube-netd-" + d.owner + ":local" }
 
 // Allocate Pods from a disjoint /25 in the upper half of the bridge.
@@ -124,15 +130,17 @@ func (d *dockerRuntime) loadHelper(ctx context.Context) (string, error) {
 }
 
 type networkInfo struct {
-	ID     string
-	Labels map[string]string
-	IPAM   struct{ Config []struct{ Subnet string } }
+	Driver     string
+	Attachable bool
+	ID         string
+	Labels     map[string]string
+	IPAM       struct{ Config []struct{ Subnet string } }
 }
 
 func (d *dockerRuntime) inspectBridge(ctx context.Context) (networkInfo, error) {
 	var info networkInfo
 	err := d.call(ctx, "GET", "/networks/"+d.netName(), nil, &info)
-	if err == nil && info.Labels[ownerKey] != d.owner {
+	if err == nil && info.Labels[ownerKey] != d.networkOwner() {
 		return info, errors.New("unexpected bridge owner")
 	}
 	return info, err
@@ -148,6 +156,14 @@ func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, e
 		return "", err
 	}
 	m, err := d.inspectBridge(ctx)
+	if d.sharedOwner != "" {
+		if err != nil {
+			return "", errors.New("approved lab network unavailable on this worker")
+		}
+		if !d.sameHost && (m.Driver != "overlay" || !m.Attachable) {
+			return "", errors.New("remote Docker worker requires an operator-managed attachable overlay")
+		}
+	}
 	if errors.Is(err, errMissing) {
 		request := map[string]any{"Name": d.netName(), "Driver": "bridge", "Labels": map[string]string{ownerKey: d.owner},
 			"IPAM": map[string]any{"Driver": "default", "Config": []any{map[string]string{"Subnet": subnet, "Gateway": gateway, "IPRange": pool}}}}
@@ -338,8 +354,10 @@ func (d *dockerRuntime) CloseNetwork(ctx context.Context) error {
 		}
 	}
 	if m, err := d.inspectBridge(ctx); err == nil {
-		if err = d.call(ctx, "DELETE", "/networks/"+m.ID, nil, nil); err != nil {
-			return err
+		if d.sharedOwner == "" && m.Driver == "bridge" {
+			if err = d.call(ctx, "DELETE", "/networks/"+m.ID, nil, nil); err != nil {
+				return err
+			}
 		}
 	} else if !errors.Is(err, errMissing) {
 		return err

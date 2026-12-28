@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
-	"github.com/Microsoft/go-winio"
+	"github.com/JoelShajan/winKube/internal/runtimepipe"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -30,9 +30,11 @@ const (
 )
 
 type dockerRuntime struct {
-	guards guardState
-	logMiB int
-	bridge *bridge
+	sharedOwner string
+	sameHost    bool
+	guards      guardState
+	logMiB      int
+	bridge      *bridge
 	cri.UnimplementedRuntimeServiceServer
 	cri.UnimplementedImageServiceServer
 	mu        sync.Mutex
@@ -53,6 +55,12 @@ type dockerRuntime struct {
 // Only a local named pipe can serve ports on this Windows host. Never
 // fall back to a network endpoint. The caller must close the provider.
 func New(ctx context.Context, owner string, logMiB int) (*contract.Provider, error) {
+	return NewJoined(ctx, owner, "", logMiB, false)
+}
+
+// NewJoined separates workload ownership from network membership. Only
+// the coordinating host can manage the shared DNS and Service frontends.
+func NewJoined(ctx context.Context, owner, shared string, logMiB int, sameHost bool) (*contract.Provider, error) {
 	endpoint := os.Getenv("DOCKER_HOST")
 	if endpoint == "" || os.Getenv("DOCKER_CONTEXT") != "" {
 		out, err := exec.CommandContext(ctx, "docker.exe", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").Output()
@@ -61,20 +69,20 @@ func New(ctx context.Context, owner string, logMiB int) (*contract.Provider, err
 		}
 		endpoint = strings.TrimSpace(string(out))
 	}
-	pipe, ok := strings.CutPrefix(endpoint, "npipe:////./pipe/")
-	if !ok || pipe == "" || strings.ContainsAny(pipe, "/\\") {
+	pipe, err := runtimepipe.Path(endpoint)
+	if err != nil {
 		return nil, errors.New("select a local Docker named-pipe context")
 	}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return winio.DialPipeContext(ctx, "\\\\.\\pipe\\"+pipe)
+			return runtimepipe.Dial(ctx, pipe)
 		},
 		ResponseHeaderTimeout: 2 * time.Minute,
 	}
 	if logMiB < 1 || logMiB > 256 {
 		return nil, errors.New("log size out of range")
 	}
-	d := &dockerRuntime{logMiB: logMiB, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
+	d := &dockerRuntime{sharedOwner: shared, sameHost: sameHost, logMiB: logMiB, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
 	return contract.Local(d, d, d)
 }
 
@@ -145,7 +153,17 @@ func (d *dockerRuntime) Check(ctx context.Context) error {
 }
 
 // Capabilities reports the operations implemented by this adapter.
-func (d *dockerRuntime) Capabilities() contract.Features { return Features() }
+func (d *dockerRuntime) Capabilities() contract.Features {
+	f := Features()
+	if d.sharedOwner != "" {
+		f.TCP = false
+		f.PersistentVolumes = false
+		f.MultiNode = false
+		f.ResourceMetrics = false
+		f.NetworkPolicy = false
+	}
+	return f
+}
 
 // Features describes the adapter, independent of daemon availability.
 func Features() contract.Features {

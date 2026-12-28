@@ -64,7 +64,7 @@ func (g *workerGroup) heartbeat(ctx context.Context) error {
 		}
 		// The node controller may add a taint between registration and the
 		// first status update. Refetch before retrying.
-		_, statErr := os.Stat(w.id.name() + ".stopped")
+		_, statErr := os.Stat(w.name() + ".stopped")
 		maintenance := !os.IsNotExist(statErr)
 		if statErr != nil && maintenance {
 			failures = append(failures, statErr)
@@ -73,7 +73,7 @@ func (g *workerGroup) heartbeat(ctx context.Context) error {
 			return w.publish(ctx, capacity, allocatable, err, maintenance)
 		})
 		if update != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", w.id.name(), update))
+			failures = append(failures, fmt.Errorf("%s: %w", w.name(), update))
 		}
 	}
 	return errors.Join(failures...)
@@ -86,17 +86,24 @@ func (g *workerGroup) serve(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		listener, err := net.Listen("tcp4", w.id.address()+":0")
+		endpoint := w.address() + ":0"
+		if w.peer != nil {
+			endpoint = w.peer.Endpoint()
+		}
+		listener, err := net.Listen("tcp4", endpoint)
 		if err != nil {
 			return err
 		}
-		w.events = startEvents(ctx, w.client, w.id.name())
+		w.events = startEvents(ctx, w.client, w.name())
 		w.port = int32(listener.Addr().(*net.TCPAddr).Port)
 		g.servers = append(g.servers, server)
 		go func() { fail <- server.ServeTLS(listener, w.id.keys()+"/server.crt", w.id.keys()+"/server.key") }()
 	}
 	if err := g.heartbeat(ctx); err != nil {
 		return err
+	}
+	for _, w := range g.nodes {
+		go w.lease.Run(ctx)
 	}
 	port, err := g.startMetrics(ctx, fail)
 	if err != nil {
@@ -142,6 +149,11 @@ func (g *workerGroup) serve(ctx context.Context) error {
 		case err := <-fail:
 			return err
 		case <-tick.C:
+			if g.nodes[0].peer != nil {
+				if _, err := os.Stat("worker.stop"); err == nil {
+					return nil
+				}
+			}
 			pass, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			err := g.reconcile(pass)
 			cancel()

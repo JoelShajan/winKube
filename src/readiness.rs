@@ -89,7 +89,11 @@ impl Probe {
 
     /// Grants read access to policy data. Only the local extensions need Service
     /// discovery and volume provisioning. Node credentials govern Pod writes.
-    pub fn worker_access(&self, local_extensions: bool) -> Result<bool> {
+    pub fn worker_access(
+        &self,
+        local_extensions: bool,
+        peers: &[crate::credentials::Peer],
+    ) -> Result<bool> {
         const BASE: &str = "/apis/rbac.authorization.k8s.io/v1";
         let storage = serde_json::json!({
             "apiVersion":"storage.k8s.io/v1","kind":"StorageClass",
@@ -158,8 +162,15 @@ impl Probe {
         policy_binding["roleRef"]["name"] = serde_json::json!("winkube-policy-reader");
         let mut grants = vec![
             ("clusterroles", policy),
-            ("clusterrolebindings", policy_binding),
+            ("clusterrolebindings", policy_binding.clone()),
         ];
+        for peer in peers {
+            let mut grant = policy_binding.clone();
+            grant["metadata"]["name"] =
+                serde_json::json!(format!("winkube-policy-reader-{}", peer.name));
+            grant["subjects"][0]["name"] = serde_json::json!(format!("system:node:{}", peer.name));
+            grants.push(("clusterrolebindings", grant));
+        }
         if local_extensions {
             grants.extend([
                 ("clusterroles", role),

@@ -12,7 +12,7 @@ import (
 
 func (g *workerGroup) startMetrics(ctx context.Context, fail chan<- error) (int, error) {
 	backend := g.nodes[0].backend
-	if !backend.Capabilities().ResourceMetrics {
+	if g.nodes[0].peer != nil || !backend.Capabilities().ResourceMetrics {
 		return 0, nil
 	}
 	g.metrics = metrics.New(backend.Runtime)
@@ -44,7 +44,7 @@ func (g *workerGroup) metricsInventory(views []nodeView) metrics.Inventory {
 			if p.DeletionTimestamp != nil || finished(p) {
 				continue
 			}
-			pod := metrics.Pod{Metadata: meta.ObjectMeta{Namespace: p.Namespace, Name: p.Name, UID: p.UID, Labels: maps.Clone(p.Labels)}, Node: w.id.name()}
+			pod := metrics.Pod{Metadata: meta.ObjectMeta{Namespace: p.Namespace, Name: p.Name, UID: p.UID, Labels: maps.Clone(p.Labels)}, Node: w.name()}
 			for _, item := range p.Spec.Containers {
 				c := views[i].live[uid][item.Name]
 				if c != nil && c.State == cri.ContainerState_CONTAINER_RUNNING {

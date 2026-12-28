@@ -15,6 +15,7 @@ The Rust launcher starts the cluster. The optional Go worker watches assigned Po
 | Change Pod behavior | [Worker](../upstream/cmd/winkube-worker) | [Workloads](../scripts/test-workloads.ps1) and [Pod lifecycle](../scripts/test-pods.ps1) |
 | Change a provider operation | [CRI boundary](../upstream/internal/contract/provider.go) and [Docker adapter](../upstream/internal/docker) | [Worker contract tests](../upstream/cmd/winkube-worker/worker_test.go) |
 | Connect an external runtime | [CRI client](../upstream/internal/external) and [log reader](../upstream/internal/crilog) | [Named pipe test](../scripts/test-cri.ps1) |
+| Work on enrollment | [Host CLI](../src/hosts.rs), [issuer and gateway](../upstream/internal/enrollment) and [Node leases](../upstream/cmd/winkube-worker/lease.go) | [Independent worker test](../scripts/test-join.ps1) |
 | Change Pod isolation | [Policy compiler](../upstream/cmd/winkube-worker/policy.go), [network rules](../upstream/internal/network/policy.go) and [Docker filters](../upstream/internal/docker/policy.go) | [Policy tests](../scripts/test-policy.ps1) |
 | Change Service routing | [Network plan](../upstream/internal/network) and [Linux helper](../upstream/cmd/winkube-netd) | [Network isolation](../scripts/test-network.ps1) |
 | Change the installer | [Rust bootstrapper](../packaging/setup.rs) and [PowerShell installer](../packaging/install.ps1) | [Upgrade and rollback](../scripts/test-installer.ps1) |
@@ -33,12 +34,12 @@ For an operator walkthrough, see [logs and events](logging.md).
 
 Run `cargo doc --locked --no-deps --document-private-items --open` from the repository root. For the Go packages, change to `upstream` and run `go doc ./internal/contract` or `go doc ./internal/network`. See [code documentation](../CONTRIBUTING.md#code-documentation) before editing an interface.
 
-## Source size in v0.9.2
+## Source size in v0.9.3
 
 | Language | Files | Source lines | Share |
 |---|---:|---:|---:|
-| Go | 77 | 9,054 | 74.7% |
-| Rust | 18 | 3,071 | 25.3% |
+| Go | 86 | 10,148 | 75.1% |
+| Rust | 19 | 3,362 | 24.9% |
 
 The count includes tests and the Rust installer. It excludes blank lines and lines that start with `//` after indentation. The comparison covers only Go and Rust files in this repository. Upstream dependencies, PowerShell scripts and website assets are outside the count. Source size does not measure execution time or memory use.
 

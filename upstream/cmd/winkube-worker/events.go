@@ -59,7 +59,7 @@ func (w *worker) event(p *v1.Pod, c v1.Container, attempt uint32, kind, reason, 
 	if kind == v1.EventTypeWarning {
 		level = slog.LevelWarn
 	}
-	slog.Log(context.Background(), level, message, "node", w.id.name(), "reason", reason, "namespace", p.Namespace, "pod", p.Name, "uid", string(p.UID), "container", c.Name, "attempt", attempt)
+	slog.Log(context.Background(), level, message, "node", w.name(), "reason", reason, "namespace", p.Namespace, "pod", p.Name, "uid", string(p.UID), "container", c.Name, "attempt", attempt)
 }
 
 func (w *worker) startFailed(p *v1.Pod, c v1.Container, attempt uint32, f *failure) {

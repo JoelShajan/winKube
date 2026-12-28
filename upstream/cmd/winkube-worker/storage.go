@@ -31,12 +31,13 @@ const (
 // Only this client can create persistent volumes. Pod reads use the node
 // credential so the Node authorizer can check the assignment.
 type provisioner struct {
+	nodes   int
 	api     core.CoreV1Interface
 	classes storageclient.StorageClassInterface
 	backend contract.PersistentStorage
 }
 
-func newProvisioner(node *rest.Config, backend contract.PersistentStorage) (*provisioner, error) {
+func newProvisioner(node *rest.Config, backend contract.PersistentStorage, count int) (*provisioner, error) {
 	cfg := rest.CopyConfig(node)
 	cfg.CertFile = "pki/provisioner/client.crt"
 	cfg.KeyFile = "pki/provisioner/client.key"
@@ -48,7 +49,7 @@ func newProvisioner(node *rest.Config, backend contract.PersistentStorage) (*pro
 	if err != nil {
 		return nil, err
 	}
-	return &provisioner{api, sc.StorageClasses(), backend}, nil
+	return &provisioner{count, api, sc.StorageClasses(), backend}, nil
 }
 
 func (p *provisioner) run(ctx context.Context) {
@@ -159,6 +160,15 @@ func (p *provisioner) reconcile(ctx context.Context) error {
 			continue
 		}
 		v := localPV(&c, policy)
+		// All logical nodes on this PC share the engine's local storage.
+		// Never reschedule an owned disk onto a separately enrolled machine.
+		if p.nodes > 0 {
+			affinity := &v1.NodeSelector{}
+			for i := 0; i < p.nodes; i++ {
+				affinity.NodeSelectorTerms = append(affinity.NodeSelectorTerms, v1.NodeSelectorTerm{MatchFields: []v1.NodeSelectorRequirement{{Key: "metadata.name", Operator: v1.NodeSelectorOpIn, Values: []string{nodeID(i).name()}}}})
+			}
+			v.Spec.NodeAffinity = &v1.VolumeNodeAffinity{Required: affinity}
+		}
 		if existing[v.Name] {
 			continue
 		}

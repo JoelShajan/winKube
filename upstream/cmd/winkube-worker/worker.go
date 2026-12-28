@@ -8,10 +8,12 @@ import (
 	"sync/atomic"
 
 	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/enrollment"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/component-helpers/apimachinery/lease"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -23,6 +25,11 @@ type route struct {
 }
 
 type worker struct {
+	published   atomic.Pointer[snapshot]
+	verified    *peerInventory
+	peer        *enrollment.Peer
+	lease       lease.Controller
+	sharedDNS   string
 	metadata    atomic.Pointer[meta.ObjectMeta]
 	id          nodeID
 	budget      nodeBudget
@@ -39,6 +46,19 @@ type worker struct {
 	mu          sync.RWMutex
 	routes      map[string]route
 	slots       map[string]*podSlot
+}
+
+func (w *worker) name() string {
+	if w.peer != nil {
+		return w.peer.Name
+	}
+	return w.id.name()
+}
+func (w *worker) address() string {
+	if w.peer != nil {
+		return w.peer.Address
+	}
+	return w.id.address()
 }
 
 func checkRuntime(ctx context.Context, p *contract.Provider) error {
@@ -62,7 +82,7 @@ func (w *worker) heartbeat(ctx context.Context) error {
 // Update status separately from the Node spec so that heartbeat updates retain
 // operator changes such as a cordon or a new taint.
 func (w *worker) publish(ctx context.Context, capacity, allocatable v1.ResourceList, checkErr error, maintenance bool) error {
-	name := w.id.name()
+	name := w.name()
 	nodes := w.client.Nodes()
 	n, err := nodes.Get(ctx, name, meta.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -105,7 +125,7 @@ func (w *worker) publish(ctx context.Context, capacity, allocatable v1.ResourceL
 	n.Status.Capacity = capacity
 	n.Status.Allocatable = allocatable
 	n.Status.Conditions = []v1.NodeCondition{ready}
-	n.Status.Addresses = []v1.NodeAddress{{Type: v1.NodeInternalIP, Address: w.id.address()}}
+	n.Status.Addresses = []v1.NodeAddress{{Type: v1.NodeInternalIP, Address: w.address()}}
 	n.Status.DaemonEndpoints.KubeletEndpoint.Port = w.port
 	n.Status.NodeInfo.ContainerRuntimeVersion = w.engine + "://cri-v1"
 	n.Status.NodeInfo.OperatingSystem = "linux"

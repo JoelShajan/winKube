@@ -17,7 +17,13 @@
 | 0.9.2 | Support external CRI runtimes. | Test runtime selection and capability reporting. Keep winELF optional. |
 | 0.9.3 | Join independent Windows worker hosts to one control plane. | Verify enrollment, cross-host traffic and recovery after host loss on [separate Windows machines](docs/distributed-testing.md). |
 
-Use the upstream Kubernetes node model as the target for 0.9.3. Run an independent worker and runtime on each host. Give each worker its own credentials, heartbeat and capacity report. Test network partitions and storage ownership before claiming distributed support. Keep the single-PC lab available for learning.
+Use the [worker enrollment guide](docs/worker-enrollment.md) for the experimental 0.9.3 path. Separate hosts remain unverified. Run an independent worker and runtime on each host. Give each worker its own credentials, heartbeat and capacity report. Test network partitions and storage ownership before claiming distributed support. Keep the single-PC lab available for learning.
+
+### Future packaging task
+
+Keep one installer for 0.9.x. A joining host uses `winkube worker` to run one independent worker from the standard installation. It starts no local control plane.
+
+Offer a worker-only Windows package later. Include the worker commands, provider dependencies and required helpers. Omit the database and Kubernetes control-plane binaries. Verify that both installers support the same enrollment files, safe upgrades, revocation and removal without changing cluster state. Test version compatibility before supporting mixed installations.
 
 ## Public candidate and remaining review
 

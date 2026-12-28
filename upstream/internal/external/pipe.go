@@ -4,13 +4,10 @@ package external
 
 import (
 	"context"
-	"errors"
 	"net"
-	"regexp"
 	"time"
 
-	"github.com/Microsoft/go-winio"
-	"golang.org/x/sys/windows"
+	"github.com/JoelShajan/winKube/internal/runtimepipe"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
@@ -18,37 +15,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-var localPipe = regexp.MustCompile(`^npipe://(?://)?[.]/pipe/([a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,239})$`)
-
 func pipePath(endpoint string) (string, error) {
-	match := localPipe.FindStringSubmatch(endpoint)
-	if match == nil {
-		return "", errors.New("expected a local npipe://./pipe/NAME endpoint")
-	}
-	return `\\.\pipe\` + match[1], nil
-}
-
-func verifyPipe(conn net.Conn) error {
-	handle, ok := conn.(interface{ Fd() uintptr })
-	if !ok {
-		return errors.New("pipe handle unavailable")
-	}
-	sd, err := windows.GetSecurityInfo(windows.Handle(handle.Fd()), windows.SE_KERNEL_OBJECT, windows.OWNER_SECURITY_INFORMATION)
-	if err != nil {
-		return err
-	}
-	owner, _, err := sd.Owner()
-	if err != nil {
-		return err
-	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return err
-	}
-	if owner == nil || !(owner.Equals(user.User.Sid) || owner.IsWellKnown(windows.WinLocalSystemSid) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid)) {
-		return errors.New("untrusted runtime pipe owner")
-	}
-	return nil
+	return runtimepipe.Path(endpoint)
 }
 
 // Keep runtime error bodies out of logs. Image services may include
@@ -82,16 +50,7 @@ func dial(endpoint string) (*grpc.ClientConn, error) {
 		return nil, err
 	}
 	dialer := func(ctx context.Context, _ string) (net.Conn, error) {
-		// Anonymous impersonation prevents the server from using our token.
-		conn, err := winio.DialPipeAccessImpLevel(ctx, path, windows.GENERIC_READ|windows.GENERIC_WRITE, winio.PipeImpLevelAnonymous)
-		if err != nil {
-			return nil, err
-		}
-		if err := verifyPipe(conn); err != nil {
-			conn.Close()
-			return nil, err
-		}
-		return conn, nil
+		return runtimepipe.Dial(ctx, path)
 	}
 	// No DNS, TCP fallback or proxy. Windows enforces the local pipe ACL.
 	return grpc.NewClient("passthrough:///cri", grpc.WithContextDialer(dialer),

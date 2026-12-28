@@ -11,7 +11,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | Permissions and isolation | 004, 019–020 |
 | [Logs, events and diagnostics](#observability) | 021–023 |
 | [Resource accounting and scheduling](#scheduling) | 025–026 |
-| [Local and distributed nodes](#nodes) | 027–029, 030 |
+| [Local and distributed nodes](#nodes) | 027–029, 030, 038 |
 | [Metrics and autoscaling](#metrics) | 031–032 |
 | [Network isolation](#policy) | 033–034 |
 | Distribution and release review | 005, 036–037 |
@@ -231,3 +231,11 @@ Keep website hosting and package registry publication separate from repository v
 Serve the [website](https://joelshajan.github.io/winKube/) from the same repository as the release instructions. The Website workflow stages public files and checks that the PowerShell examples match the README. Only the deployment job on `main` has permission to publish. A pull request can test a change without updating the live site.
 
 Keep the Windows build separate. A website change can deploy without rebuilding Kubernetes or publishing a package.
+
+## 038 · Join a worker from the standard Windows installation
+
+Use `winkube worker` on the joining PC. Keep control-plane startup separate. Each joining PC runs its own worker process with independent credentials and a local runtime. Use the upstream Kubernetes Lease controller and Node owner reference. The Node authorizer limits Kubernetes API access. The provider must independently check which objects it owns in the local runtime. Preserve the existing local worker group for single-PC scheduling labs. Defer a smaller installer to the [packaging task](ROADMAP.md#future-packaging-task).
+
+Use offline approval and compare fingerprints over a separate trusted channel. Keep the worker key on its originating machine. Require a new issuer for every enrollment. Scope cleanup to the certificate. Start no remote API gateway until the operator approves a specific peer and listener.
+
+Pin new local volumes to the provisioning computer's logical nodes. A joined worker must refuse a local persistent claim. Keep separate-host support unverified until the [distributed test plan](docs/distributed-testing.md) passes on independent machines.

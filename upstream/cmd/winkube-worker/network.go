@@ -43,7 +43,13 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	if err != nil {
 		return fmt.Errorf("list EndpointSlices: %w", err)
 	}
-	plan := w.network.plan(svcs.Items, slices.Items, owned)
+	// Only controller-managed endpoints on approved peers can extend the
+	// forwarding table. Keep remote identities out of cleanup and local policy.
+	destinations := owned
+	if w.verified != nil {
+		destinations = w.verified.endpoints(owned, w.network.cidr, slices.Items)
+	}
+	plan := w.network.plan(svcs.Items, slices.Items, destinations)
 	plan.Targets = targets
 	plan.Addresses = owned
 	if w.network.policies != nil {

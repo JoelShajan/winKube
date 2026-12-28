@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -37,6 +38,17 @@ func (w *worker) server() (*http.Server, error) {
 		},
 	}
 	mux := http.NewServeMux()
+	if w.peer != nil {
+		mux.HandleFunc("GET /winkube/addresses", func(out http.ResponseWriter, _ *http.Request) {
+			out.Header().Set("Content-Type", "application/json")
+			published := w.published.Load()
+			if published == nil || time.Since(published.at) > peerExpiry {
+				http.Error(out, "worker snapshot unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			_ = json.NewEncoder(out).Encode(published.addresses)
+		})
+	}
 	mux.HandleFunc("GET /containerLogs/{namespace}/{pod}/{container}", w.logs)
 	mux.HandleFunc("/portForward/{namespace}/{pod}", w.forward)
 	mux.HandleFunc("/exec/{namespace}/{pod}/{container}", w.exec)

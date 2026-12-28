@@ -240,9 +240,41 @@ pub fn worker_group(pki: &Path, count: u32) -> Result<()> {
         servers.push('\n');
         servers.push_str(&cert);
     }
+    for peer in enrolled(pki)? {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let pem = String::from_utf8(STANDARD.decode(peer.authority)?)?;
+        clients.push_str(&format!("\n{pem}"));
+        servers.push_str(&format!("\n{pem}"));
+    }
     fs::write(pki.join("node-clients.crt"), clients)?;
     fs::write(pki.join("node-servers.crt"), servers)?;
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct Peer {
+    pub name: String,
+    authority: String,
+}
+
+/// Read only public approvals. The Go issuer discards the CA key after signing.
+pub(crate) fn enrolled(pki: &Path) -> Result<Vec<Peer>> {
+    let dir = pki.join("enrolled");
+    let mut peers = Vec::new();
+    if dir.try_exists()? {
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            let peer: Peer = serde_json::from_slice(&fs::read(&path)?)?;
+            anyhow::ensure!(
+                path.file_stem() == Some(std::ffi::OsStr::new(&peer.name))
+                    && peer.name.starts_with("wk-"),
+                "invalid peer"
+            );
+            peers.push(peer);
+        }
+    }
+    Ok(peers)
 }
 
 /// Returns the Service CIDR and the first Service address for this API port.

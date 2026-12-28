@@ -6,6 +6,7 @@ mod components;
 mod credentials;
 mod diagnose;
 mod hello;
+mod hosts;
 mod kubeconfig;
 mod lifecycle;
 mod logs;
@@ -69,6 +70,11 @@ enum Action {
         #[arg(long,value_enum,default_value_t=worker::Backend::Docker)]
         engine: worker::Backend,
     },
+    /// Enroll and run a worker on another Windows host.
+    Worker {
+        #[command(subcommand)]
+        action: hosts::Action,
+    },
     /// Manage individual workers in the selected lab.
     Node {
         #[command(subcommand)]
@@ -122,6 +128,15 @@ fn main() -> Result<()> {
     if matches!(cli.action, Action::Version) {
         println!("winkube {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
+    }
+    if let Action::Worker { action } = cli.action {
+        let bin = cli.bin_dir.unwrap_or(
+            env::current_exe()?
+                .parent()
+                .context("missing binary path")?
+                .to_owned(),
+        );
+        return hosts::run(action, cli.state, cli.cluster, &std::path::absolute(bin)?);
     }
     let (dir, default_profile) = match cli.state {
         Some(path) => (path, false),
@@ -198,7 +213,7 @@ fn main() -> Result<()> {
             let status = lab.client().args(args).status().context("start kubectl")?;
             std::process::exit(status.code().unwrap_or(1));
         }
-        Action::Version => unreachable!(),
+        Action::Worker { .. } | Action::Version => unreachable!(),
         Action::Create(_) | Action::Use { .. } | Action::List => {
             anyhow::bail!("remove --state to manage named profiles")
         }

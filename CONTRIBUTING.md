@@ -46,6 +46,12 @@ If another build is active, run `./scripts/build.ps1 -OutputName v0.9.2`. Set `$
 
 Run `./scripts/test-workloads.ps1 -Matrix` against the extracted ZIP. It uses a disposable profile on ports 18651–18653. It requires a local Linux x64 Docker engine and downloads several large official images. The script checks the two documented manifests, resource limits, exec, probes, retries, logs and volume lifetimes. Keep production data out of test manifests. See [the worker contract](docs/runtime.md).
 
+## Joined worker checks
+
+Run `./scripts/test-join.ps1 -Bin <extracted-folder> -Failure` in PowerShell 7.3 or later. Reserve ports 19410–19412 and 19420 on loopback. The test starts the standard CLI and independent worker processes. It terminates the test worker launcher, checks heartbeat loss, then checks recovery. A second enrollment with the same name must reject the old key while the replacement stays healthy. This uses a single Docker Desktop Linux engine. See [separate hosts](docs/distributed-testing.md) before claiming cross-host support.
+
+Run `./scripts/test-control-plane-load.ps1 -Bin <extracted-folder>` on ports 19280–19282 for the [bounded synthetic exercise](docs/preview-review.md#repeatable-control-plane-exercise). Keep these measurements separate from workload capacity.
+
 ## Policy release check
 
 Run `./scripts/test-policy.ps1 -Bin <extracted-folder>` with ports 19020–19022 free. Use a Linux x64 engine with nftables and permission for the temporary network helper to use NET_ADMIN in a managed Pod namespace. Check direct and relayed TCP and UDP, namespace and Pod label changes, DNS, NodePort, restart and cleanup. In `upstream`, check the Linux-only filter code with `GOOS=linux GOARCH=amd64 go vet -mod=readonly ./cmd/winkube-netd` in a POSIX shell or set those environment variables in PowerShell.
@@ -101,11 +107,11 @@ Choose the next version from the [release plan](ROADMAP.md). Use a prerelease on
 
 Review README.md, ARCHITECTURE.md and DECISIONS.md every cycle. Change a document only when the feature affects it. Check user guides, examples and the website for changed behavior.
 
-1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Check all version references in the user guides.
+1. Update Cargo.toml and Cargo.lock together. Add release notes under `packaging/releases/<version>.md`. Update the packaged guide. Keep the public README and website links on the last verified download until the new release is available.
 2. Run `./scripts/package.ps1` after the native build. It verifies the NuGet CLI checksum. It compares each file in the ZIP and NuGet archives with the staged build.
 3. Run `./scripts/test-installer.ps1`. Check `target/packages/<version>/SHA256SUMS`. Use the ZIP from this folder for a local installation test.
 4. Run the release checks below. Push the reviewed changes to the repository when the local checks pass.
-5. Check the version, assets and package visibility after publication. Download the published ZIP, verify its digest and run the Pod test on that copy.
+5. Check the version, assets and package visibility after publication. Download the published ZIP, verify its digest and run the Pod and enrollment tests on that copy. Then update the README and website links together.
 
 ### Local verification
 

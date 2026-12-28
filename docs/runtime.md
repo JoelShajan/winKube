@@ -2,6 +2,8 @@
 
 winKube uses a native Windows worker for Pod lifecycle. The control plane runs independently. Select the built-in Docker provider or connect to an [external CRI v1 service](external-cri.md).
 
+The [independent worker](worker-enrollment.md) uses these same clients. Each enrollment has its own runtime ownership scope. Authenticate to the control plane before opening the provider or removing objects. Use the Pod UID and sandbox ID to reconcile local state. The upstream Node authorizer checks access to the API. It cannot validate operations on a local engine.
+
 ## Boundary
 
 ```text

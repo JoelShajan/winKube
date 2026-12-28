@@ -151,7 +151,7 @@ func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initi
 	}
 
 	next.Conditions = conditions
-	next.HostIP = w.id.address()
+	next.HostIP = w.address()
 	if next.StartTime == nil {
 		next.StartTime = &now
 	}
