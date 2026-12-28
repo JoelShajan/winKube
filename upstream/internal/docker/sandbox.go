@@ -64,17 +64,21 @@ func (d *dockerRuntime) StopPodSandbox(ctx context.Context, r *cri.StopPodSandbo
 		}
 	}
 	d.mu.Unlock()
+	var failures []error
 	for _, id := range ids {
 		if _, err := d.StopContainer(ctx, &cri.StopContainerRequest{ContainerId: id}); err != nil {
-			return nil, err
+			failures = append(failures, err)
 		}
 	}
-	return &cri.StopPodSandboxResponse{}, nil
+	return &cri.StopPodSandboxResponse{}, errors.Join(failures...)
 }
 func (d *dockerRuntime) RemovePodSandbox(ctx context.Context, r *cri.RemovePodSandboxRequest) (*cri.RemovePodSandboxResponse, error) {
 	if err := d.clearStaging(ctx, r.PodSandboxId); err != nil {
 		return nil, err
 	}
+	d.guards.Lock()
+	defer d.guards.Unlock()
+	delete(d.guards.installed, d.pauseID(r.PodSandboxId))
 	if err := d.removePause(ctx, r.PodSandboxId); err != nil {
 		return nil, err
 	}

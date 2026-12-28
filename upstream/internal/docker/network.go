@@ -139,6 +139,9 @@ func (d *dockerRuntime) inspectBridge(ctx context.Context) (networkInfo, error) 
 }
 
 func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, error) {
+	if err := d.clearFilterHelpers(ctx); err != nil {
+		return "", err
+	}
 	subnet, gateway, pool, dns, err := layout(cidr)
 	if err != nil {
 		return "", err
@@ -276,6 +279,9 @@ func frontends(dns string, services map[string][]network.Listener) map[string][]
 }
 
 func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) error {
+	if err := d.syncFilters(ctx, plan); err != nil {
+		return err
+	}
 	helpers, err := d.helpers(ctx)
 	if err != nil {
 		return err
@@ -305,6 +311,10 @@ func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) err
 	var failures []error
 	for ip, ports := range public {
 		if err := d.ensureHelper(ctx, ip, network.Config{Listeners: ports}, helpers[ip]); err != nil {
+			// Do not keep an old, potentially more permissive listener on failure.
+			if previous := helpers[ip]; previous.ID != "" && len(plan.Policies) > 0 {
+				failures = append(failures, d.removeHelper(ctx, previous))
+			}
 			failures = append(failures, fmt.Errorf("service %s: %w", ip, err))
 		}
 	}
@@ -312,6 +322,9 @@ func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) err
 }
 
 func (d *dockerRuntime) CloseNetwork(ctx context.Context) error {
+	if err := d.clearFilterHelpers(ctx); err != nil {
+		return err
+	}
 	rows, err := d.helpers(ctx)
 	if err != nil {
 		return err

@@ -1,0 +1,16 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restrict-web
+spec:
+  podSelector:
+    matchLabels:
+      app: wk-private
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              access: approved
+      ports:
+        - {protocol: TCP, port: http}

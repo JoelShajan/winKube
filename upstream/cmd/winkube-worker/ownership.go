@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/network"
 	v1 "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
 type nodeView struct {
@@ -110,10 +112,29 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 		}
 		h.sweep = time.Now().Add(time.Minute)
 	}
-	owned := map[string]string{}
+	// Publish policy before launching new Pods. Do not start a workload
+	// on a partial policy snapshot.
+	owned, targets := map[string]string{}, map[string]string{}
+	for _, view := range views {
+		for uid, items := range view.live {
+			if p := pods[uid]; p == nil || p.DeletionTimestamp != nil {
+				continue
+			}
+			for _, i := range items {
+				if i.State == cri.ContainerState_CONTAINER_RUNNING {
+					owned[uid], targets[uid] = i.Annotations[network.PodAddress], i.Id
+					break
+				}
+			}
+		}
+	}
+	networkErr := primary.syncNetwork(ctx, owned, pods, targets)
 	var failures []error
+	if networkErr != nil {
+		failures = append(failures, networkErr)
+	}
 	for i, w := range g.nodes {
-		if err := w.reconcile(ctx, &views[i], g.claims, owned); err != nil {
+		if err := w.reconcile(ctx, &views[i], g.claims, networkErr == nil); err != nil {
 			failures = append(failures, err)
 		}
 	}
@@ -123,5 +144,5 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	if g.metrics != nil {
 		g.metrics.Replace(g.metricsInventory(views))
 	}
-	return primary.syncNetwork(ctx, owned, pods)
+	return nil
 }

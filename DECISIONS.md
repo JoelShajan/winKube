@@ -13,6 +13,7 @@ Use the [source guide](docs/source.md) to locate an implementation. See the [rel
 | [Resource accounting and scheduling](#scheduling) | 025–026 |
 | [Local and distributed nodes](#nodes) | 027–029, 030 |
 | [Metrics and autoscaling](#metrics) | 031–032 |
+| [Network isolation](#policy) | 033–034 |
 
 Decisions 009 and 011 describe the first workload demos. Decisions 013, 015 and 018 replace their execution limits.
 
@@ -197,3 +198,15 @@ Use the runtime's cumulative CPU counter and working set. Keep the conversion fr
 Serve the resource metrics API on an authenticated loopback listener. Register both v1 and v1beta1 because the bundled clients use different versions. Verify the serving certificate with a separate issuer. Keep worker and administrator credentials out of the aggregation transport.
 
 Scaling decisions remain with the controller manager. Test the behavior by applying a bounded load and observing the Ready replica count change in both directions. Keep the lab's short stabilization window in the sample manifest.
+
+<a id="policy"></a>
+
+## 033 · Enforce policy inside the Pod network namespace
+
+Direct Pod traffic stays on the bridge and can bypass a Service relay. Use the Linux kernel to filter it. Restrict network administration to a short-lived helper in a verified lab namespace. Keep host networking, runtime sockets and application credentials out of that helper. Replace only the winKube table. Keep policy selection in the worker so winELF can enforce the same plan using its own network stack.
+
+An isolated container must wait for the filter to succeed before startup. On failure to update an existing filter, request a stop for the affected sandbox and report the failure. Retry through reconciliation. This behavior favors containment over availability.
+
+## 034 · Authorize the original Service connection
+
+The relay's outgoing connection has a different source address. Resolve access for the original client and final backend port. Permit a backend only when both directions allow the connection. Keep authenticated administration and health probes available. For a loopback NodePort, exclude ingress-isolated destinations when the frontend has no original Pod identity.

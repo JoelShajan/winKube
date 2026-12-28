@@ -21,6 +21,7 @@ const PodUID = "io.kubernetes.pod.uid"
 const SharedSandbox = "io.winkube.shared-sandbox"
 
 type Features struct {
+	NetworkPolicy                                                      bool
 	ResourceMetrics                                                    bool
 	MultiNode                                                          bool
 	NodeCapacity                                                       bool

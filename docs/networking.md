@@ -58,9 +58,9 @@ Run `winkube down` to stop the selected lab. This removes the managed runtime re
 ## Limits
 
 - All [local nodes](nodes.md) share one IPv4 network per lab. Containers in a Pod share a Pod IP and can connect over localhost. Use TCP or request/reply UDP. The UDP relay handles one response per datagram. Port forwarding uses TCP.
-- The worker accepts EndpointSlice destinations only for live Pods owned by the lab. Selectorless external IP endpoints, NetworkPolicy enforcement and an external LoadBalancer are unsupported.
+- The worker accepts EndpointSlice destinations only for live Pods owned by the lab. Selectorless external IP endpoints and an external LoadBalancer are unsupported.
 - A Service relay terminates the client connection. Backends see the relay's source address. ClientIP affinity uses a stable hash while the endpoint set is unchanged.
-- All Pods on a lab bridge can contact each other. Namespaces separate names and API objects. Use separate labs for network separation. Do not run hostile code.
+- By default, Pods can contact each other across namespaces. Use [NetworkPolicy](network-policy.md) for IPv4 ingress and egress restrictions. Use separate labs for network separation. Do not run hostile code.
 - The Docker worker imports the bundled Linux x64 `winkube-netd` helper. Expect a DNS container, a small relay per ClusterIP and one additional frontend if you use NodePorts. Pods with init containers or several application containers also use a small process to hold the Pod network open. The control plane remains on Windows.
 - The API Service requires valid client credentials. winKube omits the automatic projected service account volume. Do not put your administrator kubeconfig into a workload.
 

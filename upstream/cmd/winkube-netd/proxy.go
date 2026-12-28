@@ -24,17 +24,25 @@ func (p *pool) choose(client string) string {
 	if l.APIPort != 0 {
 		return net.JoinHostPort("host.docker.internal", strconv.Itoa(l.APIPort))
 	}
-	if len(l.Destinations) == 0 {
+	host, _, _ := net.SplitHostPort(client)
+	destinations := l.Destinations
+	if l.BySource != nil {
+		var known bool
+		destinations, known = l.BySource[host]
+		if !known && l.NodePort != 0 {
+			destinations = l.External
+		}
+	}
+	if len(destinations) == 0 {
 		return ""
 	}
 	i := p.next.Add(1) - 1
 	if l.ClientIP {
-		host, _, _ := net.SplitHostPort(client)
 		hash := fnv.New32a()
 		_, _ = hash.Write([]byte(host))
 		i = uint64(hash.Sum32())
 	}
-	return l.Destinations[i%uint64(len(l.Destinations))]
+	return destinations[i%uint64(len(destinations))]
 }
 
 func serveTCP(index int, port int32) {

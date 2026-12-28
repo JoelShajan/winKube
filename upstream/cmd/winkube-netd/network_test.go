@@ -66,3 +66,17 @@ func TestSelection(t *testing.T) {
 		t.Fatal("stale backend")
 	}
 }
+
+func TestSourceRestrictions(t *testing.T) {
+	current.Store(&network.Config{Listeners: []network.Listener{{Destinations: []string{"backend"}, BySource: map[string][]string{
+		"10.0.0.1": {"allowed"}, "10.0.0.2": nil,
+	}, External: []string{"external"}}}})
+	p := pool{}
+	if p.choose("10.0.0.1:5678") != "allowed" || p.choose("10.0.0.2:5678") != "" || p.choose("192.0.2.1:1234") != "" {
+		t.Fatal("unexpected relay access")
+	}
+	current.Load().Listeners[0].NodePort = 31400
+	if p.choose("10.0.0.2:5678") != "" || p.choose("192.0.2.1:1234") != "external" {
+		t.Fatal("NodePort fallback used for denied Pod")
+	}
+}

@@ -5,7 +5,6 @@ import (
 	"log"
 	"time"
 
-	"github.com/JoelShajan/winKube/internal/network"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -66,9 +65,14 @@ func (s *podSlot) cancelStarts() bool {
 	return pending
 }
 
-func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTable, owned map[string]string) error {
+func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTable, networkReady bool) error {
 	pods, live, boxes := view.pods, view.live, view.boxes
 	budget := w.allocatable.Load()
+	// A failed network update suspends new starts. Continue processing
+	// deletion and retirement so a user can remove affected workloads.
+	if !networkReady {
+		budget = nil
+	}
 	var rejected map[string]v1.ResourceName
 	if budget != nil {
 		rejected = w.admission(pods, live, *budget)
@@ -187,16 +191,6 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 	w.mu.Lock()
 	w.routes = routes
 	w.mu.Unlock()
-	for uid, items := range live {
-		if p := pods[uid]; p != nil && p.DeletionTimestamp == nil {
-			for _, i := range items {
-				if i.State == cri.ContainerState_CONTAINER_RUNNING {
-					owned[uid] = i.Annotations[network.PodAddress]
-					break
-				}
-			}
-		}
-	}
 	return nil
 }
 

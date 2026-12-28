@@ -12,6 +12,8 @@ import (
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/network"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -143,7 +145,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		return nil, err
 	}
 	labels := map[string]string{ownerKey: d.owner, podKey: uid, contract.Node: cfg.Labels[contract.Node], restartKey: fmt.Sprint(cfg.Metadata.Attempt), "io.kubernetes.container.name": cfg.Metadata.Name}
-	host := map[string]any{"CapDrop": []string{"NET_RAW"}, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
+	host := map[string]any{"CapDrop": []string{"NET_RAW", "NET_ADMIN"}, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
 		"LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": fmt.Sprintf("%dm", d.logMiB), "max-file": "2"}}}
 	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname}
 	if len(cfg.Command) > 0 {
@@ -182,7 +184,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 			}
 		}
 		if sc.Capabilities != nil {
-			host["CapDrop"] = append([]string{"NET_RAW"}, sc.Capabilities.DropCapabilities...)
+			host["CapDrop"] = append([]string{"NET_RAW", "NET_ADMIN"}, sc.Capabilities.DropCapabilities...)
 		}
 	}
 	var mounts []any
@@ -193,12 +195,20 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		mounts = append(mounts, volumeMount(m.HostPath, m.ContainerPath, m.Readonly))
 	}
 	host["Mounts"] = mounts
+	d.guards.Lock()
+	defer d.guards.Unlock()
 	if d.bridge == nil {
 		return nil, errors.New("Pod network not initialized")
-	} else if sandbox.Annotations[contract.SharedSandbox] == "true" {
+	} else if sandbox.Annotations[contract.SharedSandbox] == "true" || d.guards.desired[uid].Isolated() || d.pauseID(uid) != "" {
+		if err := d.ensurePause(ctx, uid, sandbox); err != nil {
+			return nil, err
+		}
 		id := d.pauseID(uid)
 		if id == "" {
 			return nil, errors.New("shared sandbox missing")
+		}
+		if err := d.ensureFilter(ctx, uid, id); err != nil {
+			return nil, status.Error(codes.FailedPrecondition, "network policy could not be installed")
 		}
 		host["NetworkMode"] = "container:" + id
 		host["IpcMode"] = "container:" + id
@@ -226,6 +236,20 @@ func (d *dockerRuntime) StartContainer(ctx context.Context, r *cri.StartContaine
 	if err := d.authorize(r.ContainerId); err != nil {
 		return nil, err
 	}
+	d.guards.Lock()
+	defer d.guards.Unlock()
+	d.mu.Lock()
+	uid := d.owned[r.ContainerId]
+	d.mu.Unlock()
+	if d.guards.desired[uid].Isolated() {
+		id := d.pauseID(uid)
+		if id == "" {
+			return nil, status.Error(codes.FailedPrecondition, "network policy changed during creation")
+		}
+		if err := d.ensureFilter(ctx, uid, id); err != nil {
+			return nil, status.Error(codes.FailedPrecondition, "network policy could not be installed")
+		}
+	}
 	return &cri.StartContainerResponse{}, d.call(ctx, "POST", "/containers/"+r.ContainerId+"/start", nil, nil)
 }
 func (d *dockerRuntime) StopContainer(ctx context.Context, r *cri.StopContainerRequest) (*cri.StopContainerResponse, error) {
@@ -249,6 +273,9 @@ func (d *dockerRuntime) RemoveContainer(ctx context.Context, r *cri.RemoveContai
 	d.mu.Lock()
 	delete(d.owned, r.ContainerId)
 	d.mu.Unlock()
+	d.guards.Lock()
+	delete(d.guards.installed, r.ContainerId)
+	d.guards.Unlock()
 	return &cri.RemoveContainerResponse{}, nil
 }
 

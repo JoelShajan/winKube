@@ -14,6 +14,7 @@ fn known_reason(reason: &str) -> &'static str {
     const KNOWN: &[&str] = &[
         "FailedScheduling",
         "FailedAdmission",
+        "FailedPrecondition",
         "Scheduled",
         "FailedMount",
         "Unhealthy",

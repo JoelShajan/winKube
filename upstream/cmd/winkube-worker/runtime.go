@@ -9,6 +9,8 @@ import (
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/network"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	v1 "k8s.io/api/core/v1"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
@@ -98,11 +100,17 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	}
 	created, err := client.CreateContainer(ctx, &cri.CreateContainerRequest{PodSandboxId: id, Config: cfg, SandboxConfig: plan.sandbox})
 	if err != nil {
+		if status.Code(err) == codes.FailedPrecondition {
+			return &failure{"FailedPrecondition", "provider could not prepare the container. Check policy support"}
+		}
 		return &failure{"CreateContainerError", "provider rejected container configuration"}
 	}
 	w.event(p, c, attempt, v1.EventTypeNormal, "Created", "Created container")
 	if _, err = client.StartContainer(ctx, &cri.StartContainerRequest{ContainerId: created.ContainerId}); err != nil {
 		_, _ = client.RemoveContainer(ctx, &cri.RemoveContainerRequest{ContainerId: created.ContainerId})
+		if status.Code(err) == codes.FailedPrecondition {
+			return &failure{"FailedPrecondition", "provider could not start the container. Check policy support"}
+		}
 		return &failure{"RunContainerError", "check the command, executable and working directory"}
 	}
 	w.event(p, c, attempt, v1.EventTypeNormal, "Started", "Started container")

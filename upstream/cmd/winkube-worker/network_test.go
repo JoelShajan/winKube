@@ -123,7 +123,7 @@ func TestSnapshotHandoff(t *testing.T) {
 	for uid := range owned {
 		pods[uid] = &v1.Pod{ObjectMeta: meta.ObjectMeta{Namespace: "sales"}}
 	}
-	if err := w.syncNetwork(context.Background(), owned, pods); err != nil {
+	if err := w.syncNetwork(context.Background(), owned, pods, nil); err != nil {
 		t.Fatal(err)
 	}
 	routes := backend.got.Services[service.Spec.ClusterIP]
@@ -131,14 +131,14 @@ func TestSnapshotHandoff(t *testing.T) {
 		t.Fatal(backend.got)
 	}
 	ready = false
-	if err := w.syncNetwork(context.Background(), nil, nil); err == nil {
+	if err := w.syncNetwork(context.Background(), nil, nil, nil); err == nil {
 		t.Fatal("discovery failure lost")
 	}
 	if len(backend.got.Services[service.Spec.ClusterIP][0].Destinations) != 2 {
 		t.Fatal("transient failure cleared the last good snapshot")
 	}
 	ready = true
-	if err := w.syncNetwork(context.Background(), nil, nil); err != nil {
+	if err := w.syncNetwork(context.Background(), nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(backend.got.Services[service.Spec.ClusterIP][0].Destinations) != 0 {

@@ -22,6 +22,7 @@ import (
 	"github.com/JoelShajan/winKube/internal/network"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	discoveryclient "k8s.io/client-go/kubernetes/typed/discovery/v1"
+	policyclient "k8s.io/client-go/kubernetes/typed/networking/v1"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -167,11 +168,15 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		if err != nil {
 			return err
 		}
+		policies, err := policyclient.NewForConfig(clientConfig)
+		if err != nil {
+			return err
+		}
 		dns, err := provider.OpenNetwork(initCtx, cidr)
 		if err != nil {
 			return fmt.Errorf("open network: %w", err)
 		}
-		w.network = &networking{provider: provider, discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
+		w.network = &networking{policies: policies.NetworkPolicies(""), provider: provider, discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
 	}
 	group := &workerGroup{nodes: []*worker{&w}}
 	defer func() {

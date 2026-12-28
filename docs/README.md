@@ -11,6 +11,7 @@ winKube runs a Kubernetes control plane directly on Windows. Use it to test mani
 | Check node capacity and schedule a waiting Pod | [Resource requests and scheduling](scheduling.md) |
 | Share files in a Pod and keep data across restarts | [Multi-container Pods and storage](pods.md) |
 | Connect Pods by Service name | [Networking and DNS](networking.md) |
+| Restrict traffic between workloads | [NetworkPolicy](network-policy.md) |
 | Run a task that exits | [Run a Job](workloads.md#run-a-job) |
 | Review permissions and local data handling | [Lab security](security.md) |
 | Trace a container restart or collect a diagnostic report | [Logs and events](logging.md) |

@@ -92,7 +92,7 @@ The extension serves read-only JSON and Kubernetes protobuf. The Kubernetes cont
 
 The worker validates the complete Pod before it starts any member. A Pod slot owns one CRI sandbox. Each container name has its own attempt count, backoff and probes. The worker runs ordinary init containers in order. It then starts application containers independently and publishes a single Pod status. Log and exec requests include the container name. Port forwarding selects the shared Pod network.
 
-The Docker adapter uses the application network namespace for a single container without init steps. Other Pods use an unprivileged process from the bundled helper image. It holds the network and IPC namespaces until sandbox removal. The adapter keeps its identity separate from application IDs.
+The Docker adapter uses the application network namespace for a single container without init steps or an initial policy. Other Pods use an unprivileged process from the bundled helper image. It holds the network and IPC namespaces until sandbox removal. The adapter keeps its identity separate from application IDs.
 
 The [storage controller](upstream/cmd/winkube-worker/storage.go) runs in the Windows worker when the provider supports persistent storage. Its own client certificate permits claim discovery and PV management. It cannot read Secrets. The node identity checks bindings at mount time. The controller creates prebound PVs for the explicit `winkube-local` class. Kubernetes completes the binding. The CSI source records the driver and claim UID. The worker uses the provider extension for storage operations. There is no external CSI server.
 
@@ -114,9 +114,17 @@ The worker builds a [network plan](upstream/internal/network/plan.go) after succ
 
 The [Docker provider](upstream/internal/docker/network.go) creates a bridge per cluster. A new profile derives a /23 bridge from its API port. Kubernetes uses the lower /24 as the Service range. The provider reserves a /25 in the upper half for dynamic workload addresses. The persisted Service range and API certificate survive restarts. A profile without a saved range retains the v0.6.0 range of 10.96.0.0/12. Overlapping bridges cannot run together.
 
-The provider imports the packaged [network helper](upstream/cmd/winkube-netd) into its Linux engine. Each helper runs as a non-root user with all capabilities dropped. It reads only a route snapshot. It has no Docker socket or Kubernetes credentials. The DNS helper handles the lab domain and forwards other queries to the Docker resolver. A Service helper owns each virtual address. Connections use round robin, or source-IP hashing for ClientIP affinity. A separate frontend maps NodePorts to Windows loopback.
+The provider imports the packaged [network helper](upstream/cmd/winkube-netd) into its Linux engine. DNS and Service helpers run as non-root users with all capabilities dropped. Each reads only a route snapshot. It has no Docker socket or Kubernetes credentials. The DNS helper handles the lab domain and forwards other queries to the Docker resolver. A Service helper owns each virtual address. Connections use round robin, or source-IP hashing for ClientIP affinity. A separate frontend maps NodePorts to Windows loopback.
 
-Application ports stay unpublished. Port forwarding and probes enter the bridge through a Docker exec stream in the network helper. This prevents Docker's host publication rules from exposing Pod ports to other bridge networks. The bridge is intended for trusted local workloads. It cannot enforce NetworkPolicy.
+Application ports stay unpublished. Port forwarding and probes enter the bridge through a Docker exec stream in the network helper. This prevents Docker's host publication rules from exposing Pod ports to other bridge networks. The bridge is intended for trusted local workloads. The worker enforces [NetworkPolicy](docs/network-policy.md) for supported traffic.
+
+## Network isolation
+
+The worker reads NetworkPolicies and namespace labels with the coordinator identity. It compiles selectors and ports to a [runtime-neutral policy](upstream/internal/network/policy.go) for each selected Pod UID. The worker sends the plan before launching new containers. Failed discovery suspends new starts. Cleanup can continue.
+
+The Docker adapter verifies the namespace owner and lab bridge. For an isolated Pod, it sets up the namespace before starting the first container. The one-shot [Linux helper](upstream/cmd/winkube-netd/filter_linux.go) has only NET_ADMIN in that namespace. It atomically replaces the lab's own IPv4 nftables table. Application containers do not inherit that capability.
+
+Service relays start new connections. They select from authorized endpoints for the original source IP. The filter allows the corresponding relay hops. DNS and probe traffic use the trusted network helper. Policy changes converge asynchronously across namespaces and relays.
 
 ## Named clusters
 

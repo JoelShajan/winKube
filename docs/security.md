@@ -2,7 +2,7 @@
 
 Use a Windows account you trust. Keep the cluster directory and Docker context private. Anyone with the admin kubeconfig can control the cluster. A user with local Docker access can inspect application data and change runtime resources.
 
-Use trusted images and manifests. The control plane and worker run under your Windows account. Docker Desktop runs the Linux workloads. This preview is intended for a single user. It provides no NetworkPolicy enforcement or isolation between hostile tenants.
+Use trusted images and manifests. The control plane and worker run under your Windows account. Docker Desktop runs the Linux workloads. This preview is intended for a single user. Use [NetworkPolicy](network-policy.md) to restrict Pod traffic. All local nodes share a host. This preview cannot isolate hostile tenants.
 
 ## v0.8.0 review
 
@@ -21,6 +21,12 @@ The review covered the new Pod lifecycle, API permissions and storage boundary. 
 ## Local node identities
 
 Each [local node](nodes.md) has a distinct client key and serving key. The worker reads assigned Pods with that node's identity. The API restricts access to referenced Secrets and claims. All nodes run under the same Windows account and share the worker process. Use the lab with trusted workloads. The loopback addresses do not accept joins from another PC.
+
+## Network permissions
+
+The coordinator receives list access to NetworkPolicies and namespaces for selector evaluation. The Docker adapter installs IPv4 filters inside a verified Pod network namespace. A temporary helper runs as root with only NET_ADMIN and a read-only filesystem. It receives no host bind mounts, credentials or Docker socket. Application containers drop NET_ADMIN and NET_RAW. They do not inherit the helper's privileges.
+
+Changes take time to reach each Pod and Service. A policy is not a substitute for application authentication or isolation between mutually untrusted users. The engine administrator can change runtime settings. See [policy limits](network-policy.md#scope).
 
 ## Resource limits
 

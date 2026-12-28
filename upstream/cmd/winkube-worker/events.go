@@ -62,6 +62,8 @@ func (w *worker) event(p *v1.Pod, c v1.Container, attempt uint32, kind, reason, 
 func (w *worker) startFailed(p *v1.Pod, c v1.Container, attempt uint32, f *failure) {
 	reason, message := "Failed", "Container start failed"
 	switch f.reason {
+	case "FailedPrecondition":
+		reason, message = "FailedPrecondition", "Check runtime support for the requested isolation settings"
 	case "FailedMount":
 		reason, message = "FailedMount", "Could not prepare a volume"
 	case "ErrImageNeverPull":

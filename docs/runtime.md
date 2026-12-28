@@ -72,6 +72,12 @@ Implement `contract.PersistentStorage` to support local claims. Scope each claim
 
 For winELF, ordinary sockets must support Pod loopback. A shared-memory optimization is optional. The worker has no dependency on the transport.
 
+## Network policies
+
+The worker translates Kubernetes policies to [provider-neutral rules](../upstream/internal/network/policy.go). Each selected Pod has separate ingress and egress directions. An isolated direction allows new connections only if a rule matches. Ports refer to the final destination. The Service plan includes permitted destinations for each original source IP.
+
+A provider must advertise `NetworkPolicy` only when it can enforce direct Pod traffic and Service traffic. Apply the desired rules before starting a selected Pod. Reconcile label changes and policy removal for running Pods. Do not start an affected workload when a required filter cannot be installed. A future winELF provider can enforce this plan in its own network stack.
+
 ## Add a provider
 
 1. Supply runtime and image clients through `contract.Provider`. For an external process, use an authenticated local transport with access restricted to the user. Keep the in-process transport private.

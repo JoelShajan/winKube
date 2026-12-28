@@ -14,7 +14,7 @@ For a portable installation, extract the ZIP. Keep all executables and the exten
 
 ## Upgrade an older lab
 
-Stop the old cluster before installing the new version. Review its Pods and controllers before enabling the worker. The worker can run images that older versions rejected. A v0.6.0 lab retains its original Service range. Older labs share that range and cannot use overlapping bridges at the same time. Create new profiles for concurrent networked labs. Only run trusted manifests and images in a local lab.
+Check `kubectl get networkpolicy -A` before upgrading an existing lab. The Docker worker now enforces [NetworkPolicy](network-policy.md). Stop the old cluster before installing the new version. Review its Pods and controllers before enabling the worker. The worker can run images that older versions rejected. A v0.6.0 lab retains its original Service range. Older labs share that range and cannot use overlapping bridges at the same time. Create new profiles for concurrent networked labs. Only run trusted manifests and images in a local lab.
 
 Use the installer with `--rollback` to switch back one installed version or `--uninstall` to remove the executables. Both operations keep cluster state. A rollback cannot add support for new manifests to an older worker.
 

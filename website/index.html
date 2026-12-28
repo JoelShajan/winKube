@@ -22,11 +22,11 @@
   <main>
     <section class="hero wrap" aria-labelledby="title">
       <div>
-        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.9.0">v0.9.0 preview <span aria-hidden="true">→</span></a>
+        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.9.1">v0.9.1 preview <span aria-hidden="true">→</span></a>
         <h1 id="title">Kubernetes<br>on <em>Windows.</em></h1>
         <p>winKube is an open-source Kubernetes control plane that runs directly on Windows. Deploy applications with kubectl and connect them by Service name.</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.9.0/winKube-0.9.0-windows-x64.zip">
+          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.9.1/winKube-0.9.1-windows-x64.zip">
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             Download for Windows
           </a>
@@ -48,11 +48,12 @@
       <div>
         <h2>Quick start</h2>
         <p>Extract the ZIP and open PowerShell in the folder. Start Docker Desktop in Linux container mode. The control plane runs on Windows. Docker runs Linux containers in its VM.</p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.0/docs/metrics.md">Monitor usage and autoscale a Deployment</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.0/docs/nodes.md">Run two nodes on one PC</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.0/docs/scheduling.md">Find out why a Pod stays Pending</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.0/docs/pods.md">Share storage in a Pod</a></p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.0/docs/logging.md">Diagnose a container restart</a></p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/network-policy.md">Restrict Pod traffic with NetworkPolicy</a></p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/metrics.md">Monitor usage and autoscale a Deployment</a></p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/nodes.md">Run two nodes on one PC</a></p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/scheduling.md">Find out why a Pod stays Pending</a></p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/pods.md">Share storage in a Pod</a></p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/logging.md">Diagnose a container restart</a></p>
       </div>
       <div class="steps">
         <h3>Deploy two replicas and expose a Service</h3>
@@ -89,8 +90,8 @@ $env:KUBECONFIG = Join-Path $env:LOCALAPPDATA 'winKube/pki/admin.conf'
   </main>
   <footer class="wrap">
     <a class="brand" href="./index.html"><img src="mark.svg" width="27" height="27" alt="">winKube</a>
-    <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.0/winKube-0.9.0-windows-x64-setup.exe">Offline installer</a>
-    <a href="https://github.com/JoelShajan/winKube/tree/v0.9.0/docs">Docs</a>
+    <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.1/winKube-0.9.1-windows-x64-setup.exe">Offline installer</a>
+    <a href="https://github.com/JoelShajan/winKube/tree/v0.9.1/docs">Docs</a>
     <a href="https://github.com/JoelShajan/winKube/releases">Releases</a>
     <a href="https://github.com/JoelShajan/winKube/issues">Issues</a>
     <a href="https://github.com/JoelShajan/winKube/blob/main/LICENSE">Apache 2.0</a>

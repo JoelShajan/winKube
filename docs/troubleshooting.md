@@ -64,6 +64,10 @@ Check the container state and the Events section. Logs become available when the
 | Running but not Ready | Check the probe port and path. The process must listen on the container interface. |
 | Unsupported feature | Check the worker log and remove the unsupported field. See [workload scope](workloads.md#scope). |
 
+## A policy blocks a connection
+
+Run `kubectl get networkpolicy -A`. Check the source Pod's egress and the destination Pod's ingress. Verify namespace labels and the destination container port. If the IP works but the name fails, check DNS egress on TCP and UDP port 53. For `FailedPrecondition`, check worker logs and Linux engine support for nftables in private network namespaces. See [NetworkPolicy](network-policy.md).
+
 ## No metrics or HPA target
 
 Check `kubectl get apiservice v1.metrics.k8s.io v1beta1.metrics.k8s.io`. Start a worker and wait for two fresh samples. For percentage targets, verify that each application container has a matching resource request. See [metrics and autoscaling](metrics.md).

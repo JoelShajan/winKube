@@ -14,8 +14,11 @@ const PodAddress = "io.winkube.pod-ip"
 const Domain = "cluster.local"
 
 type Plan struct {
-	Records  map[string]Record
-	Services map[string][]Listener // keyed by virtual IPv4 address
+	Addresses map[string]string // Pod UID to active IPv4 address
+	Policies  map[string]Policy // selected Pod UID to effective rules
+	Targets   map[string]string // live Pod UID to a verified container handle
+	Records   map[string]Record
+	Services  map[string][]Listener // keyed by virtual IPv4 address
 }
 
 type Record struct {
@@ -32,6 +35,8 @@ type Listener struct {
 	Protocol     string
 	NodePort     int32
 	Destinations []string
+	BySource     map[string][]string // nil means unrestricted
+	External     []string            // permitted endpoints for the host NodePort
 	ClientIP     bool
 	// APIPort is set only for the local kubernetes.default TLS Service.
 	APIPort int

@@ -14,11 +14,14 @@ import (
 	v1 "k8s.io/api/core/v1"
 	discovery "k8s.io/api/discovery/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	discoveryclient "k8s.io/client-go/kubernetes/typed/discovery/v1"
+	policyclient "k8s.io/client-go/kubernetes/typed/networking/v1"
 	"k8s.io/utils/ptr"
 )
 
 type networking struct {
+	policies  policyclient.NetworkPolicyInterface
 	provider  network.Provider
 	discovery discoveryclient.DiscoveryV1Interface
 	dns       string
@@ -26,7 +29,7 @@ type networking struct {
 	cidr      netip.Prefix
 }
 
-func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods map[string]*v1.Pod) error {
+func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods map[string]*v1.Pod, targets map[string]string) error {
 	if w.network == nil {
 		return nil
 	}
@@ -39,6 +42,29 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 		return fmt.Errorf("list EndpointSlices: %w", err)
 	}
 	plan := w.network.plan(svcs.Items, slices.Items, owned)
+	plan.Targets = targets
+	plan.Addresses = owned
+	if w.network.policies != nil {
+		rules, err := w.network.policies.List(ctx, meta.ListOptions{})
+		if err != nil {
+			return fmt.Errorf("list NetworkPolicies: %w", err)
+		}
+		if len(rules.Items) > 0 {
+			if !w.backend.Capabilities().NetworkPolicy {
+				return fmt.Errorf("provider lacks NetworkPolicy support")
+			}
+			spaces, err := w.client.Namespaces().List(ctx, meta.ListOptions{})
+			if err != nil {
+				return fmt.Errorf("list policy namespaces: %w", err)
+			}
+			inventory := policyInventory{pods: pods, addresses: owned, namespaces: map[string]labels.Set{}}
+			for _, ns := range spaces.Items {
+				inventory.namespaces[ns.Name] = ns.Labels
+			}
+			plan.Policies = inventory.compile(rules.Items)
+			plan.FilterServices(owned)
+		}
+	}
 	for uid, addr := range owned {
 		if addr != "" {
 			addAddress(plan.Records, strings.ReplaceAll(addr, ".", "-")+"."+pods[uid].Namespace+".pod."+network.Domain+".", addr)

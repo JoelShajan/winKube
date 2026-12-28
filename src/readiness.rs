@@ -137,7 +137,22 @@ impl Probe {
             "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"winkube-network-reader"},
             "subjects":[{"apiGroup":"rbac.authorization.k8s.io","kind":"User","name":"system:node:winkube-local"}]
         });
+        // Keep the existing discovery grant intact on upgrades. Only the
+        // coordinator reads policy and namespace selectors.
+        let policy = serde_json::json!({
+            "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole",
+            "metadata":{"name":"winkube-policy-reader"},
+            "rules":[
+                {"apiGroups":["networking.k8s.io"],"resources":["networkpolicies"],"verbs":["list"]},
+                {"apiGroups":[""],"resources":["namespaces"],"verbs":["list"]}
+            ]
+        });
+        let mut policy_binding = binding.clone();
+        policy_binding["metadata"]["name"] = serde_json::json!("winkube-policy-reader");
+        policy_binding["roleRef"]["name"] = serde_json::json!("winkube-policy-reader");
         for (collection, resource) in [
+            ("clusterroles", policy),
+            ("clusterrolebindings", policy_binding),
             ("clusterroles", role),
             ("clusterrolebindings", binding),
             ("clusterroles", provision),

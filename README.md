@@ -4,11 +4,11 @@ winKube is an open-source Kubernetes control plane that runs directly on Windows
 
 The control plane runs without a VM. The optional Docker worker uses Docker Desktop’s Linux engine for containers and networking.
 
-[Download v0.9.0](https://github.com/JoelShajan/winKube/releases/tag/v0.9.0) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.9.1](https://github.com/JoelShajan/winKube/releases/tag/v0.9.1) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Install on Windows 11 x64
 
-Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.0/winKube-0.9.0-windows-x64-setup.exe) or extract `winKube-0.9.0-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
+Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.1/winKube-0.9.1-windows-x64-setup.exe) or extract `winKube-0.9.1-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
 
 Stop the previous version before upgrading. Keep `winkube-netd` with the other files. The worker uses it to create the lab network.
 
@@ -63,6 +63,10 @@ Use the [shared storage example](docs/pods.md) to run a web server and an editor
 
 Use `winkube create lab --nodes 2`, then run `winkube --cluster lab up --engine docker`. See [local nodes](docs/nodes.md) to spread replicas across the nodes and drain a worker. The nodes share one computer and container engine.
 
+## Restrict Pod traffic
+
+Use a [NetworkPolicy](docs/network-policy.md) to allow selected clients to reach a Service. The Docker worker also applies the policy to direct Pod traffic. Start with trusted Linux x64 images.
+
 ## Measure CPU and memory
 
 Run `kubectl top nodes` or `kubectl top pods --containers` with the worker running. Allow two samples after a container starts. Try the [autoscaling example](docs/metrics.md) to see a Deployment grow under load and shrink when it becomes idle.
@@ -77,7 +81,7 @@ Use `kubectl logs <pod> -c <container> --previous` to read the last failed attem
 
 ## Scope
 
-Use trusted Linux x64 images. Run init containers before your application. Containers in a Pod share an IP address and can mount the same local claim. The Docker worker supports IPv4 Pod traffic, ClusterIP, headless Services and local NodePort access. It does not provide a cloud load balancer, NetworkPolicy enforcement or host mounts.
+Run init containers before your application. Containers in a Pod share an IP address and can mount the same local claim. The Docker worker supports IPv4 Pod traffic, ClusterIP, headless Services and local NodePort access. Cloud load balancers and host mounts are unsupported.
 
 See the [networking guide](docs/networking.md) for DNS names and port access. See [workload examples](docs/workloads.md) and [troubleshooting](docs/troubleshooting.md).
 

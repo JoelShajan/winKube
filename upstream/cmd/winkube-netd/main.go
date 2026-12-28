@@ -1,5 +1,5 @@
-// A standalone DNS server or service proxy. It receives only a routing
-// snapshot. No credentials, engine socket or host network are needed.
+// A lab DNS server, Service proxy or one-shot Pod policy installer.
+// None of these modes requires credentials, an engine socket or host networking.
 package main
 
 import (
@@ -17,8 +17,22 @@ import (
 )
 
 var current atomic.Pointer[network.Config]
+var applyFilter func(network.Policy) error
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "policy" {
+		if applyFilter == nil {
+			log.Fatal("unsupported network filter")
+		}
+		var p network.Policy
+		if err := json.Unmarshal([]byte(os.Args[2]), &p); err != nil {
+			log.Fatal(err)
+		}
+		if err := applyFilter(p); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "pause" {
 		done := make(chan os.Signal, 1)
 		signal.Notify(done, syscall.SIGTERM, os.Interrupt)
