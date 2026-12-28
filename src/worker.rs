@@ -307,7 +307,7 @@ mod tests {
     fn accepts_only_local_named_pipe_uris() {
         for good in [
             "npipe://./pipe/containerd-containerd",
-            "npipe:////./pipe/winelf_1",
+            "npipe:////./pipe/runtime_1",
         ] {
             assert!(local_pipe(good))
         }

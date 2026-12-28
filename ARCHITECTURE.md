@@ -76,7 +76,7 @@ The [inventory coordinator](upstream/cmd/winkube-worker/ownership.go) reads assi
 
 The [lifecycle commands](src/nodes.rs) use kubectl and the existing lab credentials. A successful stop records a local maintenance marker after drain. The worker uses it when reporting Ready and allocatable capacity. A start clears the marker before waiting for readiness. Cluster shutdown removes the managed registrations. Node keys and explicit stop markers survive shutdown.
 
-All logical nodes share a host and worker process. A distributed cluster requires independent agents and a different network and storage design. See [separate-host verification](docs/distributed-testing.md).
+All logical nodes share a host and worker process. [Enrolled workers](docs/worker-enrollment.md) run in separate processes. The tests used a single host.
 
 ## Enrolled workers
 
@@ -86,7 +86,7 @@ Enrollment and revocation require a stopped control plane. The supervisor rebuil
 
 Each worker uses the [upstream Lease controller](upstream/cmd/winkube-worker/lease.go) and kubelet's Node owner-reference helper. The Lease records liveness separately from the capacity and Ready updates. Kubernetes handles the transition to Unknown when heartbeats stop. Each joined process publishes its own Node status, capacity and stream endpoint. The worker authenticates before opening the runtime. Its client certificate fingerprint scopes container ownership, so replacing a credential cannot transfer cleanup rights. The worker process belongs to the joining CLI's Windows job. Its lifetime is independent of the control-plane supervisor.
 
-For Docker, the coordinating worker runs the Service and DNS helpers. The [peer inventory](upstream/cmd/winkube-worker/peers.go) uses authenticated worker endpoints and expires stale addresses. The coordinator checks EndpointSlice membership against the remote Pod UID and address. Remote addresses never become local cleanup targets. Docker membership requires a shared network. External CRI providers supply their own networking. See the [acceptance plan](docs/distributed-testing.md) for the limits of the single-PC test.
+For Docker, the coordinating worker runs the Service and DNS helpers. The [peer inventory](upstream/cmd/winkube-worker/peers.go) uses authenticated worker endpoints and expires stale addresses. The coordinator checks EndpointSlice membership against the remote Pod UID and address. Remote addresses never become local cleanup targets. Docker membership requires a shared network. External CRI providers supply their own networking.
 
 ## Node resources and scheduling
 

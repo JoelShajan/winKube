@@ -1,6 +1,6 @@
 # Engineering decisions
 
-Use the [source guide](docs/source.md) to locate an implementation. See the [release plan](ROADMAP.md) for future work.
+The [source guide](docs/source.md) maps these decisions to code and tests.
 
 | Topic | Decisions |
 |---|---|
@@ -25,7 +25,7 @@ Accepted 2026-12-27.
 
 The project requires a Windows-native control plane. Build the upstream Go programs for Windows x64. Keep the orchestration code in Rust. Each component retains its upstream command line and log file. Recovery behavior is defined in decision 006.
 
-The earlier [feasibility study](docs/feasibility.md) proposed running K3s in a Linux compatibility environment. That proposal is superseded. Kubernetes lists Linux targets for its [server builds](https://github.com/kubernetes/kubernetes/blob/v1.37.4/hack/lib/golang.sh). Every upstream update requires a Windows integration test.
+Kubernetes lists Linux targets for its [server builds](https://github.com/kubernetes/kubernetes/blob/v1.37.4/hack/lib/golang.sh). Every upstream update requires a Windows integration test.
 
 ## 002 · Pin dependencies and test behavior
 
@@ -37,11 +37,11 @@ Determinism means fixed dependency versions and a repeatable acceptance test. Cr
 
 On 2026-12-27 the initial Windows x64 build and the scripted build produced matching SHA-256 values for the five upstream executables on one machine. Both builds used the local Go cache. This check does not establish cross-machine reproducibility.
 
-## 003 · Keep winELF independent
+## 003 · Separate control-plane startup from workload execution
 
 Accepted 2026-12-27.
 
-Use a real Kubernetes scheduler and real controllers. A test may insert a temporary Node to check scheduling. Never register a placeholder worker during normal startup. Keep Linux compatibility code in the winELF repository.
+The upstream scheduler and controllers start without a runtime. Only an active worker registers a Node during normal startup. Tests can use synthetic Nodes to verify scheduler behavior.
 
 ## 004 · Keep state local to one user
 
@@ -63,11 +63,11 @@ The native offline installer reuses the verified ZIP and the Windows PowerShell 
 
 ## 008 · Keep worker providers optional
 
-The control plane has no dependency on winELF. Plan for optional providers. A Linux worker can use containerd through CRI. Docker and Podman can host Linux workloads through their engines. Their Windows backends may use a Linux VM. The Windows control plane remains independent of those choices.
+The control plane runs without a container engine. The optional worker connects to Docker or a local CRI v1 service. The runtime determines which workload features are available.
 
 ## 009 · Restrict the initial worker to Hello World
 
-A user starts a one-use worker with an explicit CLI command. Keep the Windows control plane independent of the engine. Verify a scheduler binding and inspect the container before reporting success. Test real Docker events separately from the scheduler fixture. General Pod execution requires a future worker with lifecycle and networking support.
+The first workload test used a one-use worker to verify scheduler binding and Docker container execution. Decision 015 replaced that path with the regular worker.
 
 ## 010 · Keep cluster selection local to winKube
 
@@ -77,17 +77,17 @@ Give each named cluster separate state and a port range. Record the active selec
 
 Use the existing Kubernetes Go module graph for client-go and CRI streaming. Build a Windows executable under the Rust supervisor. Reuse the Kubernetes implementation of port forwarding so a standard kubectl client can connect. Keep Docker access out of the control plane and the scheduler.
 
-The worker reconciles only the single-container Nginx example. A pinned digest makes the supported image reproducible across builds. Reject unsupported workloads instead of executing arbitrary Pod commands. The Hello World command remains a separate one-use path.
+The original worker supported a single Nginx container with a pinned image digest. Decision 013 removed that restriction.
 
 ## 012 · Keep workload execution behind a runtime contract
 
-The worker needs instance discovery, start, removal, log access and a connection to the workload port. Keep those operations behind the Go Runtime interface. A new provider must support the same Pod UID ownership and cleanup rules. The in-memory tests check recovery and readiness independently of Docker. A future winELF adapter can invoke a separate process or use local IPC. No winELF implementation ships with this release.
+The worker needs instance discovery, start, removal, log access and a connection to the workload port. Keep those operations behind the Go Runtime interface. A new provider must support the same Pod UID ownership and cleanup rules. The in-memory tests check recovery and readiness independently of Docker.
 
 ## 013 · Use a CRI v1 subset and explicit provider features
 
 This supersedes the Nginx restriction in 011 and the bespoke runtime calls in 012. The worker uses generated Kubernetes runtime and image clients. Run the bundled Docker adapter over an in-memory gRPC transport. Do not expose a Windows runtime listener. Real protocol calls let us test image policies and lifecycle requests with a second provider. The adapter is not a full CRI implementation.
 
-Keep kubelet responsibilities in the worker. The worker negotiates CRI v1 and checks provider capabilities. Docker owns engine access, port bindings and volume storage. Stream data, log reads and volume preparation need extensions. A future external runtime needs a secure transport and those extensions. See [the integration guide](docs/runtime.md).
+Keep kubelet responsibilities in the worker. The worker negotiates CRI v1 and checks provider capabilities. Docker owns engine access, port bindings and volume storage. Stream data, log reads and volume preparation need extensions. See [the integration guide](docs/runtime.md).
 
 ## 014 · Probe readiness directly
 
@@ -99,7 +99,7 @@ Replace the separate Hello World execution path from 009 with a manifest. The ol
 
 ## 016 · Plan networking in the worker
 
-Use Kubernetes EndpointSlices for Service membership. Check endpoint identities against the provider inventory before routing traffic. Give providers a complete desired network plan. A future winELF provider can implement address allocation and routing directly, independent of Docker's Linux helpers.
+Use Kubernetes EndpointSlices for Service membership. Check endpoint identities against the provider inventory before routing traffic. Give providers a complete desired network plan.
 
 ## 017 · Use explicit IPv4 addresses on a private bridge
 
@@ -109,7 +109,7 @@ A published Docker application port allowed traffic across two test bridges. Kee
 
 ## 018 · Share one runtime sandbox per Pod
 
-Use one CRI sandbox for all init and application containers. Track retries and probe state by container name within each Pod UID. Keep the Docker namespace holder inside the adapter. A future winELF provider can supply the same loopback and port behavior with its own network stack. Shared-memory transport remains optional.
+Use one CRI sandbox for all init and application containers. Track retries and probe state by container name within each Pod UID. Keep the Docker namespace holder inside the adapter.
 
 ## 019 · Bind local storage to the claim UID
 
@@ -143,11 +143,9 @@ Build reports from an allowlist of known status fields. Treat event messages and
 
 **Reason.** Rust owns the lifetime of Windows handles and the state lock. The Go worker imports the same Kubernetes modules that the build uses for kubectl. This gives the worker the upstream API types, CRI clients and streaming handlers. The event broadcaster also handles retries and aggregation.
 
-**Alternative considered.** A Rust worker could use generated protobuf bindings and a Kubernetes client. We would have to verify exec, port forwarding and event behavior against each upstream version. The API server, scheduler and controllers would still require the upstream Go build. We have no measurement that justifies a rewrite for performance.
+**Alternative considered.** A Rust worker would require separate bindings and compatibility checks for exec, port forwarding and events. The upstream components already require a Go toolchain.
 
-**Maintenance cost.** Contributors need both toolchains. Keep each process independent. Use CLI arguments, the Kubernetes API and the [runtime contract](docs/runtime.md) at component boundaries. Keep engine calls in the provider. This leaves winELF free to use Rust.
-
-**When to review.** Revisit the worker language if a compatibility issue, a measured resource cost or a recurring maintenance problem warrants a change. Compare both implementations with the same [release checks](CONTRIBUTING.md#release) before moving a boundary.
+**Maintenance cost.** Contributors need both toolchains. Keep each process independent. Use CLI arguments, the Kubernetes API and the [runtime contract](docs/runtime.md) at component boundaries. Keep engine calls in the provider.
 
 <a id="scheduling"></a>
 
@@ -155,7 +153,7 @@ Build reports from an allowlist of known status fields. Treat event messages and
 
 **Decision.** Ask the selected runtime for total CPU, memory and Pod slots. Publish these as Node capacity. Apply optional profile ceilings to compute allocatable resources. Never advertise more than the provider reports.
 
-**Reason.** Windows process limits govern the supervisor job. A workload engine can use a different resource pool. Docker Desktop exposes its Linux engine totals. A future winELF provider must report its own pool. The scheduler already accounts for assigned requests, so subtracting them from allocatable would count them twice.
+**Reason.** Windows process limits govern the supervisor job. A workload engine can use a different resource pool. Docker Desktop exposes its Linux engine totals. The scheduler already accounts for assigned requests, so subtracting them from allocatable would count them twice.
 
 **Limits.** The Docker adapter uses a 110-Pod ceiling within the bridge's /25 address pool. Other labs and applications can share the same engine. The report describes placement capacity. It cannot guarantee unused physical memory or CPU time.
 
@@ -179,21 +177,19 @@ Use the Kubernetes eviction API through kubectl for drain. Respect disruption bu
 
 Complete all node-scoped assignment reads before removing any orphaned sandbox. Verify the runtime's node label against the assigned Pod. Build one Service and DNS plan for the lab. Reserve ReadWriteOnce claims by namespace and name. Validate the bound claim UID separately at mount time. Allow a replacement on another local node to use the original volume only after release.
 
-## 029 · Treat separate Windows hosts as a distinct milestone
+## 029 · Distinguish logical nodes from separate hosts
 
-The local design tests Kubernetes placement and planned maintenance. One process failure can stop every local worker. A shared engine cannot demonstrate independent host recovery. The [0.9.x plan](ROADMAP.md) therefore includes independently runnable workers on Windows hosts, each with its own runtime and credentials.
-
-Follow the upstream node model for enrollment and heartbeats. Keep etcd and the engine private. Require routable Pod networks and explicit storage locality. Test worker loss separately from drain. The [acceptance plan](docs/distributed-testing.md) defines the evidence required before claiming distributed support.
+Local nodes share one worker process and one runtime. A process failure can stop every local node. An enrolled worker has its own process, identity and heartbeat. The [enrollment test](scripts/test-join.ps1) used one Docker engine on one PC. It did not establish independent host recovery.
 
 ## 030 · Validate node counts against runtime resources
 
-The original eight-node limit described the first locally verified range. It had no measured performance basis. Remove it. Before issuing worker credentials, verify that each node can receive a positive CPU share, memory, a Pod slot and a loopback address. Leave engine-specific ceilings with the provider. A synthetic Node record exercises less code than a local worker. See the [exploratory measurement](docs/preview-review.md#earlier-exploratory-measurement).
+Node count depends on available CPU, memory, Pod slots and loopback addresses. The provider supplies runtime limits. Synthetic Node records exercise the API without running workers. See the [exploratory measurement](docs/preview-review.md#earlier-exploratory-measurement).
 
 <a id="metrics"></a>
 
 ## 031 · Measure each container through CRI
 
-Use the runtime's cumulative CPU counter and working set. Keep the conversion from Docker Engine data in the adapter. Other providers, including winELF, can implement the same CRI call. Require two valid readings from the same container instance. Never turn a failed measurement into an idle reading. Report only workload totals on each logical node to avoid counting host usage several times.
+Use the runtime's cumulative CPU counter and working set. Keep the conversion from Docker Engine data in the adapter. The collector uses the same CRI call for all providers. Require two valid readings from the same container instance. Never turn a failed measurement into an idle reading. Report only workload totals on each logical node to avoid counting host usage several times.
 
 ## 032 · Use API aggregation and the upstream HPA
 
@@ -205,7 +201,7 @@ Scaling decisions remain with the controller manager. Test the behavior by apply
 
 ## 033 · Enforce policy inside the Pod network namespace
 
-Direct Pod traffic stays on the bridge and can bypass a Service relay. Use the Linux kernel to filter it. Restrict network administration to a short-lived helper in a verified lab namespace. Keep host networking, runtime sockets and application credentials out of that helper. Replace only the winKube table. Keep policy selection in the worker so winELF can enforce the same plan using its own network stack.
+Direct Pod traffic stays on the bridge and can bypass a Service relay. Use the Linux kernel to filter it. Restrict network administration to a short-lived helper in a verified lab namespace. Keep host networking, runtime sockets and application credentials out of that helper. Replace only the winKube table. The worker selects policies. The provider enforces them.
 
 An isolated container must wait for the filter to succeed before startup. On failure to update an existing filter, request a stop for the affected sandbox and report the failure. Retry through reconciliation. This behavior favors containment over availability.
 
@@ -219,13 +215,11 @@ Keep the generated runtime and image clients from decision 013. Allow an explici
 
 Use one node with an explicit scheduling budget. CRI does not define a portable host capacity query. Check readiness on heartbeat and probe the statistics method before advertising metrics. Read assigned CRI log files under the profile. Use synchronous exec for short commands.
 
-Keep optional extensions separate. A future winELF build can implement [the external contract](docs/runtime.md) without Docker or a change to the control plane. Require additional integration before advertising Service routing, volume support or policy enforcement. A Pod selected by an unsupported NetworkPolicy must stop.
+The [runtime contract](docs/runtime.md) separates optional extensions from CRI. Service routing, volume support and policy enforcement depend on provider capabilities. A Pod selected by an unsupported NetworkPolicy must stop.
 
 ## 036 · Publish the verified Windows preview
 
-Make the v0.9.2 prerelease available for local development. Keep its original tag and checksums so a user can verify the exact build that passed the local tests. Record the test scope and known limits in the [candidate report](docs/candidate.md). Update source documentation on main without replacing release files.
-
-Keep website hosting and package registry publication separate from repository visibility. The manual workflow prepares a draft for review. The full stress and security review remains on the 0.9.x plan.
+The first public preview was v0.9.2. The release tag and checksums identify the published build. The [candidate report](docs/candidate.md) records the test scope and limitations. Package registry publication is separate from a GitHub release.
 
 ## 037 · Publish the tested site on GitHub Pages
 
@@ -235,11 +229,11 @@ Keep the Windows build separate. A website change can deploy without rebuilding 
 
 ## 038 · Join a worker from the standard Windows installation
 
-Use `winkube worker` on the joining PC. Keep control-plane startup separate. Each joining PC runs its own worker process with independent credentials and a local runtime. Use the upstream Kubernetes Lease controller and Node owner reference. The Node authorizer limits Kubernetes API access. The provider must independently check which objects it owns in the local runtime. Preserve the existing local worker group for single-PC scheduling labs. Defer a smaller installer to the [packaging task](ROADMAP.md#future-packaging-task).
+Use `winkube worker` on the joining PC. Keep control-plane startup separate. Each joining PC runs its own worker process with independent credentials and a local runtime. Use the upstream Kubernetes Lease controller and Node owner reference. The Node authorizer limits Kubernetes API access. The provider must independently check which objects it owns in the local runtime. Preserve the existing local worker group for single-PC scheduling labs.
 
 Use offline approval and compare fingerprints over a separate trusted channel. Keep the worker key on its originating machine. Require a new issuer for every enrollment. Scope cleanup to the certificate. Start no remote API gateway until the operator approves a specific peer and listener.
 
-Pin new local volumes to the provisioning computer's logical nodes. A joined worker must refuse a local persistent claim. Keep separate-host support unverified until the [distributed test plan](docs/distributed-testing.md) passes on independent machines.
+Pin new local volumes to the provisioning computer's logical nodes. A joined worker must refuse a local persistent claim. Separate-host operation remains unverified.
 
 ## 039 · Confirm ownership before recovery
 
@@ -259,18 +253,14 @@ Check the content of an installation before accepting a same-version repair or r
 
 Use verified releases or compile pinned upstream source without changes. Use supported configuration and public interfaces. Keep adapters in winKube. This rule applies to experiments and every shipped build. Do not patch upstream source or executables, carry a fork or apply a build overlay.
 
-If a replacement requires an upstream change, keep the winKube implementation. Reconsider it when a released version supports the required behavior. Check compatibility and maintenance cost before replacing a working component. This keeps upgrades independent of private patches.
+If a replacement requires an upstream change, keep the winKube implementation.
 
 ## 042 · Keep DNS records in the worker's network plan
 
-Keep the built-in resolver for the Docker provider. The [native CoreDNS experiment](docs/coredns.md) used the unmodified Windows binary. The Kubernetes plugin answered a headless Service query from a manual EndpointSlice without a matching runtime Pod. The worker checks the Pod UID and address before publishing that record.
-
-Keep the experiment outside the distribution. A replacement must preserve the lab's ownership checks and isolation. Reconsider a stock DNS server if a required feature justifies a separate Windows process and a protected connection from the Pod network.
+The Docker provider uses the worker’s DNS records. The [CoreDNS test](docs/coredns.md) returned an address from a manual EndpointSlice without a matching runtime Pod. The worker requires a matching Pod UID and address.
 
 <a id="metrics-choice"></a>
 
 ## 043 · Keep the worker's resource metrics API
 
-Keep decisions 031 and 032. The [Windows Metrics Server experiment](docs/metrics-server.md) confirmed that unmodified v0.9.2 supports kubectl top and the upstream autoscaler with a kubelet-compatible scrape endpoint. It serves v1beta1 only. The decoder drops a node when its cumulative CPU or memory sample is zero. An idle logical node in winKube has zero workload usage by design.
-
-Keep the adapter in the test tree. Do not invent usage or charge Windows overhead to every logical node to keep it visible. Reconsider replacement when an unmodified release can preserve both API versions and the distinction between idle nodes and missing measurements.
+The worker serves v1 and v1beta1 and reports zero usage for idle nodes. In the [Windows Metrics Server experiment](docs/metrics-server.md), Metrics Server v0.9.2 supported `kubectl top` and autoscaling with a kubelet-compatible scrape endpoint. It served only v1beta1 and omitted nodes with zero cumulative CPU or memory usage.
