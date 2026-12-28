@@ -1,0 +1,463 @@
+ID,Area,Outcome,Finding or exclusion,Group,Upstream test,File under test/e2e
+1,API machinery,passed,,control,[sig-api-machinery] API priority and fairness should support FlowSchema API operations [Conformance],apimachinery/flowcontrol.go
+2,API machinery,passed,,control,[sig-api-machinery] API priority and fairness should support PriorityLevelConfiguration API operations [Conformance],apimachinery/flowcontrol.go
+3,API machinery,failed,HTTPS probes,extra,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] listing mutating webhooks should work [Conformance],apimachinery/webhook.go
+4,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] listing validating webhooks should work [Conformance],apimachinery/webhook.go
+5,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] patching/updating a mutating webhook should work [Conformance],apimachinery/webhook.go
+6,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] patching/updating a validating webhook should work [Conformance],apimachinery/webhook.go
+7,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should be able to create and update mutating webhook configurations with match conditions [Conformance],apimachinery/webhook.go
+8,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should be able to create and update validating webhook configurations with match conditions [Conformance],apimachinery/webhook.go
+9,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should be able to deny attaching pod [Conformance],apimachinery/webhook.go
+10,API machinery,unrun,HTTPS probes,,"[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should be able to deny custom resource creation, update and deletion [Conformance]",apimachinery/webhook.go
+11,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should be able to deny pod and configmap creation [Conformance],apimachinery/webhook.go
+12,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should deny crd creation [Conformance],apimachinery/webhook.go
+13,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should honor timeout [Conformance],apimachinery/webhook.go
+14,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should include webhook resources in discovery documents [Conformance],apimachinery/webhook.go
+15,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should mutate configmap [Conformance],apimachinery/webhook.go
+16,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should mutate custom resource [Conformance],apimachinery/webhook.go
+17,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should mutate custom resource with different stored version [Conformance],apimachinery/webhook.go
+18,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should mutate custom resource with pruning [Conformance],apimachinery/webhook.go
+19,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should mutate everything except 'skip-me' configmaps [Conformance],apimachinery/webhook.go
+20,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should mutate pod and apply defaults after mutation [Conformance],apimachinery/webhook.go
+21,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should not be able to mutate or prevent deletion of webhook configuration objects [Conformance],apimachinery/webhook.go
+22,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should reject mutating webhook configurations with invalid match conditions [Conformance],apimachinery/webhook.go
+23,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should reject validating webhook configurations with invalid match conditions [Conformance],apimachinery/webhook.go
+24,API machinery,unrun,HTTPS probes,,[sig-api-machinery] AdmissionWebhook [Privileged:ClusterAdmin] should unconditionally reject operations on fail closed webhook [Conformance],apimachinery/webhook.go
+25,API machinery,passed,,control,[sig-api-machinery] AggregatedDiscovery should support aggregated discovery interface [Conformance],apimachinery/aggregated_discovery.go
+26,API machinery,passed,,control,[sig-api-machinery] AggregatedDiscovery should support aggregated discovery interface for CRDs [Conformance],apimachinery/aggregated_discovery.go
+27,API machinery,passed,,control,[sig-api-machinery] AggregatedDiscovery should support raw aggregated discovery endpoint Accept headers [Conformance],apimachinery/aggregated_discovery.go
+28,API machinery,passed,,control,[sig-api-machinery] AggregatedDiscovery should support raw aggregated discovery request for CRDs [Conformance],apimachinery/aggregated_discovery.go
+29,API machinery,failed,HTTPS probes,extra,[sig-api-machinery] Aggregator Should be able to support the 1.17 Sample API Server using the current Aggregator [LinuxOnly] [Conformance],apimachinery/aggregator.go
+30,API machinery,unrun,HTTPS probes,,[sig-api-machinery] CustomResourceConversionWebhook [Privileged:ClusterAdmin] should be able to convert a non homogeneous list of CRs [Conformance],apimachinery/crd_conversion_webhook.go
+31,API machinery,unrun,HTTPS probes,,[sig-api-machinery] CustomResourceConversionWebhook [Privileged:ClusterAdmin] should be able to convert from CR v1 to CR v2 [Conformance],apimachinery/crd_conversion_webhook.go
+32,API machinery,passed,,control,[sig-api-machinery] CustomResourceDefinition Watch [Privileged:ClusterAdmin] CustomResourceDefinition Watch watch on custom resource definition objects [Conformance],apimachinery/crd_watch.go
+33,API machinery,passed,,control,[sig-api-machinery] CustomResourceDefinition resources [Privileged:ClusterAdmin] Simple CustomResourceDefinition creating/deleting custom resource definition objects works [Conformance],apimachinery/custom_resource_definition.go
+34,API machinery,passed,,control,[sig-api-machinery] CustomResourceDefinition resources [Privileged:ClusterAdmin] Simple CustomResourceDefinition getting/updating/patching custom resource definition status sub-resource works [Conformance],apimachinery/custom_resource_definition.go
+35,API machinery,passed,,control,[sig-api-machinery] CustomResourceDefinition resources [Privileged:ClusterAdmin] Simple CustomResourceDefinition listing custom resource definition objects works [Conformance],apimachinery/custom_resource_definition.go
+36,API machinery,passed,,control,[sig-api-machinery] CustomResourceDefinition resources [Privileged:ClusterAdmin] custom resource defaulting for requests and from storage works [Conformance],apimachinery/custom_resource_definition.go
+37,API machinery,passed,,control,[sig-api-machinery] CustomResourceDefinition resources [Privileged:ClusterAdmin] should include custom resource definition resources in discovery documents [Conformance],apimachinery/custom_resource_definition.go
+38,API machinery,failed,HTTPS probes,control,[sig-api-machinery] CustomResourceFieldSelectors [Privileged:ClusterAdmin] CustomResourceFieldSelectors MUST list and watch custom resources matching the field selector [Conformance],apimachinery/crd_selectable_fields.go
+39,API machinery,passed,,resources,[sig-api-machinery] CustomResourcePublishOpenAPI [Privileged:ClusterAdmin] removes definition from spec when one version gets changed to not be served [Conformance],apimachinery/crd_publish_openapi.go
+40,API machinery,passed,,resources,[sig-api-machinery] CustomResourcePublishOpenAPI [Privileged:ClusterAdmin] updates the published spec when one version gets renamed [Conformance],apimachinery/crd_publish_openapi.go
+41,API machinery,passed,,resources,[sig-api-machinery] CustomResourcePublishOpenAPI [Privileged:ClusterAdmin] works for CRD preserving unknown fields at the schema root [Conformance],apimachinery/crd_publish_openapi.go
+42,API machinery,passed,,resources,[sig-api-machinery] CustomResourcePublishOpenAPI [Privileged:ClusterAdmin] works for CRD preserving unknown fields in an embedded object [Conformance],apimachinery/crd_publish_openapi.go
+43,API machinery,passed,,resources,[sig-api-machinery] CustomResourcePublishOpenAPI [Privileged:ClusterAdmin] works for CRD with validation schema [Conformance],apimachinery/crd_publish_openapi.go
+44,API machinery,passed,,resources,[sig-api-machinery] CustomResourcePublishOpenAPI [Privileged:ClusterAdmin] works for CRD without validation schema [Conformance],apimachinery/crd_publish_openapi.go
+45,API machinery,passed,,resources,[sig-api-machinery] CustomResourcePublishOpenAPI [Privileged:ClusterAdmin] works for multiple CRDs of different groups [Conformance],apimachinery/crd_publish_openapi.go
+46,API machinery,passed,,resources,[sig-api-machinery] CustomResourcePublishOpenAPI [Privileged:ClusterAdmin] works for multiple CRDs of same group and version but different kinds [Conformance],apimachinery/crd_publish_openapi.go
+47,API machinery,passed,,resources,[sig-api-machinery] CustomResourcePublishOpenAPI [Privileged:ClusterAdmin] works for multiple CRDs of same group but different versions [Conformance],apimachinery/crd_publish_openapi.go
+48,API machinery,passed,,control,[sig-api-machinery] Discovery should locate the groupVersion and a resource within each APIGroup [Conformance],apimachinery/discovery.go
+49,API machinery,passed,,control,[sig-api-machinery] Discovery should validate PreferredVersion for each APIGroup [Conformance],apimachinery/discovery.go
+50,API machinery,passed,,control,[sig-api-machinery] FieldValidation should create/apply a CR with unknown fields for CRD with no validation schema [Conformance],apimachinery/field_validation.go
+51,API machinery,passed,,control,[sig-api-machinery] FieldValidation should create/apply a valid CR for CRD with validation schema [Conformance],apimachinery/field_validation.go
+52,API machinery,passed,,control,[sig-api-machinery] FieldValidation should create/apply an invalid CR with extra properties for CRD with validation schema [Conformance],apimachinery/field_validation.go
+53,API machinery,passed,,control,[sig-api-machinery] FieldValidation should detect duplicates in a CR when preserving unknown fields [Conformance],apimachinery/field_validation.go
+54,API machinery,passed,,control,[sig-api-machinery] FieldValidation should detect unknown and duplicate fields of a typed object [Conformance],apimachinery/field_validation.go
+55,API machinery,passed,,control,[sig-api-machinery] FieldValidation should detect unknown metadata fields in both the root and embedded object of a CR [Conformance],apimachinery/field_validation.go
+56,API machinery,passed,,control,[sig-api-machinery] FieldValidation should detect unknown metadata fields of a typed object [Conformance],apimachinery/field_validation.go
+57,API machinery,passed,,resources,[sig-api-machinery] Garbage collector should delete RS created by deployment when not orphaning [Conformance],apimachinery/garbage_collector.go
+58,API machinery,passed,,resources,[sig-api-machinery] Garbage collector should delete pods created by rc when not orphaning [Conformance],apimachinery/garbage_collector.go
+59,API machinery,passed,,serial,[sig-api-machinery] Garbage collector should keep the rc around until all its pods are deleted if the deleteOptions says so [Conformance] [Serial],apimachinery/garbage_collector.go
+60,API machinery,passed,,resources,[sig-api-machinery] Garbage collector should not be blocked by dependency circle [Conformance],apimachinery/garbage_collector.go
+61,API machinery,passed,,serial,[sig-api-machinery] Garbage collector should not delete dependents that have both valid owner and owner that's waiting for dependents to be deleted [Conformance] [Serial],apimachinery/garbage_collector.go
+62,API machinery,passed,,resources,[sig-api-machinery] Garbage collector should orphan RS created by deployment when deleteOptions.PropagationPolicy is Orphan [Conformance],apimachinery/garbage_collector.go
+63,API machinery,passed,,serial,[sig-api-machinery] Garbage collector should orphan pods created by rc if delete options say so [Conformance] [Serial],apimachinery/garbage_collector.go
+64,API machinery,passed,,resources,[sig-api-machinery] MutatingAdmissionPolicy [Privileged:ClusterAdmin] should mutate a Deployment [Conformance],apimachinery/mutatingadmissionpolicy.go
+65,API machinery,passed,,resources,[sig-api-machinery] MutatingAdmissionPolicy [Privileged:ClusterAdmin] should mutate a Deployment with annotations [Conformance],apimachinery/mutatingadmissionpolicy.go
+66,API machinery,passed,,control,[sig-api-machinery] MutatingAdmissionPolicy [Privileged:ClusterAdmin] should support MutatingAdmissionPolicy API operations [Conformance],apimachinery/mutatingadmissionpolicy.go
+67,API machinery,passed,,control,[sig-api-machinery] MutatingAdmissionPolicy [Privileged:ClusterAdmin] should support MutatingAdmissionPolicyBinding API operations [Conformance],apimachinery/mutatingadmissionpolicy.go
+68,API machinery,passed,,control,[sig-api-machinery] Namespaces should apply a finalizer to a Namespace [Conformance] [Serial],apimachinery/namespace.go
+69,API machinery,passed,,control,[sig-api-machinery] Namespaces should apply an update to a Namespace [Conformance] [Serial],apimachinery/namespace.go
+70,API machinery,passed,,control,[sig-api-machinery] Namespaces should apply changes to a namespace status [Conformance] [Serial],apimachinery/namespace.go
+71,API machinery,passed,,serial,[sig-api-machinery] Namespaces should ensure that all pods are removed when a namespace is deleted [Conformance] [Serial],apimachinery/namespace.go
+72,API machinery,passed,,serial,[sig-api-machinery] Namespaces should ensure that all services are removed when a namespace is deleted [Conformance] [Serial],apimachinery/namespace.go
+73,API machinery,passed,,control,[sig-api-machinery] Namespaces should patch a Namespace [Conformance] [Serial],apimachinery/namespace.go
+74,API machinery,passed,,resources,[sig-api-machinery] OrderedNamespaceDeletion namespace deletion should delete pod first [Conformance],apimachinery/namespace.go
+75,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should apply changes to a resourcequota status [Conformance],apimachinery/resource_quota.go
+76,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should be able to update and delete ResourceQuota. [Conformance],apimachinery/resource_quota.go
+77,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should create a ResourceQuota and capture the life of a configMap. [Conformance],apimachinery/resource_quota.go
+78,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should create a ResourceQuota and capture the life of a pod. [Conformance],apimachinery/resource_quota.go
+79,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should create a ResourceQuota and capture the life of a replica set. [Conformance],apimachinery/resource_quota.go
+80,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should create a ResourceQuota and capture the life of a replication controller. [Conformance],apimachinery/resource_quota.go
+81,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should create a ResourceQuota and capture the life of a secret. [Conformance],apimachinery/resource_quota.go
+82,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should create a ResourceQuota and capture the life of a service. [Conformance],apimachinery/resource_quota.go
+83,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should create a ResourceQuota and ensure its status is promptly calculated. [Conformance],apimachinery/resource_quota.go
+84,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should manage the lifecycle of a ResourceQuota [Conformance],apimachinery/resource_quota.go
+85,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should verify ResourceQuota with best effort scope. [Conformance],apimachinery/resource_quota.go
+86,API machinery,passed,,control,[sig-api-machinery] ResourceQuota should verify ResourceQuota with terminating scopes. [Conformance],apimachinery/resource_quota.go
+87,API machinery,passed,,control,[sig-api-machinery] Servers with support for API chunking should return chunks of results for list calls [Conformance],apimachinery/chunking.go
+88,API machinery,passed,,control,"[sig-api-machinery] Servers with support for API chunking should support continue listing from the last key if the original version has been compacted away, though the list is inconsistent [Conformance] [Slow]",apimachinery/chunking.go
+89,API machinery,passed,,control,[sig-api-machinery] Servers with support for Table transformation should return a 406 for a backend which does not implement metadata [Conformance],apimachinery/table_conversion.go
+90,API machinery,passed,,control,[sig-api-machinery] StorageVersionMigration CRUD Tests storagemigration.k8s.io/v1 StorageVersionMigration [Conformance],apimachinery/storage_version_migration.go
+91,API machinery,passed,,resources,[sig-api-machinery] ValidatingAdmissionPolicy [Privileged:ClusterAdmin] should allow expressions to refer variables. [Conformance],apimachinery/validatingadmissionpolicy.go
+92,API machinery,passed,,control,[sig-api-machinery] ValidatingAdmissionPolicy [Privileged:ClusterAdmin] should support ValidatingAdmissionPolicy API operations [Conformance],apimachinery/validatingadmissionpolicy.go
+93,API machinery,passed,,control,[sig-api-machinery] ValidatingAdmissionPolicy [Privileged:ClusterAdmin] should support ValidatingAdmissionPolicyBinding API operations [Conformance],apimachinery/validatingadmissionpolicy.go
+94,API machinery,passed,,resources,[sig-api-machinery] ValidatingAdmissionPolicy [Privileged:ClusterAdmin] should validate against a Deployment [Conformance],apimachinery/validatingadmissionpolicy.go
+95,API machinery,passed,,control,[sig-api-machinery] Watchers should be able to restart watching from the last resource version observed by the previous watch [Conformance],apimachinery/watch.go
+96,API machinery,passed,,control,[sig-api-machinery] Watchers should be able to start watching from a specific resource version [Conformance],apimachinery/watch.go
+97,API machinery,passed,,control,"[sig-api-machinery] Watchers should observe add, update, and delete watch notifications on configmaps [Conformance]",apimachinery/watch.go
+98,API machinery,passed,,control,[sig-api-machinery] Watchers should observe an object deletion if it stops meeting the requirements of the selector [Conformance],apimachinery/watch.go
+99,API machinery,passed,,control,[sig-api-machinery] Watchers should receive events on concurrent watches in same order [Conformance],apimachinery/watch.go
+100,API machinery,passed,,control,[sig-api-machinery] server version should find the server version [Conformance],apimachinery/server_version.go
+101,Applications,passed,,control,[sig-apps] ControllerRevision should manage the lifecycle of a ControllerRevision [Conformance] [Serial],apps/controller_revision.go
+102,Applications,passed,,clockjobs,[sig-apps] CronJob should not schedule jobs when suspended [Conformance] [Slow],apps/cronjob.go
+103,Applications,passed,,clockjobs,[sig-apps] CronJob should not schedule new jobs when ForbidConcurrent [Conformance] [Slow],apps/cronjob.go
+104,Applications,passed,,clockjobs,[sig-apps] CronJob should replace jobs when ReplaceConcurrent [Conformance],apps/cronjob.go
+105,Applications,passed,,clockjobs,[sig-apps] CronJob should schedule multiple jobs concurrently [Conformance],apps/cronjob.go
+106,Applications,passed,,resources,[sig-apps] CronJob should support CronJob API operations [Conformance],apps/cronjob.go
+107,Applications,passed,,serial,[sig-apps] Daemon set should list and delete a collection of DaemonSets [Conformance] [Serial],apps/daemon_set.go
+108,Applications,passed,,serial,[sig-apps] Daemon set should retry creating failed daemon pods [Conformance] [Serial],apps/daemon_set.go
+109,Applications,passed,,serial,[sig-apps] Daemon set should rollback without unnecessary restarts [Conformance] [Serial],apps/daemon_set.go
+110,Applications,passed,,serial,[sig-apps] Daemon set should run and stop complex daemon [Conformance] [Serial],apps/daemon_set.go
+111,Applications,passed,,serial,[sig-apps] Daemon set should run and stop simple daemon [Conformance] [Serial],apps/daemon_set.go
+112,Applications,passed,,serial,[sig-apps] Daemon set should update pod when spec was updated and update strategy is RollingUpdate [Conformance] [Serial],apps/daemon_set.go
+113,Applications,passed,,serial,[sig-apps] Daemon set should verify changes to a daemon set status [Conformance] [Serial],apps/daemon_set.go
+114,Applications,passed,,apps,[sig-apps] Deployment Deployment should have a working scale subresource [Conformance],apps/deployment.go
+115,Applications,passed,,apps,[sig-apps] Deployment RecreateDeployment should delete old pods and create new ones [Conformance],apps/deployment.go
+116,Applications,passed,,apps,[sig-apps] Deployment RollingUpdateDeployment should delete old pods and create new ones [Conformance],apps/deployment.go
+117,Applications,passed,,apps,[sig-apps] Deployment deployment should delete old replica sets [Conformance],apps/deployment.go
+118,Applications,passed,,apps,[sig-apps] Deployment deployment should support proportional scaling [Conformance],apps/deployment.go
+119,Applications,passed,,apps,[sig-apps] Deployment deployment should support rollover [Conformance],apps/deployment.go
+120,Applications,passed,,apps,[sig-apps] Deployment should run the lifecycle of a Deployment [Conformance],apps/deployment.go
+121,Applications,passed,,apps,[sig-apps] Deployment should validate Deployment Status endpoints [Conformance],apps/deployment.go
+122,Applications,passed,,resources,[sig-apps] DisruptionController Listing PodDisruptionBudgets for all namespaces should list and delete a collection of PodDisruptionBudgets [Conformance],apps/disruption.go
+123,Applications,passed,,apps,[sig-apps] DisruptionController should block an eviction until the PDB is updated to allow it [Conformance],apps/disruption.go
+124,Applications,passed,,resources,[sig-apps] DisruptionController should create a PodDisruptionBudget [Conformance],apps/disruption.go
+125,Applications,passed,,resources,[sig-apps] DisruptionController should observe PodDisruptionBudget status updated [Conformance],apps/disruption.go
+126,Applications,passed,,resources,[sig-apps] DisruptionController should update/patch PodDisruptionBudget status [Conformance],apps/disruption.go
+127,Applications,passed,,apps,[sig-apps] Job should adopt matching orphans and release non-matching pods [Conformance],apps/job.go
+128,Applications,failed,Privileged fixture,apps,[sig-apps] Job should allow to use a pod failure policy to ignore failure matching on DisruptionTarget condition [Conformance],apps/job.go
+129,Applications,failed,Privileged fixture,apps,[sig-apps] Job should allow to use the pod failure policy on exit code to fail the job early [Conformance],apps/job.go
+130,Applications,passed,,apps,[sig-apps] Job should apply changes to a job status [Conformance],apps/job.go
+131,Applications,failed,Indexed Jobs,apps,[sig-apps] Job should create pods for an Indexed job with completion indexes and specified hostname [Conformance],apps/job.go
+132,Applications,passed,,apps,[sig-apps] Job should delete a job [Conformance],apps/job.go
+133,Applications,failed,Indexed Jobs,finish,[sig-apps] Job should execute all indexes despite some failing when using backoffLimitPerIndex [Conformance],apps/job.go
+134,Applications,passed,,apps,[sig-apps] Job should manage the lifecycle of a job [Conformance],apps/job.go
+135,Applications,failed,Indexed Jobs,apps,[sig-apps] Job should mark indexes as failed when the FailIndex action is matched in podFailurePolicy [Conformance],apps/job.go
+136,Applications,passed,,apps,[sig-apps] Job should run a job to completion when tasks sometimes fail and are locally restarted [Conformance],apps/job.go
+137,Applications,failed,Indexed Jobs,apps,[sig-apps] Job should terminate job execution when the number of failed indexes exceeds maxFailedIndexes [Conformance],apps/job.go
+138,Applications,failed,Indexed Jobs,apps,[sig-apps] Job with successPolicy should succeeded when all indexes succeeded [Conformance],apps/job.go
+139,Applications,failed,Indexed Jobs,finish,[sig-apps] Job with successPolicy succeededCount rule should succeeded even when some indexes remain pending [Conformance],apps/job.go
+140,Applications,failed,Indexed Jobs,finish,[sig-apps] Job with successPolicy succeededIndexes rule should succeeded even when some indexes remain pending [Conformance],apps/job.go
+141,Applications,passed,,apps,[sig-apps] ReplicaSet Replace and Patch tests [Conformance],apps/replica_set.go
+142,Applications,passed,,apps,[sig-apps] ReplicaSet Replicaset should have a working scale subresource [Conformance],apps/replica_set.go
+143,Applications,passed,,apps,[sig-apps] ReplicaSet should adopt matching pods on creation and release no longer matching pods [Conformance],apps/replica_set.go
+144,Applications,passed,,resources,[sig-apps] ReplicaSet should list and delete a collection of ReplicaSets [Conformance],apps/replica_set.go
+145,Applications,failed,API proxy,apps,[sig-apps] ReplicaSet should serve a basic image on each replica with a public image [Conformance],apps/replica_set.go
+146,Applications,passed,,apps,[sig-apps] ReplicaSet should validate Replicaset Status endpoints [Conformance],apps/replica_set.go
+147,Applications,passed,,apps,[sig-apps] ReplicationController should adopt matching pods on creation [Conformance],apps/rc.go
+148,Applications,passed,,apps,[sig-apps] ReplicationController should get and update a ReplicationController scale [Conformance],apps/rc.go
+149,Applications,passed,,apps,[sig-apps] ReplicationController should release no longer matching pods [Conformance],apps/rc.go
+150,Applications,failed,API proxy,apps,[sig-apps] ReplicationController should serve a basic image on each replica with a public image [Conformance],apps/rc.go
+151,Applications,passed,,apps,[sig-apps] ReplicationController should surface a failure condition on a common issue like exceeded quota [Conformance],apps/rc.go
+152,Applications,passed,,apps,[sig-apps] ReplicationController should test the lifecycle of a ReplicationController [Conformance],apps/rc.go
+153,Applications,passed,,state,[sig-apps] StatefulSet Basic StatefulSet functionality [StatefulSetBasic] Burst scaling should run to completion even with unhealthy pods [Conformance] [Slow],apps/statefulset.go
+154,Applications,passed,,state,[sig-apps] StatefulSet Basic StatefulSet functionality [StatefulSetBasic] Scaling should happen in predictable order and halt if any stateful pod is unhealthy [Conformance] [Slow],apps/statefulset.go
+155,Applications,failed,Host ports,retry,[sig-apps] StatefulSet Basic StatefulSet functionality [StatefulSetBasic] Should recreate evicted statefulset [Conformance],apps/statefulset.go
+156,Applications,passed,,state,[sig-apps] StatefulSet Basic StatefulSet functionality [StatefulSetBasic] should have a working scale subresource [Conformance],apps/statefulset.go
+157,Applications,passed,,state,"[sig-apps] StatefulSet Basic StatefulSet functionality [StatefulSetBasic] should list, patch and delete a collection of StatefulSets [Conformance]",apps/statefulset.go
+158,Applications,passed,,state,[sig-apps] StatefulSet Basic StatefulSet functionality [StatefulSetBasic] should perform canary updates and phased rolling updates of template modifications [Conformance],apps/statefulset.go
+159,Applications,passed,,state,[sig-apps] StatefulSet Basic StatefulSet functionality [StatefulSetBasic] should perform rolling updates and roll backs of template modifications [Conformance],apps/statefulset.go
+160,Applications,passed,,state,[sig-apps] StatefulSet Basic StatefulSet functionality [StatefulSetBasic] should validate Statefulset Status endpoints [Conformance],apps/statefulset.go
+161,Architecture,passed,,resources,[sig-architecture] Conformance Tests should have at least two untainted nodes [Conformance],architecture/conformance.go
+162,Authentication,passed,,control,[sig-auth] Certificates API [Privileged:ClusterAdmin] should support CSR API operations [Conformance],auth/certificates.go
+163,Authentication,passed,,resources,[sig-auth] PodCertificateRequest API [Privileged:ClusterAdmin] should support PodCertificateRequest API operations [Conformance],auth/podcertificaterequest.go
+164,Authentication,failed,Projected volumes,more,[sig-auth] Projected PodCertificate [FeatureGate:PodCertificateRequest] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] MaxExpirationSeconds validations should issue certificate with default life time (24h) when MaxExpirationSeconds is not set [MinimumKubeletVersion:1.37] [Conformance],auth/projected_podcertificate.go
+165,Authentication,unrun,Projected volumes,,[sig-auth] Projected PodCertificate [FeatureGate:PodCertificateRequest] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] MaxExpirationSeconds validations should issue certificate with specified duration (1h) when MaxExpirationSeconds is set [MinimumKubeletVersion:1.37] [Conformance],auth/projected_podcertificate.go
+166,Authentication,passed,,resources,[sig-auth] Projected PodCertificate [FeatureGate:PodCertificateRequest] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] MaxExpirationSeconds validations should reject pod creation when MaxExpirationSeconds exceeds maximum (91d) [MinimumKubeletVersion:1.37] [Conformance],auth/projected_podcertificate.go
+167,Authentication,passed,,resources,[sig-auth] Projected PodCertificate [FeatureGate:PodCertificateRequest] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] MaxExpirationSeconds validations should reject pod creation when MaxExpirationSeconds is less than minimum (1h) [MinimumKubeletVersion:1.37] [Conformance],auth/projected_podcertificate.go
+168,Authentication,unrun,Projected volumes,,[sig-auth] Projected PodCertificate [FeatureGate:PodCertificateRequest] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should allow server and client pods to establish an mTLS connection [MinimumKubeletVersion:1.37] [Conformance],auth/projected_podcertificate.go
+169,Authentication,unrun,Projected volumes,,[sig-auth] Projected PodCertificate [FeatureGate:PodCertificateRequest] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should honor UserAnnotations for SPIFFE URI path [MinimumKubeletVersion:1.37] [Conformance],auth/projected_podcertificate.go
+170,Authentication,failed,Projected volumes,more,[sig-auth] ServiceAccounts ServiceAccountIssuerDiscovery should support OIDC discovery of service account issuer [Conformance],auth/service_accounts.go
+171,Authentication,passed,,clockjobs,[sig-auth] ServiceAccounts should allow opting out of API token automount [Conformance],auth/service_accounts.go
+172,Authentication,passed,,resources,[sig-auth] ServiceAccounts should create a serviceAccountToken and ensure a successful TokenReview [Conformance],auth/service_accounts.go
+173,Authentication,passed,,resources,[sig-auth] ServiceAccounts should guarantee kube-root-ca.crt exist in any namespace [Conformance],auth/service_accounts.go
+174,Authentication,failed,Account token,clockjobs,[sig-auth] ServiceAccounts should mount an API token into pods [Conformance],auth/service_accounts.go
+175,Authentication,failed,Projected volumes,clockjobs,[sig-auth] ServiceAccounts should mount projected service account token [Conformance],auth/service_accounts.go
+176,Authentication,passed,,resources,[sig-auth] ServiceAccounts should run through the lifecycle of a ServiceAccount [Conformance],auth/service_accounts.go
+177,Authentication,passed,,resources,[sig-auth] ServiceAccounts should update a ServiceAccount [Conformance],auth/service_accounts.go
+178,Authentication,passed,,control,[sig-auth] SubjectReview should support SubjectReview API operations [Conformance],auth/subjectreviews.go
+179,Authentication,passed,,resources,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] CRUD Tests certificates.k8s.io/v1 ClusterTrustBundles [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+180,Authentication,unrun,Projected volumes,,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should be able to mount a big number (>100) of CTBs [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+181,Authentication,failed,Projected volumes,more,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should be able to mount a single ClusterTrustBundle by name [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+182,Authentication,unrun,Projected volumes,,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should be able to specify multiple CTB volumes [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+183,Authentication,unrun,Projected volumes,,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should be capable to mount multiple trust bundles by signer+labels can combine all signer CTBs with an empty label selector [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+184,Authentication,unrun,Projected volumes,,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should be capable to mount multiple trust bundles by signer+labels can combine multiple CTBs with signer name and label selector [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+185,Authentication,unrun,Projected volumes,,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should be capable to mount multiple trust bundles by signer+labels should start if only signer name and explicit label selector matches nothing + optional=true [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+186,Authentication,unrun,Projected volumes,,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should be capable to mount multiple trust bundles by signer+labels should start if only signer name and nil label selector + optional=true [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+187,Authentication,unrun,Projected volumes,,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should prevent a pod from starting if: sets optional=false and no trust bundle matches query [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+188,Authentication,unrun,Projected volumes,,[sig-auth] [FeatureGate:ClusterTrustBundle] [FeatureGate:ClusterTrustBundleProjection] should prevent a pod from starting if: sets optional=false and the configured CTB does not exist [MinimumKubeletVersion:1.37] [Conformance],auth/projected_clustertrustbundle.go
+189,kubectl,failed,API proxy,extra,[sig-cli] Kubectl client Guestbook application should create and stop a working application [Conformance],kubectl/kubectl.go
+190,kubectl,passed,,resources,[sig-cli] Kubectl client Kubectl api-versions should check if v1 is in available api versions [Conformance],kubectl/kubectl.go
+191,kubectl,passed,,resources,[sig-cli] Kubectl client Kubectl cluster-info should check if Kubernetes control plane services is included in cluster-info [Conformance],kubectl/kubectl.go
+192,kubectl,passed,,state,[sig-cli] Kubectl client Kubectl describe should check if kubectl describe prints relevant information for rc and pods [Conformance],kubectl/kubectl.go
+193,kubectl,passed,,cli,[sig-cli] Kubectl client Kubectl diff should check if kubectl diff finds a difference for Deployments [Conformance],kubectl/kubectl.go
+194,kubectl,passed,,apps,[sig-cli] Kubectl client Kubectl expose should create services for rc [Conformance],kubectl/kubectl.go
+195,kubectl,passed,,apps,[sig-cli] Kubectl client Kubectl label should update the label on a resource [Conformance],kubectl/kubectl.go
+196,kubectl,passed,,apps,[sig-cli] Kubectl client Kubectl patch should add annotations for pods in rc [Conformance],kubectl/kubectl.go
+197,kubectl,passed,,apps,[sig-cli] Kubectl client Kubectl replace should update a single-container pod's image [Conformance],kubectl/kubectl.go
+198,kubectl,passed,,apps,[sig-cli] Kubectl client Kubectl run pod should create a pod from an image when restart is Never [Conformance],kubectl/kubectl.go
+199,kubectl,passed,,resources,[sig-cli] Kubectl client Kubectl server-side dry-run should check if kubectl can dry-run update Pods [Conformance],kubectl/kubectl.go
+200,kubectl,passed,,resources,[sig-cli] Kubectl client Kubectl version should check is all data is printed [Conformance],kubectl/kubectl.go
+201,kubectl,passed,,resources,[sig-cli] Kubectl client Proxy server should support --unix-socket=/path [Conformance],kubectl/kubectl.go
+202,kubectl,passed,,resources,[sig-cli] Kubectl client Proxy server should support proxy with --port 0 [Conformance],kubectl/kubectl.go
+203,kubectl,failed,API proxy,cli,[sig-cli] Kubectl client Update Demo should create and stop a replication controller [Conformance],kubectl/kubectl.go
+204,kubectl,failed,API proxy,cover,[sig-cli] Kubectl client Update Demo should scale a replication controller [Conformance],kubectl/kubectl.go
+205,kubectl,passed,,apps,[sig-cli] Kubectl logs logs should be able to retrieve and filter logs [Conformance],kubectl/logs.go
+206,Events,passed,,control,[sig-instrumentation] Events API should delete a collection of events [Conformance],instrumentation/events.go
+207,Events,passed,,control,"[sig-instrumentation] Events API should ensure that an event can be fetched, patched, deleted, and listed [Conformance]",instrumentation/events.go
+208,Events,passed,,control,[sig-instrumentation] Events should delete a collection of events [Conformance],instrumentation/core_events.go
+209,Events,passed,,control,[sig-instrumentation] Events should manage the lifecycle of an event [Conformance],instrumentation/core_events.go
+210,Networking,failed,API endpoints,control,[sig-network] API Server should have Endpoints and EndpointSlices pointing to API Server [Conformance],network/apiserver.go
+211,Networking,passed,,control,[sig-network] API Server should provide secure master service [Conformance],network/apiserver.go
+212,Networking,failed,API proxy,cover,[sig-network] DNS should provide /etc/hosts entries for the cluster [Conformance],network/dns.go
+213,Networking,failed,API proxy,traffic,[sig-network] DNS should provide DNS for ExternalName services [Conformance],network/dns.go
+214,Networking,failed,API proxy,traffic,[sig-network] DNS should provide DNS for pods for Hostname [Conformance],network/dns.go
+215,Networking,failed,API proxy,cover,[sig-network] DNS should provide DNS for pods for Subdomain [Conformance],network/dns.go
+216,Networking,failed,API proxy,traffic,[sig-network] DNS should provide DNS for services [Conformance],network/dns.go
+217,Networking,failed,API proxy,traffic,[sig-network] DNS should provide DNS for the cluster [Conformance],network/dns.go
+218,Networking,failed,API proxy,traffic,[sig-network] DNS should resolve DNS of partial qualified names for services [LinuxOnly] [Conformance],network/dns.go
+219,Networking,failed,Custom DNS,traffic,[sig-network] DNS should support configurable pod DNS nameservers [Conformance],network/dns.go
+220,Networking,passed,,resources,[sig-network] EndpointSlice should create Endpoints and EndpointSlices for Pods matching a Service [Conformance],network/endpointslice.go
+221,Networking,passed,,resources,[sig-network] EndpointSlice should create and delete EndpointSlices for a Service with a selector that matches no pods [Conformance],network/endpointslice.go
+222,Networking,failed,Manual slices,resources,[sig-network] EndpointSlice should support a Service with multiple endpoint IPs specified in multiple EndpointSlices [Conformance],network/endpointslice.go
+223,Networking,failed,Manual slices,resources,[sig-network] EndpointSlice should support a Service with multiple ports specified in multiple EndpointSlices [Conformance],network/endpointslice.go
+224,Networking,passed,,resources,[sig-network] EndpointSlice should support creating EndpointSlice API operations [Conformance],network/endpointslice.go
+225,Networking,passed,,resources,[sig-network] EndpointSliceMirroring should mirror a custom Endpoints resource through create update and delete [Conformance],network/endpointslicemirroring.go
+226,Networking,passed,,resources,[sig-network] Endpoints should test the lifecycle of an Endpoint [Conformance],network/endpoints.go
+227,Networking,passed,,resources,[sig-network] EndpointsController should create Endpoints for Pods matching a Service [Conformance],network/endpoints.go
+228,Networking,passed,,resources,[sig-network] EndpointsController should create and delete Endpoints for a Service with a selector that matches no pods [Conformance],network/endpoints.go
+229,Networking,unrun,Host ports,,[sig-network] HostPort validates that there is no conflict between pods with same hostPort but different hostIP and protocol [LinuxOnly] [Conformance],network/hostport.go
+230,Networking,passed,,control,[sig-network] Ingress API should support creating Ingress API operations [Conformance],network/ingress.go
+231,Networking,passed,,control,[sig-network] IngressClass API should support creating IngressClass API operations [Conformance],network/ingressclass.go
+232,Networking,passed,,traffic,[sig-network] Networking Granular Checks: Pods should function for intra-pod communication: http [Conformance] [NodeConformance],common/network/networking.go
+233,Networking,passed,,traffic,[sig-network] Networking Granular Checks: Pods should function for intra-pod communication: udp [Conformance] [NodeConformance],common/network/networking.go
+234,Networking,unrun,Host network,,[sig-network] Networking Granular Checks: Pods should function for node-pod communication: http [LinuxOnly] [Conformance] [NodeConformance],common/network/networking.go
+235,Networking,unrun,Host network,,[sig-network] Networking Granular Checks: Pods should function for node-pod communication: udp [LinuxOnly] [Conformance] [NodeConformance],common/network/networking.go
+236,Networking,failed,API proxy,finish,[sig-network] Proxy version v1 A set of valid responses are returned for both pod and service Proxy [Conformance],network/proxy.go
+237,Networking,inconclusive,API proxy,finish,[sig-network] Proxy version v1 A set of valid responses are returned for both pod and service ProxyWithPath [Conformance],network/proxy.go
+238,Networking,failed,API proxy,traffic,[sig-network] Proxy version v1 should proxy through a service and a pod [Conformance],network/proxy.go
+239,Networking,unrun,Load budget,,[sig-network] Service endpoints latency should not be very high [Conformance],network/service_latency.go
+240,Networking,passed,,control,[sig-network] ServiceCIDR and IPAddress API should support IPAddress API operations [Conformance],network/service_cidrs.go
+241,Networking,passed,,control,[sig-network] ServiceCIDR and IPAddress API should support ServiceCIDR API operations [Conformance],network/service_cidrs.go
+242,Networking,passed,,resources,[sig-network] Services should be able to change the type from ClusterIP to ExternalName [Conformance],network/service.go
+243,Networking,passed,,resources,[sig-network] Services should be able to change the type from ExternalName to ClusterIP [Conformance],network/service.go
+244,Networking,passed,,resources,[sig-network] Services should be able to change the type from ExternalName to NodePort [Conformance],network/service.go
+245,Networking,passed,,resources,[sig-network] Services should be able to change the type from NodePort to ExternalName [Conformance],network/service.go
+246,Networking,passed,,traffic,[sig-network] Services should be able to create a functioning NodePort service [Conformance],network/service.go
+247,Networking,failed,NodePort affinity,cover,[sig-network] Services should be able to switch session affinity for NodePort service [LinuxOnly] [Conformance],network/service.go
+248,Networking,passed,,traffic,[sig-network] Services should be able to switch session affinity for service with type clusterIP [LinuxOnly] [Conformance],network/service.go
+249,Networking,passed,,resources,[sig-network] Services should complete a service status lifecycle [Conformance],network/service.go
+250,Networking,passed,,resources,[sig-network] Services should delete a collection of services [Conformance],network/service.go
+251,Networking,passed,,resources,[sig-network] Services should find a service from listing all namespaces [Conformance],network/service.go
+252,Networking,failed,NodePort affinity,cover,[sig-network] Services should have session affinity work for NodePort service [LinuxOnly] [Conformance],network/service.go
+253,Networking,passed,,traffic,[sig-network] Services should have session affinity work for service with type clusterIP [LinuxOnly] [Conformance],network/service.go
+254,Networking,passed,,resources,[sig-network] Services should serve a basic endpoint from pods [Conformance],network/service.go
+255,Networking,passed,,traffic,[sig-network] Services should serve endpoints on same port and different protocols [Conformance],network/service.go
+256,Networking,passed,,cover,[sig-network] Services should serve multiport endpoints from pods [Conformance],network/service.go
+257,Node,passed,,pods,[sig-node] ConfigMap should be consumable as environment variable names with various prefixes [Conformance],common/node/configmap.go
+258,Node,passed,,pods,[sig-node] ConfigMap should be consumable via environment variable [Conformance] [NodeConformance],common/node/configmap.go
+259,Node,passed,,pods,[sig-node] ConfigMap should be consumable via the environment [Conformance] [NodeConformance],common/node/configmap.go
+260,Node,passed,,pods,[sig-node] ConfigMap should fail to create ConfigMap with empty key [Conformance],common/node/configmap.go
+261,Node,passed,,pods,[sig-node] ConfigMap should run through a ConfigMap lifecycle [Conformance],common/node/configmap.go
+262,Node,passed,,pods,[sig-node] ConfigMap should update ConfigMap successfully [Conformance] [NodeConformance],common/node/configmap.go
+263,Node,failed,Lifecycle hooks,extra,[sig-node] Container Lifecycle Hook when create a pod with lifecycle hook should execute poststart exec hook properly [Conformance] [NodeConformance],common/node/lifecycle_hook.go
+264,Node,unrun,Lifecycle hooks,,[sig-node] Container Lifecycle Hook when create a pod with lifecycle hook should execute poststart http hook properly [Conformance] [NodeConformance],common/node/lifecycle_hook.go
+265,Node,unrun,Lifecycle hooks,,[sig-node] Container Lifecycle Hook when create a pod with lifecycle hook should execute prestop exec hook properly [Conformance] [NodeConformance],common/node/lifecycle_hook.go
+266,Node,unrun,Lifecycle hooks,,[sig-node] Container Lifecycle Hook when create a pod with lifecycle hook should execute prestop http hook properly [Conformance] [NodeConformance],common/node/lifecycle_hook.go
+267,Node,passed,,pods,[sig-node] Container Runtime blackbox test on terminated container should report termination message as empty when pod succeeds and TerminationMessagePolicy FallbackToLogsOnError is set [Conformance] [NodeConformance],common/node/runtime.go
+268,Node,failed,Termination messages,pods,[sig-node] Container Runtime blackbox test on terminated container should report termination message from file when pod succeeds and TerminationMessagePolicy FallbackToLogsOnError is set [Conformance] [NodeConformance],common/node/runtime.go
+269,Node,failed,Termination messages,pods,[sig-node] Container Runtime blackbox test on terminated container should report termination message from log output if TerminationMessagePolicy FallbackToLogsOnError is set [Conformance] [NodeConformance],common/node/runtime.go
+270,Node,failed,Termination messages,pods,[sig-node] Container Runtime blackbox test on terminated container should report termination message if TerminationMessagePath is set as non-root user and at a non-default path [Conformance] [NodeConformance],common/node/runtime.go
+271,Node,failed,Memory emptyDir,pods,[sig-node] Container Runtime blackbox test when starting a container that exits should run with the expected status [Conformance] [NodeConformance],common/node/runtime.go
+272,Node,passed,,pods,[sig-node] Containers should be able to override the image's default arguments (container cmd) [Conformance] [NodeConformance],common/node/containers.go
+273,Node,passed,,pods,[sig-node] Containers should be able to override the image's default command (container entrypoint) [Conformance] [NodeConformance],common/node/containers.go
+274,Node,passed,,pods,[sig-node] Containers should be able to override the image's default command and arguments [Conformance] [NodeConformance],common/node/containers.go
+275,Node,passed,,pods,[sig-node] Containers should use the image defaults if command and args are blank [Conformance] [NodeConformance],common/node/containers.go
+276,Node,failed,Resource variables,probes,[sig-node] Downward API should provide container's limits.cpu/memory and requests.cpu/memory as env vars [Conformance] [NodeConformance],common/node/downwardapi.go
+277,Node,failed,Resource variables,probes,[sig-node] Downward API should provide default limits.cpu/memory from node allocatable [Conformance] [NodeConformance],common/node/downwardapi.go
+278,Node,failed,Pod fields,probes,[sig-node] Downward API should provide host IP as an env var [Conformance] [NodeConformance],common/node/downwardapi.go
+279,Node,failed,Pod fields,probes,[sig-node] Downward API should provide hostIPs as an env var [Conformance] [NodeConformance],common/node/downwardapi.go
+280,Node,passed,,pods,[sig-node] Downward API should provide pod UID as env vars [Conformance] [NodeConformance],common/node/downwardapi.go
+281,Node,failed,Pod fields,pods,"[sig-node] Downward API should provide pod name, namespace and IP address as env vars [Conformance] [NodeConformance]",common/node/downwardapi.go
+282,Node,failed,Ephemeral containers,clockjobs,[sig-node] Ephemeral Containers should update the ephemeral containers in an existing pod [Conformance] [NodeConformance],common/node/ephemeral_containers.go
+283,Node,failed,Ephemeral containers,clockjobs,[sig-node] Ephemeral Containers will start an ephemeral container in an existing pod [Conformance] [NodeConformance],common/node/ephemeral_containers.go
+284,Node,failed,Image volumes,more,[sig-node] ImageVolume should succeed with pod and pull policy of Always [LinuxOnly] [MinimumKubeletVersion:1.35] [Conformance],common/node/image_volume.go
+285,Node,passed,,pods,[sig-node] InitContainer should invoke init containers on a RestartAlways pod [Conformance] [NodeConformance],common/node/init_container.go
+286,Node,passed,,pods,[sig-node] InitContainer should invoke init containers on a RestartNever pod [Conformance] [NodeConformance],common/node/init_container.go
+287,Node,failed,Init status,pods,[sig-node] InitContainer should not start app containers and fail the pod if init containers fail on a RestartNever pod [Conformance] [NodeConformance],common/node/init_container.go
+288,Node,failed,Init status,pods,[sig-node] InitContainer should not start app containers if init containers fail on a RestartAlways pod [Conformance] [NodeConformance],common/node/init_container.go
+289,Node,passed,,pods,[sig-node] Kubelet when scheduling a busybox command in a pod should print the output to logs [Conformance] [NodeConformance],common/node/kubelet.go
+290,Node,passed,,pods,[sig-node] Kubelet when scheduling a busybox command that always fails in a pod should be possible to delete [Conformance] [NodeConformance],common/node/kubelet.go
+291,Node,passed,,pods,[sig-node] Kubelet when scheduling a busybox command that always fails in a pod should have an terminated reason [Conformance] [NodeConformance],common/node/kubelet.go
+292,Node,passed,,pods,[sig-node] Kubelet when scheduling a read only busybox container should not write to root filesystem [LinuxOnly] [Conformance] [NodeConformance],common/node/kubelet.go
+293,Node,failed,Host aliases,pods,[sig-node] Kubelet when scheduling an agnhost Pod with hostAliases should write entries to /etc/hosts [Conformance] [NodeConformance],common/node/kubelet.go
+294,Node,failed,Host paths,pods,[sig-node] KubeletManagedEtcHosts should test kubelet managed /etc/hosts file [Conformance] [NodeConformance],common/node/kubelet_etc_hosts.go
+295,Node,passed,,pods,[sig-node] Lease lease API should be available [Conformance],common/node/lease.go
+296,Node,passed,,taints,[sig-node] NoExecuteTaintManager Multiple Pods evicts pods with minTolerationSeconds [Conformance] [Disruptive] [Serial],node/taints.go
+297,Node,passed,,taints,[sig-node] NoExecuteTaintManager Single Pod removing taint cancels eviction [Conformance] [Disruptive] [Serial],node/taints.go
+298,Node,passed,,serial,[sig-node] Node Lifecycle should run through the lifecycle of a node [Conformance],node/node_lifecycle.go
+299,Node,failed,RuntimeDefault,retry,[sig-node] Pod InPlace Resize Container burstable pods - extended 6 containers - various operations performed (including adding limits and requests) [MinimumKubeletVersion:1.34] [Conformance],common/node/pod_resize.go
+300,Node,failed,RuntimeDefault,retry,[sig-node] Pod InPlace Resize Container burstable pods - extended resize with equivalents [MinimumKubeletVersion:1.34] [Conformance],common/node/pod_resize.go
+301,Node,failed,RuntimeDefault,retry,[sig-node] Pod InPlace Resize Container resize pod via the replace endpoint [MinimumKubeletVersion:1.34] [Conformance],common/node/pod_resize.go
+302,Node,passed,,control,[sig-node] PodTemplates should delete a collection of pod templates [Conformance],common/node/podtemplates.go
+303,Node,passed,,control,[sig-node] PodTemplates should replace a pod template [Conformance],common/node/podtemplates.go
+304,Node,passed,,control,[sig-node] PodTemplates should run the lifecycle of PodTemplates [Conformance],common/node/podtemplates.go
+305,Node,passed,,probes,[sig-node] Pods Extended (pod generation) Pod Generation custom-set generation on new pods and graceful delete [Conformance],node/pods.go
+306,Node,failed,Observed generation,clockjobs,[sig-node] Pods Extended (pod generation) Pod Generation issue 500 podspec updates and verify generation and observedGeneration eventually converge [MinimumKubeletVersion:1.34] [Conformance],node/pods.go
+307,Node,failed,Observed generation,probes,[sig-node] Pods Extended (pod generation) Pod Generation pod generation should start at 1 and increment per update [MinimumKubeletVersion:1.34] [Conformance],node/pods.go
+308,Node,passed,,pods,[sig-node] Pods Extended Pods Set QOS Class should be set on Pods with matching resource requests and limits for memory and cpu [Conformance],node/pods.go
+309,Node,failed,RuntimeDefault,pods,[sig-node] Pods should allow activeDeadlineSeconds to be updated [Conformance] [NodeConformance],common/node/pods.go
+310,Node,failed,RuntimeDefault,pods,[sig-node] Pods should be submitted and removed [Conformance] [NodeConformance],common/node/pods.go
+311,Node,failed,RuntimeDefault,retry,[sig-node] Pods should be updated [Conformance] [NodeConformance],common/node/pods.go
+312,Node,failed,RuntimeDefault,pods,[sig-node] Pods should contain environment variables for services [Conformance] [NodeConformance],common/node/pods.go
+313,Node,failed,RuntimeDefault,pods,[sig-node] Pods should delete a collection of pods [Conformance],common/node/pods.go
+314,Node,failed,RuntimeDefault,pods,[sig-node] Pods should get a host IP [Conformance] [NodeConformance],common/node/pods.go
+315,Node,failed,RuntimeDefault,pods,[sig-node] Pods should patch a pod status [Conformance],common/node/pods.go
+316,Node,failed,RuntimeDefault,pods,[sig-node] Pods should run through the lifecycle of Pods and PodStatus [Conformance],common/node/pods.go
+317,Node,failed,RuntimeDefault,pods,[sig-node] Pods should support remote command execution over websockets [Conformance] [NodeConformance],common/node/pods.go
+318,Node,failed,RuntimeDefault,retry,[sig-node] Pods should support retrieving logs from the container over websockets [Conformance] [NodeConformance],common/node/pods.go
+319,Node,unrun,Lifecycle hooks,,[sig-node] PreStop should call prestop when killing a pod [Conformance],node/pre_stop.go
+320,Node,passed,,probes,[sig-node] Probing container should *not* be restarted with a /healthz http liveness probe [Conformance] [NodeConformance],common/node/container_probe.go
+321,Node,failed,gRPC probes,extra,[sig-node] Probing container should *not* be restarted with a GRPC liveness probe [Conformance] [NodeConformance],common/node/container_probe.go
+322,Node,passed,,probes,"[sig-node] Probing container should *not* be restarted with a exec ""cat /tmp/health"" liveness probe [Conformance] [NodeConformance]",common/node/container_probe.go
+323,Node,passed,,probes,[sig-node] Probing container should *not* be restarted with a tcp:8080 liveness probe [Conformance] [NodeConformance],common/node/container_probe.go
+324,Node,passed,,probes,[sig-node] Probing container should be restarted with a /healthz http liveness probe [Conformance] [NodeConformance],common/node/container_probe.go
+325,Node,unrun,gRPC probes,,[sig-node] Probing container should be restarted with a GRPC liveness probe [Conformance] [NodeConformance],common/node/container_probe.go
+326,Node,passed,,probes,"[sig-node] Probing container should be restarted with a exec ""cat /tmp/health"" liveness probe [Conformance] [NodeConformance]",common/node/container_probe.go
+327,Node,passed,,probes,[sig-node] Probing container should have monotonically increasing restart count [Conformance] [NodeConformance],common/node/container_probe.go
+328,Node,passed,,probes,[sig-node] Probing container with readiness probe should not be ready before initial delay and never restart [Conformance] [NodeConformance],common/node/container_probe.go
+329,Node,passed,,probes,[sig-node] Probing container with readiness probe that fails should never be ready and never restart [Conformance] [NodeConformance],common/node/container_probe.go
+330,Node,passed,,resources,[sig-node] RuntimeClass should reject a Pod requesting a deleted RuntimeClass [Conformance] [NodeConformance],common/node/runtimeclass.go
+331,Node,passed,,resources,[sig-node] RuntimeClass should reject a Pod requesting a non-existent RuntimeClass [Conformance] [NodeConformance],common/node/runtimeclass.go
+332,Node,passed,,retry,[sig-node] RuntimeClass should schedule a Pod requesting a RuntimeClass and initialize its Overhead [Conformance] [NodeConformance],common/node/runtimeclass.go
+333,Node,passed,,retry,[sig-node] RuntimeClass should schedule a Pod requesting a RuntimeClass without PodOverhead [Conformance] [NodeConformance],common/node/runtimeclass.go
+334,Node,passed,,resources,[sig-node] RuntimeClass should support RuntimeClasses API operations [Conformance],common/node/runtimeclass.go
+335,Node,passed,,pods,[sig-node] Secrets should be consumable as environment variable names variable names with various prefixes [Conformance],common/node/secrets.go
+336,Node,passed,,pods,[sig-node] Secrets should be consumable from pods in env vars [Conformance] [NodeConformance],common/node/secrets.go
+337,Node,passed,,pods,[sig-node] Secrets should be consumable via the environment [Conformance] [NodeConformance],common/node/secrets.go
+338,Node,passed,,pods,[sig-node] Secrets should fail to create secret due to empty secret key [Conformance],common/node/secrets.go
+339,Node,passed,,pods,[sig-node] Secrets should patch a secret [Conformance],common/node/secrets.go
+340,Node,passed,,pods,[sig-node] Security Context When creating a container with runAsUser should run the container with uid 65534 [LinuxOnly] [Conformance] [NodeConformance],common/node/security_context.go
+341,Node,passed,,pods,[sig-node] Security Context When creating a pod with privileged should run the container as unprivileged when false [LinuxOnly] [Conformance] [NodeConformance],common/node/security_context.go
+342,Node,passed,,pods,[sig-node] Security Context When creating a pod with readOnlyRootFilesystem should run the container with writable rootfs when readOnlyRootFilesystem=false [Conformance] [NodeConformance],common/node/security_context.go
+343,Node,passed,,pods,[sig-node] Security Context should support container.SecurityContext.RunAsUser And container.SecurityContext.RunAsGroup [LinuxOnly] [Conformance],node/security_context.go
+344,Node,passed,,pods,[sig-node] Security Context should support pod.Spec.SecurityContext.RunAsUser And pod.Spec.SecurityContext.RunAsGroup [LinuxOnly] [Conformance],node/security_context.go
+345,Node,passed,,pods,[sig-node] Security Context when creating containers with AllowPrivilegeEscalation should not allow privilege escalation when false [LinuxOnly] [Conformance] [NodeConformance],common/node/security_context.go
+346,Node,unrun,Sysctls,,[sig-node] Sysctls [LinuxOnly] should reject invalid sysctls [Conformance] [NodeConformance],common/node/sysctl.go
+347,Node,unrun,Sysctls,,[sig-node] Sysctls [LinuxOnly] should support sysctls [Environment:NotInUserNS] [Conformance] [NodeConformance],common/node/sysctl.go
+348,Node,passed,,pods,[sig-node] Variable Expansion should allow composing env vars into new env vars [Conformance] [NodeConformance],common/node/expansion.go
+349,Node,passed,,pods,[sig-node] Variable Expansion should allow substituting values in a container's args [Conformance] [NodeConformance],common/node/expansion.go
+350,Node,passed,,pods,[sig-node] Variable Expansion should allow substituting values in a container's command [Conformance] [NodeConformance],common/node/expansion.go
+351,Node,unrun,Subpaths,,[sig-node] Variable Expansion should allow substituting values in a volume subpath [Conformance],common/node/expansion.go
+352,Node,unrun,Subpaths,,[sig-node] Variable Expansion should fail substituting values in a volume subpath with absolute path [Conformance],common/node/expansion.go
+353,Node,unrun,Subpaths,,[sig-node] Variable Expansion should fail substituting values in a volume subpath with backticks [Conformance],common/node/expansion.go
+354,Node,unrun,Subpaths,,[sig-node] Variable Expansion should succeed in writing subpaths in container [Conformance],common/node/expansion.go
+355,Node,unrun,Subpaths,,[sig-node] Variable Expansion should verify that a failing subpath expansion can be modified during the lifecycle of a container [Conformance] [Slow],common/node/expansion.go
+356,Resource allocation,passed,,resources,[sig-node] [DRA] CRUD Tests resource.k8s.io/v1 DeviceClass [Conformance],dra/dra.go
+357,Resource allocation,passed,,resources,[sig-node] [DRA] CRUD Tests resource.k8s.io/v1 DeviceTaintRule [Conformance],dra/dra.go
+358,Resource allocation,passed,,resources,[sig-node] [DRA] CRUD Tests resource.k8s.io/v1 ResourceClaim [Conformance],dra/dra.go
+359,Resource allocation,passed,,resources,[sig-node] [DRA] CRUD Tests resource.k8s.io/v1 ResourceClaimTemplate [Conformance],dra/dra.go
+360,Resource allocation,passed,,resources,[sig-node] [DRA] CRUD Tests resource.k8s.io/v1 ResourceSlice [Conformance],dra/dra.go
+361,Scheduling,passed,,control,[sig-scheduling] LimitRange should create a LimitRange with defaults and ensure pod has those defaults applied. [Conformance],scheduling/limit_range.go
+362,Scheduling,passed,,control,"[sig-scheduling] LimitRange should list, patch and delete a LimitRange by collection [Conformance]",scheduling/limit_range.go
+363,Scheduling,failed,RuntimeDefault,serial,[sig-scheduling] SchedulerPredicates validates resource limits of pods that are allowed to run [Conformance] [Serial],scheduling/predicates.go
+364,Scheduling,failed,RuntimeDefault,serial,[sig-scheduling] SchedulerPredicates validates that NodeSelector is respected if matching [Conformance] [Serial],scheduling/predicates.go
+365,Scheduling,passed,,resources,[sig-scheduling] SchedulerPredicates validates that NodeSelector is respected if not matching [Conformance] [Serial],scheduling/predicates.go
+366,Scheduling,unrun,Host ports,,[sig-scheduling] SchedulerPredicates validates that there exists conflict between pods with same hostPort and protocol but one using 0.0.0.0 hostIP [Conformance] [Serial],scheduling/predicates.go
+367,Scheduling,unrun,RuntimeDefault,,[sig-scheduling] SchedulerPreemption PreemptionExecutionPath runs ReplicaSets to verify preemption running path [Conformance] [Serial],scheduling/preemption.go
+368,Scheduling,passed,,serial,[sig-scheduling] SchedulerPreemption PriorityClass endpoints verify PriorityClass endpoints can be operated with different HTTP methods [Conformance] [Serial],scheduling/preemption.go
+369,Scheduling,failed,RuntimeDefault,taints,[sig-scheduling] SchedulerPreemption validates basic preemption works [Conformance] [Serial],scheduling/preemption.go
+370,Scheduling,unrun,RuntimeDefault,,[sig-scheduling] SchedulerPreemption validates lower priority pod preemption by critical pod [Conformance] [Serial],scheduling/preemption.go
+371,Scheduling,unrun,RuntimeDefault,,[sig-scheduling] SchedulerPreemption validates pod disruption condition is added to the preempted pod [Conformance] [Serial],scheduling/preemption.go
+372,Storage,passed,,resources,[sig-storage] CSIInlineVolumes should run through the lifecycle of a CSIDriver [Conformance],storage/csi_inline.go
+373,Storage,unrun,CSI driver,,[sig-storage] CSIInlineVolumes should support CSIVolumeSource in Pod API [Conformance],storage/csi_inline.go
+374,Storage,passed,,control,[sig-storage] CSINodes CSI Conformance should run through the lifecycle of a csinode [Conformance],storage/csi_node.go
+375,Storage,passed,,control,[sig-storage] CSIStorageCapacity should support CSIStorageCapacities API operations [Conformance],storage/csistoragecapacity.go
+376,Storage,passed,,state,[sig-storage] ConfigMap binary data should be reflected in volume [Conformance] [NodeConformance],common/storage/configmap_volume.go
+377,Storage,failed,Live volume updates,state,[sig-storage] ConfigMap optional updates should be reflected in volume [Conformance] [NodeConformance],common/storage/configmap_volume.go
+378,Storage,passed,,state,[sig-storage] ConfigMap should be consumable from pods in volume [Conformance] [NodeConformance],common/storage/configmap_volume.go
+379,Storage,unrun,Volume security context,,[sig-storage] ConfigMap should be consumable from pods in volume as non-root [Conformance] [NodeConformance],common/storage/configmap_volume.go
+380,Storage,passed,,state,[sig-storage] ConfigMap should be consumable from pods in volume with defaultMode set [LinuxOnly] [Conformance] [NodeConformance],common/storage/configmap_volume.go
+381,Storage,failed,Key remapping,extra,[sig-storage] ConfigMap should be consumable from pods in volume with mappings [Conformance] [NodeConformance],common/storage/configmap_volume.go
+382,Storage,unrun,Key remapping,,[sig-storage] ConfigMap should be consumable from pods in volume with mappings and Item mode set [LinuxOnly] [Conformance] [NodeConformance],common/storage/configmap_volume.go
+383,Storage,unrun,Key remapping,,[sig-storage] ConfigMap should be consumable from pods in volume with mappings as non-root [Conformance] [NodeConformance],common/storage/configmap_volume.go
+384,Storage,unrun,Key remapping,,[sig-storage] ConfigMap should be consumable in multiple volumes in the same pod [Conformance] [NodeConformance],common/storage/configmap_volume.go
+385,Storage,passed,,state,[sig-storage] ConfigMap should be immutable if `immutable` field is set [Conformance],common/storage/configmap_volume.go
+386,Storage,failed,Live volume updates,state,[sig-storage] ConfigMap updates should be reflected in volume [Conformance] [NodeConformance],common/storage/configmap_volume.go
+387,Storage,failed,Downward API volumes,extra,[sig-storage] Downward API volume should provide container's cpu limit [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+388,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should provide container's cpu request [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+389,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should provide container's memory limit [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+390,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should provide container's memory request [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+391,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should provide node allocatable (cpu) as default cpu limit if the limit is not set [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+392,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should provide node allocatable (memory) as default memory limit if the limit is not set [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+393,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should provide podname only [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+394,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should set DefaultMode on files [LinuxOnly] [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+395,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should set mode on item file [LinuxOnly] [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+396,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should update annotations on modification [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+397,Storage,unrun,Downward API volumes,,[sig-storage] Downward API volume should update labels on modification [Conformance] [NodeConformance],common/storage/downwardapi_volume.go
+398,Storage,passed,,state,[sig-storage] EmptyDir volumes pod should support shared volumes between containers [Conformance],common/storage/empty_dir.go
+399,Storage,failed,Volume security context,state,"[sig-storage] EmptyDir volumes should support (non-root,0644,default) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+400,Storage,unrun,Memory emptyDir,,"[sig-storage] EmptyDir volumes should support (non-root,0644,tmpfs) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+401,Storage,failed,Volume security context,state,"[sig-storage] EmptyDir volumes should support (non-root,0666,default) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+402,Storage,unrun,Memory emptyDir,,"[sig-storage] EmptyDir volumes should support (non-root,0666,tmpfs) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+403,Storage,failed,Volume security context,state,"[sig-storage] EmptyDir volumes should support (non-root,0777,default) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+404,Storage,unrun,Memory emptyDir,,"[sig-storage] EmptyDir volumes should support (non-root,0777,tmpfs) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+405,Storage,failed,Volume security context,retry,"[sig-storage] EmptyDir volumes should support (root,0644,default) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+406,Storage,unrun,Memory emptyDir,,"[sig-storage] EmptyDir volumes should support (root,0644,tmpfs) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+407,Storage,failed,Volume security context,state,"[sig-storage] EmptyDir volumes should support (root,0666,default) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+408,Storage,unrun,Memory emptyDir,,"[sig-storage] EmptyDir volumes should support (root,0666,tmpfs) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+409,Storage,failed,Volume security context,state,"[sig-storage] EmptyDir volumes should support (root,0777,default) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+410,Storage,unrun,Memory emptyDir,,"[sig-storage] EmptyDir volumes should support (root,0777,tmpfs) [LinuxOnly] [Conformance] [NodeConformance]",common/storage/empty_dir.go
+411,Storage,failed,Volume security context,state,[sig-storage] EmptyDir volumes volume on default medium should have the correct mode [LinuxOnly] [Conformance] [NodeConformance],common/storage/empty_dir.go
+412,Storage,unrun,Memory emptyDir,,[sig-storage] EmptyDir volumes volume on tmpfs should have the correct mode [LinuxOnly] [Conformance] [NodeConformance],common/storage/empty_dir.go
+413,Storage,failed,Key remapping,final,[sig-storage] EmptyDir wrapper volumes should not cause race condition when used for configmaps [Conformance] [Serial],storage/empty_dir_wrapper.go
+414,Storage,passed,,final,[sig-storage] EmptyDir wrapper volumes should not conflict [Conformance],storage/empty_dir_wrapper.go
+415,Storage,passed,,resources,[sig-storage] PersistentVolumes CSI Conformance should apply changes to a pv/pvc status [Conformance],storage/persistent_volumes.go
+416,Storage,passed,,resources,[sig-storage] PersistentVolumes CSI Conformance should run through the lifecycle of a PV and a PVC [Conformance],storage/persistent_volumes.go
+417,Storage,unrun,Projected volumes,,[sig-storage] Projected combined should project all components that make up the projection API [Projection] [Conformance] [NodeConformance],common/storage/projected_combined.go
+418,Storage,unrun,Projected volumes,,[sig-storage] Projected configMap optional updates should be reflected in volume [Conformance] [NodeConformance],common/storage/projected_configmap.go
+419,Storage,failed,Projected volumes,extra,[sig-storage] Projected configMap should be consumable from pods in volume [Conformance] [NodeConformance],common/storage/projected_configmap.go
+420,Storage,unrun,Projected volumes,,[sig-storage] Projected configMap should be consumable from pods in volume as non-root [Conformance] [NodeConformance],common/storage/projected_configmap.go
+421,Storage,unrun,Projected volumes,,[sig-storage] Projected configMap should be consumable from pods in volume with defaultMode set [LinuxOnly] [Conformance] [NodeConformance],common/storage/projected_configmap.go
+422,Storage,unrun,Projected volumes,,[sig-storage] Projected configMap should be consumable from pods in volume with mappings [Conformance] [NodeConformance],common/storage/projected_configmap.go
+423,Storage,unrun,Projected volumes,,[sig-storage] Projected configMap should be consumable from pods in volume with mappings and Item mode set [LinuxOnly] [Conformance] [NodeConformance],common/storage/projected_configmap.go
+424,Storage,unrun,Projected volumes,,[sig-storage] Projected configMap should be consumable from pods in volume with mappings as non-root [Conformance] [NodeConformance],common/storage/projected_configmap.go
+425,Storage,unrun,Projected volumes,,[sig-storage] Projected configMap should be consumable in multiple volumes in the same pod [Conformance] [NodeConformance],common/storage/projected_configmap.go
+426,Storage,unrun,Projected volumes,,[sig-storage] Projected configMap updates should be reflected in volume [Conformance] [NodeConformance],common/storage/projected_configmap.go
+427,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should provide container's cpu limit [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+428,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should provide container's cpu request [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+429,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should provide container's memory limit [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+430,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should provide container's memory request [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+431,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should provide node allocatable (cpu) as default cpu limit if the limit is not set [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+432,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should provide node allocatable (memory) as default memory limit if the limit is not set [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+433,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should provide podname only [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+434,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should set DefaultMode on files [LinuxOnly] [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+435,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should set mode on item file [LinuxOnly] [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+436,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should update annotations on modification [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+437,Storage,unrun,Projected volumes,,[sig-storage] Projected downwardAPI should update labels on modification [Conformance] [NodeConformance],common/storage/projected_downwardapi.go
+438,Storage,unrun,Projected volumes,,[sig-storage] Projected secret optional updates should be reflected in volume [Conformance] [NodeConformance],common/storage/projected_secret.go
+439,Storage,unrun,Projected volumes,,[sig-storage] Projected secret should be consumable from pods in volume [Conformance] [NodeConformance],common/storage/projected_secret.go
+440,Storage,unrun,Projected volumes,,[sig-storage] Projected secret should be consumable from pods in volume as non-root with defaultMode and fsGroup set [LinuxOnly] [Conformance] [NodeConformance],common/storage/projected_secret.go
+441,Storage,unrun,Projected volumes,,[sig-storage] Projected secret should be consumable from pods in volume with defaultMode set [LinuxOnly] [Conformance] [NodeConformance],common/storage/projected_secret.go
+442,Storage,unrun,Projected volumes,,[sig-storage] Projected secret should be consumable from pods in volume with mappings [Conformance] [NodeConformance],common/storage/projected_secret.go
+443,Storage,unrun,Projected volumes,,[sig-storage] Projected secret should be consumable from pods in volume with mappings and Item Mode set [LinuxOnly] [Conformance] [NodeConformance],common/storage/projected_secret.go
+444,Storage,unrun,Projected volumes,,[sig-storage] Projected secret should be consumable in multiple volumes in a pod [Conformance] [NodeConformance],common/storage/projected_secret.go
+445,Storage,failed,Live volume updates,state,[sig-storage] Secrets optional updates should be reflected in volume [Conformance] [NodeConformance],common/storage/secrets_volume.go
+446,Storage,passed,,state,[sig-storage] Secrets should be able to mount in a volume regardless of a different secret existing with same name in different namespace [Conformance] [NodeConformance],common/storage/secrets_volume.go
+447,Storage,passed,,state,[sig-storage] Secrets should be consumable from pods in volume [Conformance] [NodeConformance],common/storage/secrets_volume.go
+448,Storage,unrun,Volume security context,,[sig-storage] Secrets should be consumable from pods in volume as non-root with defaultMode and fsGroup set [LinuxOnly] [Conformance] [NodeConformance],common/storage/secrets_volume.go
+449,Storage,passed,,state,[sig-storage] Secrets should be consumable from pods in volume with defaultMode set [LinuxOnly] [Conformance] [NodeConformance],common/storage/secrets_volume.go
+450,Storage,unrun,Key remapping,,[sig-storage] Secrets should be consumable from pods in volume with mappings [Conformance] [NodeConformance],common/storage/secrets_volume.go
+451,Storage,unrun,Key remapping,,[sig-storage] Secrets should be consumable from pods in volume with mappings and Item Mode set [LinuxOnly] [Conformance] [NodeConformance],common/storage/secrets_volume.go
+452,Storage,unrun,Key remapping,,[sig-storage] Secrets should be consumable in multiple volumes in a pod [Conformance] [NodeConformance],common/storage/secrets_volume.go
+453,Storage,passed,,state,[sig-storage] Secrets should be immutable if `immutable` field is set [Conformance],common/storage/secrets_volume.go
+454,Storage,passed,,control,[sig-storage] StorageClasses CSI Conformance should run through the lifecycle of a StorageClass [Conformance],storage/storageclass.go
+455,Storage,failed,Subpaths,extra,[sig-storage] Subpath Atomic writer volumes should support subpaths with configmap pod [Conformance],storage/subpath.go
+456,Storage,unrun,Subpaths,,[sig-storage] Subpath Atomic writer volumes should support subpaths with configmap pod with mountPath of existing file [Conformance],storage/subpath.go
+457,Storage,unrun,Subpaths,,[sig-storage] Subpath Atomic writer volumes should support subpaths with downward pod [Conformance],storage/subpath.go
+458,Storage,unrun,Subpaths,,[sig-storage] Subpath Atomic writer volumes should support subpaths with projected pod [Conformance],storage/subpath.go
+459,Storage,unrun,Subpaths,,[sig-storage] Subpath Atomic writer volumes should support subpaths with secret pod [Conformance],storage/subpath.go
+460,Storage,passed,,control,[sig-storage] VolumeAttachment Conformance should apply changes to a volumeattachment status [Conformance],storage/volume_attachment.go
+461,Storage,passed,,control,[sig-storage] VolumeAttachment Conformance should run through the lifecycle of a VolumeAttachment [Conformance],storage/volume_attachment.go
+462,Storage,passed,,control,[sig-storage] VolumeAttributesClass [FeatureGate:VolumeAttributesClass] should run through the lifecycle of a VolumeAttributesClass [Conformance],storage/volumeattributesclass.go

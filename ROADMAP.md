@@ -32,6 +32,8 @@ Offer a worker-only Windows package later. Include the worker commands, provider
 
 Review the release assets and installation instructions for each candidate. Collect feedback on the public preview and use further 0.9.x releases for fixes.
 
+Use the [upstream compatibility assessment](docs/compatibility.md) to prioritize fixes. Repeat affected cases with unchanged upstream tests. Verify the provider can enforce a requested security setting before accepting it. Record remaining limits in the release scope.
+
 ## 1.0.0 · Stable release
 
 Review public preview feedback before starting 1.0.0. The release sequence goes directly from 0.9.x to 1.0.0.

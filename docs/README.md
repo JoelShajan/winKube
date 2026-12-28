@@ -32,6 +32,7 @@ Use trusted images and test data in a local lab.
 | Run a separately enrolled worker | [Worker enrollment](worker-enrollment.md) |
 | Plan tests on separate machines | [Distributed acceptance plan](distributed-testing.md) |
 | Check the v0.9.4 test results and known limits | [Release candidate](candidate.md) |
+| Review the upstream Kubernetes v1.37.4 results and gaps | [Compatibility assessment](compatibility.md) · [Case index](compatibility.csv) |
 | Plan a full release review | [Stress and security review](preview-review.md) |
 | Build and release checks | [Contributing](../CONTRIBUTING.md) |
 | Performance comparisons | [Startup measurements](startup.md) and [Linux reference data](linux-baseline.md) |
