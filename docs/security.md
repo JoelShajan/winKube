@@ -2,7 +2,7 @@
 
 Use a Windows account you trust. Keep the cluster directory and Docker context private. Anyone with the admin kubeconfig can control the cluster. A user with local Docker access can inspect application data and change runtime resources.
 
-Use trusted images and manifests. The control plane and worker run under your Windows account. Docker Desktop runs the Linux workloads. This preview is intended for a single user. Use [NetworkPolicy](network-policy.md) to restrict Pod traffic. All local nodes share a host. This preview cannot isolate hostile tenants.
+Use trusted images and manifests. The control plane and worker run under your Windows account. The selected runtime runs the Linux workloads. This preview is intended for a single user. With Docker, use [NetworkPolicy](network-policy.md) to restrict Pod traffic. All local nodes share a host. This preview cannot isolate hostile tenants.
 
 ## v0.8.0 review
 
@@ -43,5 +43,11 @@ The API server authorizes reads of `pods` and `nodes` in `metrics.k8s.io`. The m
 - Check the [storage lifecycle](pods.md#storage-limits) before deleting claims or resetting a lab. Back up application data separately.
 - Application logs can contain secrets. Treat the private `pod-logs` directory and optional `audit.log` as sensitive. Review [diagnostics and retention](logging.md) before sharing a report.
 - Verify downloads against the release checksums. The Windows preview packages are unsigned.
+
+## External runtime trust
+
+The [external client](external-cri.md) sends image pull credentials and Pod configuration to a service you select. Use only a trusted service with a restricted pipe ACL. Windows pipe ownership checks do not verify which program serves the pipe. A process under the same account is inside the trust boundary.
+
+The client restricts connections to local named pipes and uses anonymous impersonation. It suppresses gRPC error bodies. It opens logs by a generated name inside the private `cri-logs` directory. Protect that directory as you protect `pod-logs`. The runtime must enforce security settings and manage its network. Use Docker if your application requires NetworkPolicy.
 
 See [Contributing](../CONTRIBUTING.md) for the test commands. The checks use disposable labs on a Windows host with Docker Desktop.

@@ -14,6 +14,7 @@ The Rust launcher starts the cluster. The optional Go worker watches assigned Po
 | Change capacity reporting or admission | [Capacity](../upstream/cmd/winkube-worker/capacity.go), [requests](../upstream/cmd/winkube-worker/resources.go) and [admission](../upstream/cmd/winkube-worker/admission.go) | [Scheduling test](../scripts/test-scheduling.ps1) |
 | Change Pod behavior | [Worker](../upstream/cmd/winkube-worker) | [Workloads](../scripts/test-workloads.ps1) and [Pod lifecycle](../scripts/test-pods.ps1) |
 | Change a provider operation | [CRI boundary](../upstream/internal/contract/provider.go) and [Docker adapter](../upstream/internal/docker) | [Worker contract tests](../upstream/cmd/winkube-worker/worker_test.go) |
+| Connect an external runtime | [CRI client](../upstream/internal/external) and [log reader](../upstream/internal/crilog) | [Named pipe test](../scripts/test-cri.ps1) |
 | Change Pod isolation | [Policy compiler](../upstream/cmd/winkube-worker/policy.go), [network rules](../upstream/internal/network/policy.go) and [Docker filters](../upstream/internal/docker/policy.go) | [Policy tests](../scripts/test-policy.ps1) |
 | Change Service routing | [Network plan](../upstream/internal/network) and [Linux helper](../upstream/cmd/winkube-netd) | [Network isolation](../scripts/test-network.ps1) |
 | Change the installer | [Rust bootstrapper](../packaging/setup.rs) and [PowerShell installer](../packaging/install.ps1) | [Upgrade and rollback](../scripts/test-installer.ps1) |
@@ -28,12 +29,12 @@ The Rust launcher starts the cluster. The optional Go worker watches assigned Po
 
 For an operator walkthrough, see [logs and events](logging.md).
 
-## Source size in v0.9.1
+## Source size in v0.9.2
 
 | Language | Files | Source lines | Share |
 |---|---:|---:|---:|
-| Go | 68 | 8,054 | 73.3% |
-| Rust | 18 | 2,939 | 26.7% |
+| Go | 77 | 9,054 | 74.7% |
+| Rust | 18 | 3,071 | 25.3% |
 
 The count includes tests and the Rust installer. It excludes blank lines and lines that start with `//` after indentation. The comparison covers only Go and Rust files in this repository. Upstream dependencies, PowerShell scripts and website assets are outside the count. Source size does not measure execution time or memory use.
 

@@ -146,7 +146,12 @@ impl Lab {
                 sleep(Duration::from_millis(150));
             }
         }
-        if !self.running()? && (!start || self.backend.is_none()) {
+        if !self.running()?
+            && (!start
+                || self.backend.is_none()
+                || mode != self.backend
+                || mode == Some(crate::worker::Backend::Cri))
+        {
             self.cleanup_runtime()?;
         }
         if !start {

@@ -210,3 +210,11 @@ An isolated container must wait for the filter to succeed before startup. On fai
 ## 034 · Authorize the original Service connection
 
 The relay's outgoing connection has a different source address. Resolve access for the original client and final backend port. Permit a backend only when both directions allow the connection. Keep authenticated administration and health probes available. For a loopback NodePort, exclude ingress-isolated destinations when the frontend has no original Pod identity.
+
+## 035 · Connect to user-managed CRI v1 services
+
+Keep the generated runtime and image clients from decision 013. Allow an explicit local Windows named pipe for each service. Restrict the connection to a trusted pipe owner. Preserve the original selection in the worker session so that cleanup can reach it after a profile change. The operator manages the service lifetime.
+
+Use one node with an explicit scheduling budget. CRI does not define a portable host capacity query. Check readiness on heartbeat and probe the statistics method before advertising metrics. Read assigned CRI log files under the profile. Use synchronous exec for short commands.
+
+Keep optional extensions separate. A future winELF build can implement [the external contract](docs/runtime.md) without Docker or a change to the control plane. Require additional integration before advertising Service routing, volume support or policy enforcement. A Pod selected by an unsupported NetworkPolicy must stop.

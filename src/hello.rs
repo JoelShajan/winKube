@@ -39,7 +39,7 @@ pub fn run(lab: &Lab, engine: Option<worker::Backend>) -> Result<()> {
     let active = worker::active(&lab.dir);
     ensure!(
         lab.running()? && active.is_some() && (engine.is_none() || engine == active),
-        "start the worker with winkube up --engine docker"
+        "start the selected worker with winkube up --engine docker or --engine cri"
     );
     let sample = serde_json::from_str(include_str!("../docs/examples/hello.json"))?;
     let created: Value = serde_json::from_str(&kubectl(

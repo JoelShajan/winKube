@@ -15,9 +15,10 @@ import (
 )
 
 type nodeView struct {
-	pods  map[string]*v1.Pod
-	live  map[string]members
-	boxes map[string]string
+	unsupportedPolicy map[string]bool
+	pods              map[string]*v1.Pod
+	live              map[string]members
+	boxes             map[string]string
 }
 
 // Complete every node-scoped read before deciding that a sandbox is orphaned.
@@ -129,6 +130,26 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 		}
 	}
 	networkErr := primary.syncNetwork(ctx, owned, pods, targets)
+	if g.unmanaged != nil {
+		// Plain CRI has no NetworkPolicy API. Never start or keep a
+		// selected Pod as if a policy had been enforced.
+		list, err := g.unmanaged.List(ctx, meta.ListOptions{})
+		if err != nil {
+			networkErr = fmt.Errorf("read network policies: %w", err)
+		} else {
+			for i := range views {
+				views[i].unsupportedPolicy = map[string]bool{}
+				for uid, p := range views[i].pods {
+					for _, policy := range list.Items {
+						if policy.Namespace == p.Namespace && matches(&policy.Spec.PodSelector, p.Labels) {
+							views[i].unsupportedPolicy[uid] = true
+							break
+						}
+					}
+				}
+			}
+		}
+	}
 	var failures []error
 	if networkErr != nil {
 		failures = append(failures, networkErr)

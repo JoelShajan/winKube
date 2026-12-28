@@ -1,0 +1,153 @@
+package external
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+
+	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/network"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+)
+
+func namespaces() *cri.NamespaceOption {
+	return &cri.NamespaceOption{Network: cri.NamespaceMode_POD, Ipc: cri.NamespaceMode_POD, Pid: cri.NamespaceMode_CONTAINER}
+}
+func (c *client) configure(sb *cri.PodSandboxConfig) error {
+	if sb.GetMetadata().GetUid() == "" || sb.Labels[contract.PodUID] != sb.Metadata.Uid || sb.Labels[contract.Cluster] != c.cluster {
+		return errors.New("invalid sandbox owner")
+	}
+	sb.LogDirectory = c.files.dir
+	// CRI port mappings request host publication. A containerPort declaration
+	// is only metadata. The external runtime owns its network namespace.
+	sb.PortMappings = nil
+	sb.Linux = &cri.LinuxPodSandboxConfig{SecurityContext: &cri.LinuxSandboxSecurityContext{NamespaceOptions: namespaces()}}
+	return nil
+}
+
+func (c *client) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest, opts ...grpc.CallOption) (*cri.RunPodSandboxResponse, error) {
+	if err := c.configure(r.Config); err != nil {
+		return nil, err
+	}
+	r.RuntimeHandler = c.config.Handler
+	return c.RuntimeServiceClient.RunPodSandbox(ctx, r, opts...)
+}
+
+func (c *client) CreateContainer(ctx context.Context, r *cri.CreateContainerRequest, opts ...grpc.CallOption) (*cri.CreateContainerResponse, error) {
+	if err := c.configure(r.SandboxConfig); err != nil {
+		return nil, err
+	}
+	cfg := r.Config
+	uid := r.SandboxConfig.Metadata.Uid
+	if cfg.GetMetadata().GetName() == "" || cfg.Labels[contract.Cluster] != c.cluster || cfg.Labels[contract.PodUID] != uid || len(cfg.Mounts) != 0 || len(cfg.Devices) != 0 {
+		return nil, errors.New("invalid container identity or mounts")
+	}
+	if err := c.image(cfg.Image); err != nil {
+		return nil, err
+	}
+	sc := cfg.GetLinux().GetSecurityContext()
+	if sc == nil || sc.Privileged || !sc.NoNewPrivs || len(sc.GetCapabilities().GetAddCapabilities()) != 0 {
+		return nil, errors.New("unsafe container security context")
+	}
+	if cfg.Annotations["winkube.local/non-root"] == "true" && sc.RunAsUser == nil {
+		image, err := c.ImageStatus(ctx, &cri.ImageStatusRequest{Image: cfg.Image})
+		if err != nil || image.GetImage().GetUid().GetValue() <= 0 {
+			return nil, status.Error(codes.FailedPrecondition, "cannot verify non-root image user")
+		}
+		sc.RunAsUser = image.Image.Uid
+	}
+	sc.NamespaceOptions = namespaces()
+	sc.Seccomp = &cri.SecurityProfile{ProfileType: cri.SecurityProfile_RuntimeDefault}
+	if sc.Capabilities == nil {
+		sc.Capabilities = &cri.Capability{}
+	}
+	sc.Capabilities.DropCapabilities = append(sc.Capabilities.DropCapabilities, "NET_ADMIN", "NET_RAW")
+	cfg.LogPath = logName(uid, cfg.Metadata)
+	result, err := c.RuntimeServiceClient.CreateContainer(ctx, r, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if result.GetContainerId() == "" {
+		return nil, errors.New("missing runtime container ID")
+	}
+	c.files.track(result.ContainerId, cfg.LogPath)
+	return result, nil
+}
+
+func (c *client) RemoveContainer(ctx context.Context, r *cri.RemoveContainerRequest, opts ...grpc.CallOption) (*cri.RemoveContainerResponse, error) {
+	if !c.files.owns(r.ContainerId) {
+		return nil, errors.New("unknown runtime container")
+	}
+	result, err := c.RuntimeServiceClient.RemoveContainer(ctx, r, opts...)
+	if err != nil && status.Code(err) != codes.NotFound {
+		return nil, err
+	}
+	return result, c.files.forget(r.ContainerId)
+}
+
+// Read the standard sandbox network status. Only inspect sandboxes bound
+// to an owned member, and never use provider annotations as probe targets.
+func (c *client) ListContainers(ctx context.Context, r *cri.ListContainersRequest, opts ...grpc.CallOption) (*cri.ListContainersResponse, error) {
+	list, err := c.RuntimeServiceClient.ListContainers(ctx, r, opts...)
+	if err != nil {
+		return nil, err
+	}
+	addresses := map[string]string{}
+	for _, item := range list.Containers {
+		uid := item.GetLabels()[contract.PodUID]
+		if uid == "" || item.Labels[contract.Cluster] != c.cluster {
+			continue
+		}
+		if item.Id == "" || item.PodSandboxId == "" || item.GetMetadata().GetName() == "" {
+			return nil, errors.New("invalid CRI member")
+		}
+		delete(item.Annotations, network.PodAddress)
+		if item.State != cri.ContainerState_CONTAINER_RUNNING {
+			continue
+		}
+		addr, seen := addresses[item.PodSandboxId]
+		if !seen {
+			result, err := c.PodSandboxStatus(ctx, &cri.PodSandboxStatusRequest{PodSandboxId: item.PodSandboxId})
+			if err != nil {
+				return nil, err
+			}
+			sb := result.GetStatus()
+			if sb.GetId() != item.PodSandboxId || sb.GetMetadata().GetUid() != uid || sb.Labels[contract.Cluster] != c.cluster || sb.Labels[contract.PodUID] != uid {
+				return nil, errors.New("sandbox identity mismatch")
+			}
+			if ip, err := netip.ParseAddr(sb.GetNetwork().GetIp()); err == nil && ip.Is4() && ip.IsGlobalUnicast() {
+				addr = ip.String()
+			}
+			addresses[item.PodSandboxId] = addr
+		}
+		if item.Annotations == nil {
+			item.Annotations = map[string]string{}
+		}
+		item.Annotations[network.PodAddress] = addr
+	}
+	for _, item := range list.Containers {
+		if item.GetLabels()[contract.Cluster] == c.cluster && item.Labels[contract.PodUID] != "" {
+			c.files.track(item.Id, logName(item.Labels[contract.PodUID], item.Metadata))
+		}
+	}
+	return list, nil
+}
+
+func (c *client) ListPodSandbox(ctx context.Context, r *cri.ListPodSandboxRequest, opts ...grpc.CallOption) (*cri.ListPodSandboxResponse, error) {
+	list, err := c.RuntimeServiceClient.ListPodSandbox(ctx, r, opts...)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range list.Items {
+		if item.GetLabels()[contract.Cluster] != c.cluster {
+			continue
+		}
+		if item.Id == "" || item.GetMetadata().GetUid() == "" || item.Metadata.Uid != item.Labels[contract.PodUID] {
+			return nil, errors.New("invalid external sandbox identity")
+		}
+	}
+	return list, nil
+}

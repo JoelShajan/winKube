@@ -129,16 +129,17 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			continue
 		}
 		if w.slots[uid] == nil {
-			w.slots[uid] = &podSlot{members: map[string]*slot{}}
-			if len(i) > 0 {
-				w.slots[uid].box.id = boxes[uid]
-			}
+			w.slots[uid] = &podSlot{members: map[string]*slot{}, box: sandboxRef{id: boxes[uid]}}
 		}
 		s := w.slots[uid]
 		if budget != nil && !finished(p) {
 			s.admitted = true
 		}
-		if err := validate(p, w.backend.Capabilities()); err != nil {
+		invalid := validate(p, w.backend.Capabilities())
+		if view.unsupportedPolicy[uid] {
+			invalid = capability(false, "NetworkPolicy")
+		}
+		if err := invalid; err != nil {
 			if !s.rejected {
 				w.event(p, v1.Container{}, 0, v1.EventTypeWarning, "UnsupportedSpec", "The worker does not support a requested Pod setting")
 				s.rejected = true

@@ -19,6 +19,7 @@ import (
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/docker"
+	"github.com/JoelShajan/winKube/internal/external"
 	"github.com/JoelShajan/winKube/internal/network"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	discoveryclient "k8s.io/client-go/kubernetes/typed/discovery/v1"
@@ -42,7 +43,12 @@ func main() {
 	asJSON := flag.Bool("json", false, "print the resource report as JSON")
 	count := flag.Int("nodes", 1, "number of local worker nodes")
 	target := flag.String("node", "", "worker for resource report")
+	var config external.Config
+	flag.StringVar(&config.Endpoint, "cri-endpoint", "", "local CRI v1 runtime pipe")
+	flag.StringVar(&config.ImageEndpoint, "cri-image-endpoint", "", "optional image service pipe")
+	flag.StringVar(&config.Handler, "cri-handler", "", "optional runtime handler")
 	flag.Parse()
+	config.Capacity = contract.Capacity{CPUMillis: int64(budget.cpu), MemoryBytes: int64(budget.memory) << 20, MaxPods: int64(budget.pods)}
 	if *count < 1 || *count >= 1<<24-1 {
 		log.Fatal("worker count must be positive and fit the loopback address space")
 	}
@@ -52,7 +58,7 @@ func main() {
 		}
 		return
 	}
-	if *features {
+	if *features && *engine != "cri" {
 		if *engine != "docker" {
 			log.Fatal("unknown provider")
 		}
@@ -61,16 +67,16 @@ func main() {
 		}
 		return
 	}
-	if err := run(*api, *engine, *check, *clean, *size, budget, *count); err != nil {
+	if err := run(*api, *engine, *check, *clean, *size, budget, *count, config, *features); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count int) error {
+func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count int, config external.Config, features bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var owner string
-	if !check {
+	if !check && !features {
 		ca, err := os.ReadFile("pki/ca.crt")
 		if err != nil {
 			return err
@@ -82,6 +88,8 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	var backend *contract.Provider
 	var err error
 	switch engine {
+	case "cri":
+		backend, err = external.New(initCtx, config, owner, clean)
 	case "docker":
 		backend, err = docker.New(initCtx, owner, logMiB)
 	default:
@@ -107,7 +115,7 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 			return nil
 		}
 	}
-	if clean {
+	if clean && engine != "cri" {
 		if err = checkRuntime(initCtx, backend); err != nil {
 			return err
 		}
@@ -118,6 +126,9 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	}
 	if info.RuntimeApiVersion != "v1" {
 		return errors.New("provider must support CRI v1")
+	}
+	if features {
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"provider": engine, "cri": "v1", "runtime": info.RuntimeName, "features": backend.Capabilities(), "capacitySource": "profile"})
 	}
 	w := worker{budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
 	w.history, err = openHistory("pod-logs", logMiB<<20)
@@ -145,6 +156,10 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		}
 		go controller.run(ctx)
 	}
+	policies, err := policyclient.NewForConfig(clientConfig)
+	if err != nil {
+		return err
+	}
 	if provider, ok := backend.Extensions.(network.Provider); ok {
 		cidr := "10.96.0.0/12"
 		if data, readErr := os.ReadFile("pki/service-cidr"); readErr == nil {
@@ -168,10 +183,6 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		if err != nil {
 			return err
 		}
-		policies, err := policyclient.NewForConfig(clientConfig)
-		if err != nil {
-			return err
-		}
 		dns, err := provider.OpenNetwork(initCtx, cidr)
 		if err != nil {
 			return fmt.Errorf("open network: %w", err)
@@ -179,6 +190,9 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		w.network = &networking{policies: policies.NetworkPolicies(""), provider: provider, discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
 	}
 	group := &workerGroup{nodes: []*worker{&w}}
+	if w.network == nil {
+		group.unmanaged = policies.NetworkPolicies("")
+	}
 	defer func() {
 		stop()
 		stopCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)

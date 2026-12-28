@@ -87,7 +87,7 @@ func validateContainer(c v1.Container, f contract.Features) error {
 			}
 			continue
 		}
-		if err := capability(f.TCP, "TCP"); err != nil {
+		if err := capability(f.TCP || f.PodNetwork, "TCP"); err != nil {
 			return err
 		}
 	}

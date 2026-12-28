@@ -2,9 +2,9 @@
 
 winKube is an open-source Kubernetes control plane that runs directly on Windows. Deploy applications with kubectl and connect them by Service name.
 
-The control plane runs without a VM. The optional Docker worker uses Docker Desktop’s Linux engine for containers and networking.
+The control plane runs without a VM. Use Docker Desktop to run Linux containers with Service networking. You can also connect one worker to a [local CRI v1 runtime](https://github.com/JoelShajan/winKube/blob/v0.9.2/docs/external-cri.md).
 
-Keep all the files together, including `winkube-netd`. For NuGet, use the tools directory. See the [networking guide](https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/networking.md).
+Keep all the files together, including `winkube-netd`. For NuGet, use the tools directory. See the [networking guide](https://github.com/JoelShajan/winKube/blob/v0.9.2/docs/networking.md).
 
 ## Connect two applications
 
@@ -49,27 +49,27 @@ Remove the example and stop the cluster.
 
 Close the PowerShell window to clear the session setting. Cluster data and keys stay in `%LOCALAPPDATA%\winKube`. Keep this folder private.
 
-See [multi-container Pods and persistent volumes](https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/pods.md) to share files across containers. Deleting a claim removes its data by default.
+See [multi-container Pods and persistent volumes](https://github.com/JoelShajan/winKube/blob/v0.9.2/docs/pods.md) to share files across containers. Deleting a claim removes its data by default.
 
 ## Run two nodes on one PC
 
-Use `winkube create lab --nodes 2`, then run `winkube --cluster lab up --engine docker`. See [local nodes](https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/nodes.md) to spread replicas across the nodes and drain a worker. The nodes share one computer and container engine.
+Use `winkube create lab --nodes 2`, then run `winkube --cluster lab up --engine docker`. See [local nodes](https://github.com/JoelShajan/winKube/blob/v0.9.2/docs/nodes.md) to spread replicas across the nodes and drain a worker. The nodes share one computer and container engine.
 
 ## Restrict Pod traffic
 
-Use a [NetworkPolicy](https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/network-policy.md) to allow selected clients to reach a Service. The Docker worker also applies the policy to direct Pod traffic. Start with trusted Linux x64 images.
+Use a [NetworkPolicy](https://github.com/JoelShajan/winKube/blob/v0.9.2/docs/network-policy.md) to allow selected clients to reach a Service. The Docker worker also applies the policy to direct Pod traffic. Start with trusted Linux x64 images.
 
 ## Measure CPU and memory
 
-Run `kubectl top nodes` or `kubectl top pods --containers` with the worker running. Allow two samples after a container starts. Try the [autoscaling example](https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/metrics.md) to see a Deployment grow under load and shrink when it becomes idle.
+Run `kubectl top nodes` or `kubectl top pods --containers` with the worker running. Allow two samples after a container starts. Try the [autoscaling example](https://github.com/JoelShajan/winKube/blob/v0.9.2/docs/metrics.md) to see a Deployment grow under load and shrink when it becomes idle.
 
 ## Check scheduling capacity
 
-Run `winkube resources` with the worker running. The report shows how much CPU and memory the scheduler can still assign. Use the [scheduling lab](https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/scheduling.md) to see why a Pod stays Pending and how to release its reservation.
+Run `winkube resources` with the worker running. The report shows how much CPU and memory the scheduler can still assign. Use the [scheduling lab](https://github.com/JoelShajan/winKube/blob/v0.9.2/docs/scheduling.md) to see why a Pod stays Pending and how to release its reservation.
 
 ## Diagnose a restart
 
-Run `winkube diagnose` to check the selected lab. See [logs and events](https://github.com/JoelShajan/winKube/blob/v0.9.1/docs/logging.md) to inspect the previous container attempt.
+Run `winkube diagnose` to check the selected lab. See [logs and events](https://github.com/JoelShajan/winKube/blob/v0.9.2/docs/logging.md) to inspect the previous container attempt.
 
 ## Scope
 

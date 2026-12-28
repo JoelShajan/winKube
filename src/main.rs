@@ -38,25 +38,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Action {
     /// Create an isolated cluster profile.
-    Create {
-        name: String,
-        #[arg(long)]
-        api_port: Option<u16>,
-        /// CPU cap for native Windows processes, in percent.
-        #[arg(long)]
-        cpu_percent: Option<u32>,
-        /// Commit limit for native Windows processes, in MiB.
-        #[arg(long)]
-        memory_mib: Option<usize>,
-        /// Maximum size per component log and retained container attempt.
-        #[arg(long,default_value_t=4,value_parser=clap::value_parser!(u64).range(1..=256))]
-        log_mib: u64,
-        /// Record API mutation metadata in the private lab directory.
-        #[arg(long)]
-        audit: bool,
-        #[command(flatten)]
-        node: profile::NodeBudget,
-    },
+    Create(profile::Create),
     /// Show the configured clusters.
     List,
     /// Select the cluster used by winkube commands.
@@ -141,25 +123,7 @@ fn main() -> Result<()> {
     let (dir, default_profile) = match cli.state {
         Some(path) => (path, false),
         None => match &cli.action {
-            Action::Create {
-                name,
-                api_port,
-                cpu_percent,
-                memory_mib,
-                log_mib,
-                audit,
-                node,
-            } => {
-                return profile::create(
-                    name.clone(),
-                    *api_port,
-                    *cpu_percent,
-                    *memory_mib,
-                    *log_mib,
-                    *audit,
-                    *node,
-                );
-            }
+            Action::Create(options) => return profile::create(options),
             Action::List => return profile::list(),
             Action::Use { name } => return profile::select(name.clone()),
             _ => profile::resolve(cli.cluster)?,
@@ -232,7 +196,7 @@ fn main() -> Result<()> {
             std::process::exit(status.code().unwrap_or(1));
         }
         Action::Version => unreachable!(),
-        Action::Create { .. } | Action::Use { .. } | Action::List => {
+        Action::Create(_) | Action::Use { .. } | Action::List => {
             anyhow::bail!("remove --state to manage named profiles")
         }
     }

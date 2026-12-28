@@ -141,8 +141,13 @@ func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]
 	}
 	instances := map[string]members{}
 	sandboxes := map[string]string{}
+	seenBoxes, seenMembers := map[string]bool{}, map[string]bool{}
 	for _, sb := range boxes.Items {
 		if uid := sb.Labels[contract.PodUID]; uid != "" && sb.Labels[contract.Cluster] == w.owner {
+			if sb.Id == "" || seenBoxes[sb.Id] || sandboxes[uid] != "" {
+				return nil, nil, errors.New("missing or duplicate sandbox ID")
+			}
+			seenBoxes[sb.Id] = true
 			sandboxes[uid] = sb.Id
 		}
 	}
@@ -152,11 +157,11 @@ func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]
 			if instances[uid] == nil {
 				instances[uid] = members{}
 			}
-			if name == "" || instances[uid][name] != nil || (sandboxes[uid] != "" && sandboxes[uid] != c.PodSandboxId) {
+			if c.Id == "" || seenMembers[c.Id] || c.PodSandboxId == "" || sandboxes[uid] != c.PodSandboxId || name == "" || instances[uid][name] != nil {
 				return nil, nil, errors.New("invalid or duplicate Pod member")
 			}
 			instances[uid][name] = c
-			sandboxes[uid] = c.PodSandboxId
+			seenMembers[c.Id] = true
 		}
 	}
 	return instances, sandboxes, nil

@@ -2,13 +2,13 @@
 
 winKube is an open-source Kubernetes control plane that runs directly on Windows. Deploy applications with kubectl and connect them by Service name.
 
-The control plane runs without a VM. The optional Docker worker uses Docker Desktop’s Linux engine for containers and networking.
+The control plane runs without a VM. Use Docker Desktop to run Linux containers with Service networking. You can also connect one worker to a [local CRI v1 runtime](docs/external-cri.md).
 
-[Download v0.9.1](https://github.com/JoelShajan/winKube/releases/tag/v0.9.1) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.9.2](https://github.com/JoelShajan/winKube/releases/tag/v0.9.2) · [Documentation](docs/README.md) · [Build from source](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Install on Windows 11 x64
 
-Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.1/winKube-0.9.1-windows-x64-setup.exe) or extract `winKube-0.9.1-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
+Run [the offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.2/winKube-0.9.2-windows-x64-setup.exe) or extract `winKube-0.9.2-windows-x64.zip`. Verify the download against SHA256SUMS. The preview binaries are unsigned.
 
 Stop the previous version before upgrading. Keep `winkube-netd` with the other files. The worker uses it to create the lab network.
 

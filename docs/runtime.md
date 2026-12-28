@@ -1,6 +1,6 @@
 # Runtime integration
 
-winKube uses a native Windows worker for Pod lifecycle. The control plane runs independently. The supported provider is Docker Desktop with a local named pipe and a Linux x64 engine.
+winKube uses a native Windows worker for Pod lifecycle. The control plane runs independently. Select the built-in Docker provider or connect to an [external CRI v1 service](external-cri.md).
 
 ## Boundary
 
@@ -9,22 +9,23 @@ Kubernetes API ← client-go → Windows worker
                                   │
                        CRI v1 runtime and image clients
                                   │
-                        in-process gRPC connection
-                                  │
-                      Docker adapter → local engine
+                     ┌────────────┴────────────┐
+             In-process gRPC             Local named pipes
+              Docker adapter             External runtime
 ```
 
-The worker uses generated [CRI v1](https://kubernetes.io/docs/concepts/containers/cri/) clients for a subset of the protocol. The [contract package](../upstream/internal/contract/provider.go) connects the two services over an in-memory listener. No external gRPC port is open. The worker uses one sandbox per Pod UID. The provider supplies shared networking for Pods with multiple members.
+The worker uses generated [CRI v1](https://kubernetes.io/docs/concepts/containers/cri/) clients for a subset of the protocol. The [contract package](../upstream/internal/contract/provider.go) connects the Docker services over an in-memory listener. The external client dials one or two local Windows pipes. No external gRPC port is open. The worker uses one sandbox per Pod UID. The provider supplies shared networking for Pods with multiple members.
 
 | Owner | Responsibilities |
 |---|---|
 | Rust launcher | Process supervision, cluster identity and startup checks |
 | [Worker](../upstream/cmd/winkube-worker) | Pod translation, restart policy, probes, scheduling status and Kubernetes streaming endpoints |
+| [External client](../upstream/internal/external) | Pipe validation, image references, sandbox IPs and CRI log files |
 | [Docker adapter](../upstream/internal/docker) | Image handling, container operations, Docker volumes and the network data plane |
 
 The worker calls Version and Status, ImageStatus and PullImage, sandbox run/list/stop/remove, container create/start/list/status/stop/remove and ExecSync. Unused RPCs return Unimplemented. This subset cannot act as a drop-in runtime for an arbitrary kubelet.
 
-The standard CRI stream handoff and log-file contract need more integration for an external runtime. For now the worker uses provider extensions to read logs, execute interactive commands, connect to a TCP port and stage files. The Kubernetes API proxy authenticates to the worker with a separate client certificate.
+The external client reads the assigned CRI log file and uses `ExecSync` for commands without stdin or a terminal. It reads `PodSandboxStatus` for the Pod IP. Interactive sessions, TCP forwarding and volume staging require provider extensions. The Kubernetes API proxy authenticates to the worker with a separate client certificate.
 
 ## Node capacity
 
@@ -78,7 +79,13 @@ The worker translates Kubernetes policies to [provider-neutral rules](../upstrea
 
 A provider must advertise `NetworkPolicy` only when it can enforce direct Pod traffic and Service traffic. Apply the desired rules before starting a selected Pod. Reconcile label changes and policy removal for running Pods. Do not start an affected workload when a required filter cannot be installed. A future winELF provider can enforce this plan in its own network stack.
 
-## Add a provider
+## Connect a CRI service
+
+A runtime such as winELF can use the existing external client. Implement the calls above and retain the labels sent with each request. Return the sandbox UID and cluster label on discovery. Accept a Windows `log_directory` and a relative `log_path`. Use `stdout` and `stderr` records with CRI `P` and `F` flags. Apply the Linux security context, including the runtime default seccomp profile. Reject settings the runtime cannot enforce. The [test server](../upstream/test/cripipe) shows the protocol used by the local integration test.
+
+Use distinct IDs for different attempts. Return `NotFound` from `ContainerStats` for an unknown ID when the runtime supports statistics. Return `Unimplemented` to omit metrics. See [external capabilities](external-cri.md#supported-features).
+
+## Add a provider with extensions
 
 1. Supply runtime and image clients through `contract.Provider`. For an external process, use an authenticated local transport with access restricted to the user. Keep the in-process transport private.
 2. Return the supported features in `Capabilities()`. The zero value disables optional features. The worker rejects requests for unavailable capabilities before container creation. Check `winkube capabilities` for the bundled adapter.
@@ -86,4 +93,4 @@ A provider must advertise `NetworkPolicy` only when it can enforce direct Pod tr
 4. Implement supported stream and staging operations. Keep any provider-specific path or engine handle outside the Pod translator. Never interpret a user mount as a host filesystem path.
 5. Register the provider in the worker factory. Add its selection to the launcher. Run the [contract tests](../upstream/cmd/winkube-worker/worker_test.go) with the new provider. Test log delivery, exit status and cleanup on real workloads before release.
 
-A future winELF adapter can implement this boundary. No winELF or containerd backend ships in this version.
+The external client needs no additional provider registration. Install and manage the runtime separately.

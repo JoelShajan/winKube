@@ -75,7 +75,7 @@ impl Supervisor {
                     .map(String::from),
                 );
             } else if name == crate::worker::COMPONENT.name {
-                arguments.extend(self.lab.profile.node.arguments());
+                arguments.extend(self.lab.runtime_arguments(backend)?);
                 arguments.extend([
                     format!("--api={}", self.lab.profile.endpoint()),
                     format!("--engine={}", backend.name()),
@@ -153,11 +153,11 @@ impl Supervisor {
                 if let Some(engine) = self.lab.backend
                     && self.children.len() == ALL.len()
                 {
-                    if !probe.worker_access()? {
+                    if !probe.worker_access(engine == crate::worker::Backend::Docker)? {
                         continue;
                     }
                     let _ = fs::remove_file(self.lab.dir.join("worker.ready"));
-                    fs::write(self.lab.dir.join("worker.session"), engine.name())?;
+                    self.lab.save_runtime(engine)?;
                     self.start(&crate::worker::COMPONENT)?;
                 }
                 if !probe.default_account()

@@ -83,7 +83,7 @@ func (p *groupProvider) ListContainers(context.Context, *cri.ListContainersReque
 	return &cri.ListContainersResponse{Containers: []*cri.Container{{Id: "runtime-b", PodSandboxId: "box-b", Metadata: &cri.ContainerMetadata{Name: "app"}, Labels: map[string]string{contract.PodUID: "b", contract.Node: p.label, contract.Cluster: "test"}}}}, nil
 }
 func (p *groupProvider) ListPodSandbox(context.Context, *cri.ListPodSandboxRequest) (*cri.ListPodSandboxResponse, error) {
-	return &cri.ListPodSandboxResponse{}, nil
+	return &cri.ListPodSandboxResponse{Items: []*cri.PodSandbox{{Id: "box-b", Labels: map[string]string{contract.PodUID: "b", contract.Cluster: "test"}}}}, nil
 }
 
 func TestGroupRequiresCompleteInventory(t *testing.T) {

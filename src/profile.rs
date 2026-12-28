@@ -45,6 +45,30 @@ impl NodeBudget {
     }
 }
 
+#[derive(clap::Args)]
+pub struct Create {
+    name: String,
+    #[arg(long)]
+    api_port: Option<u16>,
+    /// CPU cap for native Windows processes, in percent.
+    #[arg(long)]
+    cpu_percent: Option<u32>,
+    /// Commit limit for native Windows processes, in MiB.
+    #[arg(long)]
+    memory_mib: Option<usize>,
+    /// Maximum size per component log and retained container attempt.
+    #[arg(long,default_value_t=4,value_parser=clap::value_parser!(u64).range(1..=256))]
+    log_mib: u64,
+    /// Record API mutation metadata in the private lab directory.
+    #[arg(long)]
+    audit: bool,
+    #[command(flatten)]
+    node: NodeBudget,
+
+    #[command(flatten)]
+    cri: crate::worker::CriConfig,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
@@ -58,6 +82,8 @@ pub struct Profile {
     pub audit: bool,
     #[serde(default, skip_serializing_if = "NodeBudget::is_default")]
     pub node: NodeBudget,
+    #[serde(default, skip_serializing_if = "crate::worker::CriConfig::empty")]
+    pub cri: crate::worker::CriConfig,
 }
 
 impl Default for Profile {
@@ -71,6 +97,7 @@ impl Default for Profile {
             log_mib: 4,
             audit: false,
             node: NodeBudget::default(),
+            cri: Default::default(),
         }
     }
 }
@@ -111,6 +138,7 @@ impl Profile {
             "node scheduling limits must be greater than zero"
         );
         ensure!(self.node.count() > 0, "nodes must be positive");
+        self.cri.validate(&self.node)?;
         let mut ports = self.ports();
         ports.sort();
         ensure!(
@@ -218,16 +246,9 @@ pub fn list() -> Result<()> {
     Ok(())
 }
 
-pub fn create(
-    name: String,
-    api: Option<u16>,
-    cpu: Option<u32>,
-    memory: Option<usize>,
-    log_mib: u64,
-    audit: bool,
-    node: NodeBudget,
-) -> Result<()> {
-    valid_name(&name)?;
+pub fn create(options: &Create) -> Result<()> {
+    let name = &options.name;
+    valid_name(name)?;
     ensure!(name != "default", "default is reserved");
     let root = root()?;
     fs::create_dir_all(&root)?;
@@ -249,7 +270,7 @@ pub fn create(
                 .iter()
                 .all(|(_, p)| p.api_port % 16384 != base % 16384)
     };
-    let base = match api {
+    let base = match options.api_port {
         Some(v) if available(v) => v,
         Some(_) => bail!("choose three consecutive free ports and a distinct network slot"),
         None => (17000..49000)
@@ -261,11 +282,12 @@ pub fn create(
         api_port: base,
         etcd_port: base + 1,
         peer_port: base + 2,
-        cpu_percent: cpu,
-        memory_mib: memory,
-        log_mib,
-        audit,
-        node,
+        cpu_percent: options.cpu_percent,
+        memory_mib: options.memory_mib,
+        log_mib: options.log_mib,
+        audit: options.audit,
+        node: options.node,
+        cri: options.cri.clone(),
     };
     cfg.validate()?;
     let staging = root.join(format!(

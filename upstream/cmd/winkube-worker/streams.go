@@ -106,6 +106,10 @@ func (w *worker) exec(out http.ResponseWriter, req *http.Request) {
 		http.Error(out, "invalid exec settings", 400)
 		return
 	}
+	if !w.backend.Capabilities().InteractiveExec && (opts.Stdin || opts.TTY) {
+		http.Error(out, "provider supports non-interactive exec only", 501)
+		return
+	}
 	remote.ServeExec(out, req, executor{w.backend, r}, req.PathValue("pod"), r.uid, r.container, req.URL.Query()["command"], opts, 5*time.Minute, 30*time.Second, remote.SupportedStreamingProtocols)
 }
 

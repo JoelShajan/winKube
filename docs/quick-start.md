@@ -1,6 +1,6 @@
 # Quick start
 
-Use winKube on Windows 11 x64. The control plane needs no container engine. The Docker worker uses Docker Desktop's Linux engine to run applications.
+Use winKube on Windows 11 x64. The control plane needs no container engine. This guide uses Docker Desktop's Linux engine to run applications. If you already have a compatible runtime, see [External CRI](external-cri.md).
 
 ## Install
 

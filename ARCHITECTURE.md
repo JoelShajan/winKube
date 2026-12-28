@@ -56,7 +56,11 @@ The Windows directory ACL limits access to the owner and LocalSystem. All proces
 
 The worker reads assigned Pods and compares their UIDs with the local provider inventory. Kubernetes controllers own Deployments and Jobs. The worker handles individual container lifecycle, health checks and Pod status. A failed list operation cannot authorize cleanup.
 
-The [runtime contract](docs/runtime.md) uses Kubernetes CRI v1 clients. The Docker provider implements the required service methods over in-process gRPC. Its Windows named pipe stays inside the Docker package. Log access, terminal streaming and TCP connections use explicit provider extensions.
+The [runtime contract](docs/runtime.md) uses Kubernetes CRI v1 clients. The Docker provider implements the required service methods over in-process gRPC. Its Windows named pipe stays inside the Docker package. The [external provider](upstream/internal/external) opens local Windows pipes to existing runtime and image services. The same worker handles both providers. The supervisor records the selected endpoint for cleanup. It never starts or stops the external service.
+
+The worker reads the external Pod IP from `PodSandboxStatus`. It sends no host port bindings. It maps non-interactive exec to `ExecSync` and reads [CRI records](upstream/internal/crilog) from the profile. The runtime can supply container usage. The profile supplies the scheduling budget for one node.
+
+The external client has no Service or storage extension. It checks NetworkPolicy selectors before admission and retires selected containers. See [external CRI](docs/external-cri.md) for feature limits.
 
 The Rust supervisor has no image handling or Pod lifecycle policy. A separate client command, `hello`, submits a sample Pod and reads the result through kubectl. It uses the same worker as any other workload.
 
@@ -114,7 +118,7 @@ The worker builds a [network plan](upstream/internal/network/plan.go) after succ
 
 The [Docker provider](upstream/internal/docker/network.go) creates a bridge per cluster. A new profile derives a /23 bridge from its API port. Kubernetes uses the lower /24 as the Service range. The provider reserves a /25 in the upper half for dynamic workload addresses. The persisted Service range and API certificate survive restarts. A profile without a saved range retains the v0.6.0 range of 10.96.0.0/12. Overlapping bridges cannot run together.
 
-The provider imports the packaged [network helper](upstream/cmd/winkube-netd) into its Linux engine. DNS and Service helpers run as non-root users with all capabilities dropped. Each reads only a route snapshot. It has no Docker socket or Kubernetes credentials. The DNS helper handles the lab domain and forwards other queries to the Docker resolver. A Service helper owns each virtual address. Connections use round robin, or source-IP hashing for ClientIP affinity. A separate frontend maps NodePorts to Windows loopback.
+The Docker provider imports the packaged [network helper](upstream/cmd/winkube-netd) into its Linux engine. DNS and Service helpers run as non-root users with all capabilities dropped. Each reads only a route snapshot. It has no Docker socket or Kubernetes credentials. The DNS helper handles the lab domain and forwards other queries to the Docker resolver. A Service helper owns each virtual address. Connections use round robin, or source-IP hashing for ClientIP affinity. A separate frontend maps NodePorts to Windows loopback.
 
 Application ports stay unpublished. Port forwarding and probes enter the bridge through a Docker exec stream in the network helper. This prevents Docker's host publication rules from exposing Pod ports to other bridge networks. The bridge is intended for trusted local workloads. The worker enforces [NetworkPolicy](docs/network-policy.md) for supported traffic.
 

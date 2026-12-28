@@ -91,7 +91,10 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 		if err != nil {
 			return prev, err
 		}
-		state := info.Status
+		state := info.GetStatus()
+		if state.GetId() != i.Id {
+			return prev, fmt.Errorf("missing or mismatched container status")
+		}
 		terminated := &v1.ContainerStateTerminated{ContainerID: status.ContainerID, ExitCode: state.ExitCode, Reason: state.Reason,
 			StartedAt: meta.NewTime(time.Unix(0, state.StartedAt)), FinishedAt: meta.NewTime(time.Unix(0, state.FinishedAt))}
 		if !restart(policy, state.ExitCode) {

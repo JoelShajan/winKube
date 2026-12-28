@@ -23,6 +23,8 @@ The default API address is `https://127.0.0.1:16443`. If you use a named lab, su
 | A binary is missing | Extract the full release into a new folder. Keep executables from the same release together. |
 | A loopback port is unavailable | Check the port owner with the command below. Use a separate named lab if another application needs the port. |
 | The API does not become ready | Read the API and etcd logs. Check the first error before restarting. |
+| External CRI startup fails | Run `winkube --cluster lab capabilities --engine cri`. Check both pipe names, the pipe permissions and the [runtime requirements](external-cri.md). |
+| `down` cannot reach the CRI runtime | Restore the original runtime pipe and retry. Keep the profile and its `worker.session` file until cleanup succeeds. |
 | The worker cannot reach Docker | Start Docker Desktop in Linux mode. Use `docker context show` to confirm the selected context. Check the server with `docker version`. |
 
 ```powershell

@@ -12,6 +12,7 @@ import (
 
 	"github.com/JoelShajan/winKube/internal/metrics"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	policyclient "k8s.io/client-go/kubernetes/typed/networking/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/util/retry"
 )
@@ -41,6 +42,7 @@ func (id nodeID) config(api string) *rest.Config {
 }
 
 type workerGroup struct {
+	unmanaged  policyclient.NetworkPolicyInterface
 	metrics    *metrics.Collector
 	nodes      []*worker
 	servers    []*http.Server

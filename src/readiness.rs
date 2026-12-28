@@ -85,7 +85,7 @@ impl Probe {
 
     // The worker needs read-only discovery. Its node certificate continues
     // to govern all Pod and Node writes.
-    pub fn worker_access(&self) -> Result<bool> {
+    pub fn worker_access(&self, local_extensions: bool) -> Result<bool> {
         const BASE: &str = "/apis/rbac.authorization.k8s.io/v1";
         let storage = serde_json::json!({
             "apiVersion":"storage.k8s.io/v1","kind":"StorageClass",
@@ -96,16 +96,18 @@ impl Probe {
             "apiVersion":"storage.k8s.io/v1","kind":"CSIDriver",
             "metadata":{"name":"local.winkube.io"},"spec":{"attachRequired":false}
         });
-        for (kind, obj) in [("storageclasses", storage), ("csidrivers", driver)] {
-            if !matches!(
-                self.status(
-                    "POST",
-                    &format!("/apis/storage.k8s.io/v1/{kind}"),
-                    &obj.to_string()
-                )?,
-                201 | 409
-            ) {
-                return Ok(false);
+        if local_extensions {
+            for (kind, obj) in [("storageclasses", storage), ("csidrivers", driver)] {
+                if !matches!(
+                    self.status(
+                        "POST",
+                        &format!("/apis/storage.k8s.io/v1/{kind}"),
+                        &obj.to_string()
+                    )?,
+                    201 | 409
+                ) {
+                    return Ok(false);
+                }
             }
         }
         let provision = serde_json::json!({
@@ -150,14 +152,19 @@ impl Probe {
         let mut policy_binding = binding.clone();
         policy_binding["metadata"]["name"] = serde_json::json!("winkube-policy-reader");
         policy_binding["roleRef"]["name"] = serde_json::json!("winkube-policy-reader");
-        for (collection, resource) in [
+        let mut grants = vec![
             ("clusterroles", policy),
             ("clusterrolebindings", policy_binding),
-            ("clusterroles", role),
-            ("clusterrolebindings", binding),
-            ("clusterroles", provision),
-            ("clusterrolebindings", grant),
-        ] {
+        ];
+        if local_extensions {
+            grants.extend([
+                ("clusterroles", role),
+                ("clusterrolebindings", binding),
+                ("clusterroles", provision),
+                ("clusterrolebindings", grant),
+            ]);
+        }
+        for (collection, resource) in grants {
             let path = format!("{BASE}/{collection}");
             match self.status("POST", &path, &resource.to_string())? {
                 201 => {}
