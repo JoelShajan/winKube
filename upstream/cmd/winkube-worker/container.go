@@ -12,8 +12,12 @@ import (
 
 // Reconcile one member independently. The caller commits a single Pod status.
 func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s *slot, i *cri.Container, prev v1.ContainerStatus, policy v1.RestartPolicy) (v1.ContainerStatus, error) {
+	initialReason := "ContainerCreating"
+	if len(p.Spec.InitContainers) > 0 {
+		initialReason = "PodInitializing"
+	}
 	if prev.Name == "" {
-		prev = waitingStatus(c, "ContainerCreating", "")
+		prev = waitingStatus(c, initialReason, "")
 	}
 	if s.last == nil {
 		s.last = prev.LastTerminationState.Terminated
@@ -134,5 +138,5 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 	s.unhealthy = false
 	s.archivedID = ""
 	w.launch(s, p.DeepCopy(), c, uint32(status.RestartCount))
-	return waiting("ContainerCreating", "")
+	return waiting(initialReason, "")
 }

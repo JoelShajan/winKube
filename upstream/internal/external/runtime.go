@@ -51,13 +51,14 @@ func (c *client) CreateContainer(ctx context.Context, r *cri.CreateContainerRequ
 	if err := c.image(cfg.Image); err != nil {
 		return nil, err
 	}
-	sc := cfg.GetLinux().GetSecurityContext()
-	if sc == nil || sc.Privileged || !sc.NoNewPrivs || len(sc.GetCapabilities().GetAddCapabilities()) != 0 {
-		return nil, errors.New("unsafe container security context")
+	if err := contract.CheckLinuxSecurity(cfg); err != nil {
+		return nil, err
 	}
+	sc := cfg.Linux.SecurityContext
 	if cfg.Annotations["winkube.local/non-root"] == "true" && sc.RunAsUser == nil {
 		image, err := c.ImageStatus(ctx, &cri.ImageStatusRequest{Image: cfg.Image})
-		if err != nil || image.GetImage().GetUid().GetValue() <= 0 {
+		uid := image.GetImage().GetUid().GetValue()
+		if err != nil || uid <= 0 || !contract.ValidLinuxID(&uid) {
 			return nil, status.Error(codes.FailedPrecondition, "cannot verify non-root image user")
 		}
 		sc.RunAsUser = image.Image.Uid

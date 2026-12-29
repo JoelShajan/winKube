@@ -58,6 +58,7 @@ func (w *worker) rejectPlacement(ctx context.Context, p *v1.Pod, k v1.ResourceNa
 	reason := "OutOf" + string(k)
 	message := "Insufficient " + string(k) + " on the assigned node"
 	p.Status.Phase = v1.PodFailed
+	p.Status.ObservedGeneration = p.Generation
 	p.Status.Reason = reason
 	p.Status.Message = message
 	if _, err := w.client.Pods(p.Namespace).UpdateStatus(ctx, p, meta.UpdateOptions{}); err != nil {

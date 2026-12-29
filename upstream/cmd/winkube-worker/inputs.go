@@ -44,8 +44,8 @@ func (w *worker) values(ctx context.Context, ns, name string, secret, optional b
 	return values, nil
 }
 
-func (w *worker) environment(ctx context.Context, p *v1.Pod, c v1.Container) (map[string]string, error) {
-	env := map[string]string{}
+func (w *worker) environment(ctx context.Context, p *v1.Pod, c v1.Container, podIP string) (map[string]string, error) {
+	env := w.serviceLinks(p)
 	for _, ref := range c.EnvFrom {
 		var name string
 		var opt *bool
@@ -71,9 +71,17 @@ func (w *worker) environment(ctx context.Context, p *v1.Pod, c v1.Container) (ma
 			continue
 		}
 		if ref.FieldRef != nil {
-			val, ok := map[string]string{"metadata.name": p.Name, "metadata.namespace": p.Namespace, "metadata.uid": string(p.UID), "spec.nodeName": p.Spec.NodeName, "spec.serviceAccountName": p.Spec.ServiceAccountName}[ref.FieldRef.FieldPath]
-			if !ok {
-				return nil, errors.New("unsupported fieldRef")
+			val, err := w.fieldValue(p, ref.FieldRef, podIP)
+			if err != nil {
+				return nil, err
+			}
+			env[v.Name] = val
+			continue
+		}
+		if ref.ResourceFieldRef != nil {
+			val, err := w.resourceValue(p, c.Name, ref.ResourceFieldRef)
+			if err != nil {
+				return nil, err
 			}
 			env[v.Name] = val
 			continue

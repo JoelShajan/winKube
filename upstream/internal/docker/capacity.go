@@ -16,12 +16,16 @@ const podCeiling = 110
 // the Pod allocation pool for the bridge and local Service frontends.
 func (d *dockerRuntime) Capacity(ctx context.Context) (contract.Capacity, error) {
 	var info struct {
+		SecurityOptions                     []string
 		NCPU, MemTotal                      int64
 		CpuCfsQuota, CPUShares, MemoryLimit bool
 	}
 	if err := d.call(ctx, "GET", "/info", nil, &info); err != nil {
 		return contract.Capacity{}, err
 	}
+	// Share the heartbeat's daemon snapshot with admission. Container
+	// creation checks the engine again in case the default changed.
+	d.runtimeDefault.Store(hasBuiltinSeccomp(info.SecurityOptions))
 	if info.NCPU <= 0 || info.NCPU > math.MaxInt64/1000 || info.MemTotal <= 0 {
 		return contract.Capacity{}, errors.New("Docker did not report usable CPU and memory capacity")
 	}

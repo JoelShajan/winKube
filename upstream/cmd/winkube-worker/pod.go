@@ -62,8 +62,9 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 	next.ContainerStatuses = nil
 	next.PodIP = ""
 	next.PodIPs = nil
+	needsAddress := slices.ContainsFunc(p.Spec.Containers, needsPodIP) || slices.ContainsFunc(p.Spec.InitContainers, needsPodIP)
 	for _, i := range live {
-		if ip := i.Annotations[network.PodAddress]; ip != "" && i.State == cri.ContainerState_CONTAINER_RUNNING {
+		if ip := i.Annotations[network.PodAddress]; ip != "" && (i.State == cri.ContainerState_CONTAINER_RUNNING || needsAddress && i.State == cri.ContainerState_CONTAINER_EXITED) {
 			next.PodIP = ip
 			next.PodIPs = []v1.PodIP{{IP: ip}}
 			break
@@ -95,7 +96,6 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 			s.Ready = initialized
 			if t != nil && t.ExitCode != 0 {
 				next.Phase = v1.PodFailed
-				reason = "InitFailed"
 			}
 		}
 		next.InitContainerStatuses = append(next.InitContainerStatuses, s)
@@ -145,7 +145,14 @@ func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initi
 		}
 	}
 	for _, kind := range []v1.PodConditionType{v1.PodInitialized, v1.ContainersReady, v1.PodReady} {
-		v := v1.PodCondition{Type: kind, Status: v1.ConditionFalse, LastTransitionTime: now, Reason: reason, Message: message}
+		v := v1.PodCondition{Type: kind, Status: v1.ConditionFalse, LastTransitionTime: now, Reason: reason, Message: message, ObservedGeneration: p.Generation}
+		if !initialized && reason == "PodInitializing" {
+			if kind == v1.PodInitialized {
+				v.Reason = "ContainersNotInitialized"
+			} else {
+				v.Reason = "ContainersNotReady"
+			}
+		}
 		if ready {
 			v.Status = v1.ConditionTrue
 		}
@@ -168,7 +175,9 @@ func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initi
 	}
 
 	next.Conditions = conditions
+	next.ObservedGeneration = p.Generation
 	next.HostIP = w.address()
+	next.HostIPs = []v1.HostIP{{IP: next.HostIP}}
 	if next.StartTime == nil {
 		next.StartTime = &now
 	}

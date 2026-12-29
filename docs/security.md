@@ -4,6 +4,14 @@ Use a Windows account you trust. Keep the cluster directory and Docker context p
 
 Use trusted images and manifests. The control plane and worker run under your Windows account. The selected runtime runs the Linux workloads. This preview is intended for a single user. With Docker, use [NetworkPolicy](network-policy.md) to restrict Pod traffic. All local nodes share a host. This preview cannot isolate hostile tenants.
 
+## RuntimeDefault seccomp
+
+In v0.9.5, set `securityContext.seccompProfile.type` to `RuntimeDefault` at Pod or container level. The Pod setting applies to both init and application containers. The worker checks every member before starting the first one. It rejects `Unconfined`, local profiles and legacy profile annotations.
+
+The Docker adapter requires the Linux engine to report its built-in seccomp profile for an explicit request. It checks again before creating the container. A custom or unidentified engine profile cannot satisfy the request. An external CRI runtime receives the standard `RuntimeDefault` request and must enforce it. Use only a trusted runtime.
+
+The worker also rejects privilege escalation, added capabilities and an effective UID of zero with `runAsNonRoot: true`. Numeric user and group IDs must be in the range 0–2147483647. A group override requires a user ID.
+
 ## v0.8.0 review
 
 The review covered the new Pod lifecycle, API permissions and storage boundary. It also checked Docker helper ownership and installer extraction. The checks below cover specific failure cases. They cannot prove that all privilege escalation paths are absent.

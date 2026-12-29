@@ -29,6 +29,7 @@ const SharedSandbox = "io.winkube.shared-sandbox"
 // Features describes operations available to the worker. A zero value leaves
 // all optional operations disabled. Check support before starting a Pod.
 type Features struct {
+	RuntimeDefaultSeccomp                                              bool
 	InteractiveExec, CRILogFiles                                       bool
 	NetworkPolicy                                                      bool
 	ResourceMetrics                                                    bool

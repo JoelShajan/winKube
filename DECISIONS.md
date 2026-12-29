@@ -8,7 +8,7 @@ The [source guide](docs/source.md) maps these decisions to code and tests.
 | Windows processes, profiles and installation | 001–007, 010, 014 |
 | Runtime providers and Pod execution | 008, 012–013, 015, 018, 035 |
 | Networking and local storage | 016–019, 042 |
-| Permissions and isolation | 004, 019–020 |
+| Permissions and isolation | 004, 019–020, 044 |
 | [Logs, events and diagnostics](#observability) | 021–023 |
 | [Resource accounting and scheduling](#scheduling) | 025–026 |
 | [Local and distributed nodes](#nodes) | 027–029, 030, 038 |
@@ -264,3 +264,9 @@ The Docker provider uses the worker’s DNS records. The [CoreDNS test](docs/cor
 ## 043 · Keep the worker's resource metrics API
 
 The worker serves v1 and v1beta1 and reports zero usage for idle nodes. In the [Windows Metrics Server experiment](docs/metrics-server.md), Metrics Server v0.9.2 supported `kubectl top` and autoscaling with a kubelet-compatible scrape endpoint. It served only v1beta1 and omitted nodes with zero cumulative CPU or memory usage.
+
+## 044 · Verify security profiles and sandbox identity before use
+
+The worker accepts an explicit `RuntimeDefault` seccomp profile only through a provider that supports it. Docker must report the built-in profile. The external client sends the CRI profile to the selected runtime. Unsupported profiles block the Pod before an init container can run.
+
+For Pod IP environment variables, the source is the current sandbox. A previous status value can refer to a replaced sandbox. The worker verifies the returned identity and address before it creates the container.

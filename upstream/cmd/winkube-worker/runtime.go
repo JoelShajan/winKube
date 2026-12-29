@@ -41,26 +41,38 @@ func (s *sandboxRef) ensure(ctx context.Context, client cri.RuntimeServiceClient
 }
 
 func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Container, attempt uint32) *failure {
-	plan, err := w.translate(ctx, p, c, attempt)
+	client := w.backend.Runtime
+	sb := sandbox(p)
+	sb.Labels[contract.Node] = w.name()
+	sb.Labels[contract.Cluster] = w.owner
+	dns := w.sharedDNS
+	if w.network != nil {
+		dns = w.network.dns
+	}
+	if dns != "" && p.Spec.DNSPolicy != v1.DNSDefault {
+		sb.DnsConfig = &cri.DNSConfig{Servers: []string{dns}, Searches: []string{p.Namespace + ".svc." + network.Domain, "svc." + network.Domain, network.Domain}, Options: []string{"ndots:5"}}
+	}
+	var podIP string
+	if needsPodIP(c) {
+		id, err := box.ensure(ctx, client, sb)
+		if err != nil {
+			return &failure{"CreatePodSandboxError", "provider could not prepare the sandbox"}
+		}
+		podIP, err = w.sandboxAddress(ctx, id, string(p.UID))
+		if err != nil {
+			return &failure{"CreateContainerConfigError", "verified Pod IP unavailable"}
+		}
+	}
+	plan, err := w.translate(ctx, p, c, attempt, podIP)
 	if err != nil {
 		if errors.Is(err, errMount) {
 			return &failure{"FailedMount", err.Error()}
 		}
 		return &failure{"CreateContainerConfigError", err.Error()}
 	}
-	client := w.backend.Runtime
 	cfg := plan.config
 	cfg.Labels[contract.Cluster] = w.owner
 	cfg.Labels[contract.Node] = w.name()
-	plan.sandbox.Labels[contract.Node] = w.name()
-	plan.sandbox.Labels[contract.Cluster] = w.owner
-	dns := w.sharedDNS
-	if w.network != nil {
-		dns = w.network.dns
-	}
-	if dns != "" && p.Spec.DNSPolicy != v1.DNSDefault {
-		plan.sandbox.DnsConfig = &cri.DNSConfig{Servers: []string{dns}, Searches: []string{p.Namespace + ".svc." + network.Domain, "svc." + network.Domain, network.Domain}, Options: []string{"ndots:5"}}
-	}
 	ref := cfg.Image
 	available := false
 	if plan.policy != v1.PullAlways {
@@ -75,14 +87,14 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 			return &failure{"ErrImageNeverPull", "image is absent and pull policy is Never"}
 		}
 		w.event(p, c, attempt, v1.EventTypeNormal, "Pulling", "Pulling container image")
-		if _, err := w.backend.Images.PullImage(ctx, &cri.PullImageRequest{Image: ref, Auth: plan.auth, SandboxConfig: plan.sandbox}); err != nil {
+		if _, err := w.backend.Images.PullImage(ctx, &cri.PullImageRequest{Image: ref, Auth: plan.auth, SandboxConfig: sb}); err != nil {
 			return &failure{"ImagePullBackOff", "image pull failed. Check the reference, credentials and registry connection"}
 		}
 		w.event(p, c, attempt, v1.EventTypeNormal, "Pulled", "Pulled container image")
 	} else {
 		w.event(p, c, attempt, v1.EventTypeNormal, "Pulled", "Container image already available")
 	}
-	id, err := box.ensure(ctx, client, plan.sandbox)
+	id, err := box.ensure(ctx, client, sb)
 	if err != nil {
 		return &failure{"CreatePodSandboxError", "provider could not prepare the sandbox"}
 	}
@@ -102,10 +114,10 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 		}
 		cfg.Mounts = append(cfg.Mounts, &cri.Mount{ContainerPath: mount.MountPath, HostPath: prepared[mount.Name], Readonly: mount.ReadOnly || vol.ReadOnly})
 	}
-	created, err := client.CreateContainer(ctx, &cri.CreateContainerRequest{PodSandboxId: id, Config: cfg, SandboxConfig: plan.sandbox})
+	created, err := client.CreateContainer(ctx, &cri.CreateContainerRequest{PodSandboxId: id, Config: cfg, SandboxConfig: sb})
 	if err != nil {
 		if status.Code(err) == codes.FailedPrecondition {
-			return &failure{"FailedPrecondition", "provider could not prepare the container. Check policy support"}
+			return &failure{"FailedPrecondition", "provider could not enforce the container security or network policy"}
 		}
 		return &failure{"CreateContainerError", "provider rejected container configuration"}
 	}

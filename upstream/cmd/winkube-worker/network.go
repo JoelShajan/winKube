@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/JoelShajan/winKube/internal/network"
 	v1 "k8s.io/api/core/v1"
@@ -21,6 +22,7 @@ import (
 )
 
 type networking struct {
+	services  atomic.Pointer[v1.ServiceList]
 	policies  policyclient.NetworkPolicyInterface
 	provider  network.Provider
 	discovery discoveryclient.DiscoveryV1Interface
@@ -78,7 +80,13 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 			addAddress(plan.Records, strings.ReplaceAll(addr, ".", "-")+"."+pods[uid].Namespace+".pod."+network.Domain+".", addr)
 		}
 	}
-	return w.network.provider.ApplyNetwork(ctx, plan)
+	if err := w.network.provider.ApplyNetwork(ctx, plan); err != nil {
+		return err
+	}
+	// Only publish links for a successfully applied snapshot. Member starts
+	// run concurrently with the next network reconciliation.
+	w.network.services.Store(svcs)
+	return nil
 }
 
 func addAddress(records map[string]network.Record, key, ip string) {

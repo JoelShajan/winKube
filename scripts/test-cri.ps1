@@ -78,12 +78,14 @@ try {
     if($node.nodeInfo.containerRuntimeVersion -ne 'pipe-lab://cri-v1' -or $node.allocatable.pods -ne 4){throw 'Incorrect runtime or node budget'}
     Invoke-Kube wait serviceaccount/default --for=create --timeout=30s
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='sample';labels=@{app='sample'}}
-        spec=@{terminationGracePeriodSeconds=1;initContainers=@(@{name='init';image='alpine:3.22';command=@('sh','-c','echo preparing; echo initialized')})
+        spec=@{terminationGracePeriodSeconds=1;securityContext=@{seccompProfile=@{type='RuntimeDefault'}}
+            initContainers=@(@{name='init';image='alpine:3.22';command=@('sh','-c','echo preparing; echo initialized')})
             containers=@(@{name='app';image='alpine:3.22';ports=@(@{containerPort=8080});command=@('sh','-c','echo started; echo diagnostic >&2; exec sleep 600')
+                env=@(@{name='POD_IP';valueFrom=@{fieldRef=@{fieldPath='status.podIP'}}})
                 readinessProbe=@{exec=@{command=@('true')};periodSeconds=2}})}}
     Invoke-Kube wait pod/sample --for=condition=Ready --timeout=65s
     $pod=Invoke-Kube get pod sample -o json | ConvertFrom-Json
-    if(!$pod.status.podIP){throw 'Missing sandbox IP'}
+    if (!$pod.status.podIP -or (Invoke-Kube exec sample -c app '--' printenv POD_IP) -ne $pod.status.podIP) {throw 'CRI sandbox address mismatch'}
     if((Invoke-Kube exec sample -c app '--' echo exec-ok) -ne 'exec-ok'){throw 'ExecSync failed'}
     # Readiness and log delivery are independent. Check tail order with
     # stdout only. Docker may multiplex stdout and stderr in either order.
@@ -127,6 +129,8 @@ try {
         Start-Sleep -Seconds 1
     } while([DateTime]::UtcNow -lt $until)
     if(!$current -or !$current[0].ready -or $current[0].containerID -eq $pod.status.containerStatuses[0].containerID){throw 'Runtime did not restore the Pod'}
+    $restored=Invoke-Kube get pod sample -o json | ConvertFrom-Json
+    if (!$restored.status.podIP -or (Invoke-Kube exec sample -c app '--' printenv POD_IP) -ne $restored.status.podIP) {throw 'Stale address after restart'}
     if((Invoke-Kube get node winkube-local -o json | ConvertFrom-Json).status.nodeInfo.containerRuntimeVersion -ne 'pipe-lab://cri-v1'){throw 'Restart changed engine'}
     # The session must retain its original cleanup endpoint.
     $profile=Get-Content "$state/cluster.toml" -Raw
