@@ -173,23 +173,30 @@ func (d *dockerRuntime) project(ctx context.Context, name string, labels map[str
 	if err := tw.Close(); err != nil {
 		return "", err
 	}
-	// Stage files with the trusted helper image. Never start this container.
+	err := d.stageVolume(ctx, name, labels, false, func(id string) error {
+		rc, err := d.send(ctx, "PUT", "/containers/"+id+"/archive?path=/wk-data", &buf, map[string]string{"Content-Type": "application/x-tar"})
+		if err != nil {
+			return err
+		}
+		return rc.Close()
+	})
+	return name, err
+}
+
+// Stage files through a stopped container with no network or capabilities.
+// No workload controls the image or the archive directory.
+func (d *dockerRuntime) stageVolume(ctx context.Context, name string, labels map[string]string, readonly bool, transfer func(string) error) error {
 	var staging struct{ ID string }
-	request := map[string]any{"Image": d.bridge.image, "Labels": labels, "Entrypoint": []string{"/unused"}, "HostConfig": map[string]any{"NetworkMode": "none", "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges"}, "Mounts": []any{volumeMount(name, "/wk-data", false)}}}
+	request := map[string]any{"Image": d.bridge.image, "Labels": labels, "Entrypoint": []string{"/unused"}, "HostConfig": map[string]any{"NetworkMode": "none", "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges"}, "Mounts": []any{volumeMount(name, "/wk-data", readonly)}}}
 	if err := d.call(ctx, "POST", "/containers/create", request, &staging); err != nil {
-		return "", err
+		return err
 	}
 	defer func() {
 		clean, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = d.call(clean, "DELETE", "/containers/"+staging.ID+"?v=1", nil, nil)
 	}()
-	rc, err := d.send(ctx, "PUT", "/containers/"+staging.ID+"/archive?path=/wk-data", &buf, map[string]string{"Content-Type": "application/x-tar"})
-	if err != nil {
-		return "", err
-	}
-	rc.Close()
-	return name, nil
+	return transfer(staging.ID)
 }
 
 // A worker can exit after creating the archive container. Only remove

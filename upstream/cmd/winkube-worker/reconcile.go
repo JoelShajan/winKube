@@ -21,21 +21,22 @@ type podSlot struct {
 }
 
 type slot struct {
-	box        *sandboxRef
-	pending    <-chan *failure
-	archive    <-chan error
-	archivedID string
-	unhealthy  bool
-	cancel     context.CancelFunc
-	retry      time.Time
-	failures   int
-	failure    *failure
-	health     health
-	last       *v1.ContainerStateTerminated
+	box                       *sandboxRef
+	pending                   <-chan *failure
+	stopping, failedPostStart string
+	archive                   <-chan error
+	archivedID                string
+	unhealthy                 bool
+	cancel                    context.CancelFunc
+	retry                     time.Time
+	failures                  int
+	failure                   *failure
+	health                    health
+	last                      *v1.ContainerStateTerminated
 }
 
 func (s *slot) backoff(reason, message string) {
-	s.failure = &failure{reason, message}
+	s.failure = &failure{reason: reason, message: message}
 	s.retry = time.Now().Add(time.Duration(min(300, 2<<min(s.failures, 8))) * time.Second)
 	s.failures++
 }
@@ -247,7 +248,7 @@ func (w *worker) retire(p *v1.Pod, i members, box string) error {
 			w.event(p, v1.Container{Name: name}, instance.Metadata.Attempt, v1.EventTypeNormal, "Killing", "Stopping container for Pod deletion")
 		}
 	}
-	if err := w.release(ctx, i, box, grace); err != nil {
+	if err := w.releasePod(ctx, i, box, grace, p); err != nil {
 		return err
 	}
 	w.forgetLogs(string(p.UID))

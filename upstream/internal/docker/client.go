@@ -46,8 +46,9 @@ type dockerRuntime struct {
 	sandboxes map[string]*cri.PodSandboxConfig
 	// Only container IDs discovered through the ownership filter or
 	// returned by a successful CreateContainer can be addressed.
-	owned map[string]string
-	dial  func(context.Context, string, string) (net.Conn, error)
+	owned    map[string]string
+	messages map[string]string
+	dial     func(context.Context, string, string) (net.Conn, error)
 
 	client *http.Client
 	owner  string
@@ -94,7 +95,7 @@ func NewJoined(endpoint, owner, shared string, logMiB int, sameHost bool) (*cont
 	if logMiB < 1 || logMiB > 256 {
 		return nil, errors.New("log size out of range")
 	}
-	d := &dockerRuntime{sharedOwner: shared, sameHost: sameHost, logMiB: logMiB, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
+	d := &dockerRuntime{sharedOwner: shared, sameHost: sameHost, logMiB: logMiB, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, messages: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
 	return contract.Local(d, d, d)
 }
 
@@ -180,7 +181,7 @@ func (d *dockerRuntime) Capabilities() contract.Features {
 
 // Features describes the adapter, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{RuntimeDefaultSeccomp: true, InteractiveExec: true, NetworkPolicy: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, NetworkPolicy: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 
 // Version reports the adapter's CRI contract and Docker API version.

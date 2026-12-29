@@ -6,7 +6,7 @@ The [source guide](docs/source.md) maps these decisions to code and tests.
 |---|---|
 | [Rust and Go](#languages) | 001, 002, 011, 024 |
 | Windows processes, profiles and installation | 001–007, 010, 014 |
-| Runtime providers and Pod execution | 008, 012–013, 015, 018, 035 |
+| Runtime providers and Pod execution | 008, 012–013, 015, 018, 035, 045 |
 | Networking and local storage | 016–019, 042 |
 | Permissions and isolation | 004, 019–020, 044 |
 | [Logs, events and diagnostics](#observability) | 021–023 |
@@ -270,3 +270,9 @@ The worker serves v1 and v1beta1 and reports zero usage for idle nodes. In the [
 The worker accepts an explicit `RuntimeDefault` seccomp profile only through a provider that supports it. Docker must report the built-in profile. The external client sends the CRI profile to the selected runtime. Unsupported profiles block the Pod before an init container can run.
 
 For Pod IP environment variables, the source is the current sandbox. A previous status value can refer to a replaced sandbox. The worker verifies the returned identity and address before it creates the container.
+
+## 045 · Run container hooks through the selected provider
+
+The worker uses the upstream lifecycle handler and HTTP request builder without modifying Kubernetes. The provider controls the execution target and network path. An exec action cannot invoke a host shell. HTTPS failures cannot trigger a plaintext retry. Hook events report the failure without the command or handler output.
+
+The Docker adapter owns termination files and isolates them by container attempt. A manifest specifies the destination inside the container. It cannot select a Windows file. Providers without file support can supply log fallback through the existing log interface.

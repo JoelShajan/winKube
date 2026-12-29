@@ -14,6 +14,7 @@ The Rust launcher starts the cluster. The optional Go worker watches assigned Po
 | Compare upstream Metrics Server | [Test adapter](../upstream/test/metricsbridge) | [Experiment](metrics-server.md) |
 | Change capacity reporting or admission | [Capacity](../upstream/cmd/winkube-worker/capacity.go), [requests](../upstream/cmd/winkube-worker/resources.go) and [admission](../upstream/cmd/winkube-worker/admission.go) | [Scheduling test](../scripts/test-scheduling.ps1) |
 | Change Pod behavior | [Worker](../upstream/cmd/winkube-worker) | [Workloads](../scripts/test-workloads.ps1) and [Pod lifecycle](../scripts/test-pods.ps1) |
+| Trace a container hook or exit | [Hooks](../upstream/cmd/winkube-worker/hooks.go), [probes](../upstream/cmd/winkube-worker/probes.go) and [termination messages](../upstream/cmd/winkube-worker/termination.go) | [Lifecycle checks](../scripts/test-hooks.ps1) |
 | Check Pod field and security translation | [Field sources](../upstream/cmd/winkube-worker/fields.go) and [Linux settings](../upstream/internal/contract/security.go) | [Worker field tests](../scripts/test-worker-fields.ps1) |
 | Change a provider operation | [CRI boundary](../upstream/internal/contract/provider.go) and [Docker adapter](../upstream/internal/docker) | [Worker contract tests](../upstream/cmd/winkube-worker/worker_test.go) |
 | Connect an external runtime | [CRI client](../upstream/internal/external) and [log reader](../upstream/internal/crilog) | [Named pipe test](../scripts/test-cri.ps1) |
@@ -40,8 +41,8 @@ Run `cargo doc --locked --no-deps --document-private-items --open` from the repo
 
 | Language | Files | Source lines | Share |
 |---|---:|---:|---:|
-| Go | 105 | 12,656 | 74.5% |
-| Rust | 21 | 4,343 | 25.5% |
+| Go | 112 | 13,520 | 75.7% |
+| Rust | 21 | 4,343 | 24.3% |
 
 The count includes tests, the experimental metrics adapter and the Rust installer. It excludes blank lines and lines that start with `//` after indentation. The comparison covers only Go and Rust files in this repository. Upstream dependencies, PowerShell scripts and website assets are outside the count. Source size does not measure execution time or memory use.
 

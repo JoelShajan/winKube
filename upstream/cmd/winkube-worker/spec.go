@@ -81,8 +81,14 @@ func validateContainer(c v1.Container, f contract.Features) error {
 	if _, _, _, err := contract.Image(c.Image); err != nil {
 		return err
 	}
-	if c.Lifecycle != nil || c.Stdin || c.TTY || len(c.VolumeDevices) > 0 || len(c.Resources.Claims) > 0 {
-		return errors.New("lifecycle hooks, attached consoles and devices are unsupported")
+	if err := validateMessagePath(c, f); err != nil {
+		return err
+	}
+	if err := validateHooks(c, f); err != nil {
+		return err
+	}
+	if c.Stdin || c.TTY || len(c.VolumeDevices) > 0 || len(c.Resources.Claims) > 0 {
+		return errors.New("attached consoles and devices are unsupported")
 	}
 	for _, port := range c.Ports {
 		if port.HostPort != 0 || port.HostIP != "" || (port.Protocol != v1.ProtocolTCP && port.Protocol != v1.ProtocolUDP) {
@@ -107,7 +113,7 @@ func validateContainer(c v1.Container, f contract.Features) error {
 			if err := capability(f.Exec, "exec probes"); err != nil {
 				return err
 			}
-		case probe.HTTPGet != nil || probe.TCPSocket != nil:
+		case probe.HTTPGet != nil || probe.TCPSocket != nil || probe.GRPC != nil:
 			if _, err := probePort(probe, c); err != nil {
 				return err
 			}
@@ -210,6 +216,15 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 		}
 	}
 	for _, c := range p.Spec.Containers {
+		if c.Lifecycle != nil {
+			for _, h := range []*v1.LifecycleHandler{c.Lifecycle.PostStart, c.Lifecycle.PreStop} {
+				if h != nil && h.HTTPGet != nil {
+					if port, err := httpPort(h.HTTPGet, c); err == nil {
+						add(port)
+					}
+				}
+			}
+		}
 		for _, port := range c.Ports {
 			if port.Protocol != v1.ProtocolUDP {
 				add(port.ContainerPort)
@@ -326,6 +341,9 @@ func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attem
 	cfg, err := containerConfig(p, c, attempt, env)
 	if err != nil {
 		return nil, err
+	}
+	if w.backend.Capabilities().TerminationFile && c.TerminationMessagePath != "" {
+		cfg.Annotations[contract.TerminationPath] = c.TerminationMessagePath
 	}
 	if !w.backend.Capabilities().Resources {
 		cfg.Linux.Resources = nil

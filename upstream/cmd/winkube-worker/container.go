@@ -32,12 +32,19 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 		select {
 		case failure := <-s.pending:
 			s.pending = nil
+			stopping := s.stopping != ""
 			if failure != nil {
+				if failure.postStartID != "" {
+					s.failedPostStart = failure.postStartID
+				}
 				w.startFailed(p, c, uint32(status.RestartCount), failure)
 				s.backoff(failure.reason, failure.message)
 				return waiting(failure.reason, failure.message)
 			}
 			s.failure = nil
+			if stopping {
+				return prev, nil
+			}
 			if i == nil || i.State == cri.ContainerState_CONTAINER_CREATED {
 				return prev, nil
 			}
@@ -49,7 +56,20 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 		status.ContainerID = w.engine + "://" + i.Id
 		status.ImageID = i.ImageRef
 		status.RestartCount = int32(i.Metadata.Attempt)
+		if i.State == cri.ContainerState_CONTAINER_RUNNING && (s.stopping == i.Id || s.failedPostStart == i.Id) {
+			// A stale inventory or failed stop never authorizes readiness.
+			if _, err := w.backend.Runtime.StopContainer(ctx, &cri.StopContainerRequest{ContainerId: i.Id}); err != nil {
+				return prev, err
+			}
+			return prev, nil
+		}
+		s.stopping = ""
 		if prev.Image != "" && prev.Image != c.Image {
+			if i.State == cri.ContainerState_CONTAINER_RUNNING && c.Lifecycle != nil && c.Lifecycle.PreStop != nil {
+				w.beginStop(s, p, c, i, graceSeconds(p, nil))
+				prev.Ready = false
+				return prev, nil
+			}
 			w.event(p, c, i.Metadata.Attempt, v1.EventTypeNormal, "Killing", "Container image changed")
 			if err := w.remove(ctx, i, 0); err != nil {
 				return prev, err
@@ -74,14 +94,12 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 			s.unhealthy = unhealthy
 			if verdict.kill {
 				w.event(p, c, i.Metadata.Attempt, v1.EventTypeNormal, "Killing", "Restart required by failed probe")
-				grace := int64(30)
-				if p.Spec.TerminationGracePeriodSeconds != nil {
-					grace = *p.Spec.TerminationGracePeriodSeconds
+				pr := c.LivenessProbe
+				if !verdict.started {
+					pr = c.StartupProbe
 				}
-				_, err := w.backend.Runtime.StopContainer(ctx, &cri.StopContainerRequest{ContainerId: i.Id, Timeout: grace})
-				if err != nil {
-					return prev, err
-				}
+				status.Ready = false
+				w.beginStop(s, p, c, i, graceSeconds(p, pr))
 			}
 			return status, nil
 		}
@@ -106,15 +124,26 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 		}
 		terminated := &v1.ContainerStateTerminated{ContainerID: status.ContainerID, ExitCode: state.ExitCode, Reason: state.Reason,
 			StartedAt: meta.NewTime(time.Unix(0, state.StartedAt)), FinishedAt: meta.NewTime(time.Unix(0, state.FinishedAt))}
-		if !restart(policy, state.ExitCode) {
+		if s.last != nil && s.last.ContainerID == status.ContainerID {
+			terminated.Message = s.last.Message
+		} else {
+			terminated.Message = w.terminationMessage(ctx, p, c, state)
+		}
+		if s.failedPostStart == i.Id {
+			terminated.Reason = "FailedPostStartHook"
+			if terminated.ExitCode == 0 {
+				terminated.ExitCode = 1
+			}
+		}
+		if !restart(policy, terminated.ExitCode) {
 			status.State.Terminated = terminated
 			status.LastTerminationState.Terminated = s.last
 			return status, nil
 		}
 		if s.last == nil || s.last.ContainerID != status.ContainerID || s.failure == nil {
 			s.last = terminated
-			w.event(p, c, i.Metadata.Attempt, v1.EventTypeWarning, "BackOff", fmt.Sprintf("Container exited with code %d. Delaying restart", state.ExitCode))
-			s.backoff("CrashLoopBackOff", fmt.Sprintf("container exited with code %d", state.ExitCode))
+			w.event(p, c, i.Metadata.Attempt, v1.EventTypeWarning, "BackOff", fmt.Sprintf("Container exited with code %d. Delaying restart", terminated.ExitCode))
+			s.backoff("CrashLoopBackOff", fmt.Sprintf("container exited with code %d", terminated.ExitCode))
 		}
 		if !w.archived(s, p, c, i) || (s.failure != nil && time.Now().Before(s.retry)) {
 			return waiting(s.failure.reason, s.failure.message)
@@ -134,6 +163,8 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 	if time.Now().Before(s.retry) {
 		return waiting(s.failure.reason, s.failure.message)
 	}
+	s.stopping = ""
+	s.failedPostStart = ""
 	s.health = health{}
 	s.unhealthy = false
 	s.archivedID = ""

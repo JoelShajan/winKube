@@ -15,7 +15,7 @@ import (
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
-type failure struct{ reason, message string }
+type failure struct{ reason, message, postStartID string }
 
 // Each Pod uses one CRI sandbox across all starts and retries. A failed
 // creation can be retried without blocking image pulls in other Pods.
@@ -56,19 +56,19 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	if needsPodIP(c) {
 		id, err := box.ensure(ctx, client, sb)
 		if err != nil {
-			return &failure{"CreatePodSandboxError", "provider could not prepare the sandbox"}
+			return &failure{reason: "CreatePodSandboxError", message: "provider could not prepare the sandbox"}
 		}
 		podIP, err = w.sandboxAddress(ctx, id, string(p.UID))
 		if err != nil {
-			return &failure{"CreateContainerConfigError", "verified Pod IP unavailable"}
+			return &failure{reason: "CreateContainerConfigError", message: "verified Pod IP unavailable"}
 		}
 	}
 	plan, err := w.translate(ctx, p, c, attempt, podIP)
 	if err != nil {
 		if errors.Is(err, errMount) {
-			return &failure{"FailedMount", err.Error()}
+			return &failure{reason: "FailedMount", message: err.Error()}
 		}
-		return &failure{"CreateContainerConfigError", err.Error()}
+		return &failure{reason: "CreateContainerConfigError", message: err.Error()}
 	}
 	cfg := plan.config
 	cfg.Labels[contract.Cluster] = w.owner
@@ -78,17 +78,17 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	if plan.policy != v1.PullAlways {
 		local, err := w.backend.Images.ImageStatus(ctx, &cri.ImageStatusRequest{Image: ref})
 		if err != nil {
-			return &failure{"ImageInspectError", "cannot inspect image"}
+			return &failure{reason: "ImageInspectError", message: "cannot inspect image"}
 		}
 		available = local.Image != nil
 	}
 	if !available {
 		if plan.policy == v1.PullNever {
-			return &failure{"ErrImageNeverPull", "image is absent and pull policy is Never"}
+			return &failure{reason: "ErrImageNeverPull", message: "image is absent and pull policy is Never"}
 		}
 		w.event(p, c, attempt, v1.EventTypeNormal, "Pulling", "Pulling container image")
 		if _, err := w.backend.Images.PullImage(ctx, &cri.PullImageRequest{Image: ref, Auth: plan.auth, SandboxConfig: sb}); err != nil {
-			return &failure{"ImagePullBackOff", "image pull failed. Check the reference, credentials and registry connection"}
+			return &failure{reason: "ImagePullBackOff", message: "image pull failed. Check the reference, credentials and registry connection"}
 		}
 		w.event(p, c, attempt, v1.EventTypeNormal, "Pulled", "Pulled container image")
 	} else {
@@ -96,7 +96,7 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	}
 	id, err := box.ensure(ctx, client, sb)
 	if err != nil {
-		return &failure{"CreatePodSandboxError", "provider could not prepare the sandbox"}
+		return &failure{reason: "CreatePodSandboxError", message: "provider could not prepare the sandbox"}
 	}
 	prepared := map[string]string{}
 	for _, mount := range c.VolumeMounts {
@@ -108,7 +108,7 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 			vol.Container = c.Name
 			src, err := w.backend.Prepare(ctx, id, ref.Image, vol)
 			if err != nil {
-				return &failure{"FailedMount", "provider could not prepare volume " + vol.Name}
+				return &failure{reason: "FailedMount", message: "provider could not prepare volume " + vol.Name}
 			}
 			prepared[mount.Name] = src
 		}
@@ -117,19 +117,36 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	created, err := client.CreateContainer(ctx, &cri.CreateContainerRequest{PodSandboxId: id, Config: cfg, SandboxConfig: sb})
 	if err != nil {
 		if status.Code(err) == codes.FailedPrecondition {
-			return &failure{"FailedPrecondition", "provider could not enforce the container security or network policy"}
+			return &failure{reason: "FailedPrecondition", message: "provider could not enforce the container security or network policy"}
 		}
-		return &failure{"CreateContainerError", "provider rejected container configuration"}
+		return &failure{reason: "CreateContainerError", message: "provider rejected container configuration"}
+	}
+	if created.GetContainerId() == "" {
+		return &failure{reason: "CreateContainerError", message: "missing container identity"}
 	}
 	w.event(p, c, attempt, v1.EventTypeNormal, "Created", "Created container")
 	if _, err = client.StartContainer(ctx, &cri.StartContainerRequest{ContainerId: created.ContainerId}); err != nil {
 		_, _ = client.RemoveContainer(ctx, &cri.RemoveContainerRequest{ContainerId: created.ContainerId})
 		if status.Code(err) == codes.FailedPrecondition {
-			return &failure{"FailedPrecondition", "provider could not start the container. Check policy support"}
+			return &failure{reason: "FailedPrecondition", message: "provider could not start the container. Check policy support"}
 		}
-		return &failure{"RunContainerError", "check the command, executable and working directory"}
+		return &failure{reason: "RunContainerError", message: "check the command, executable and working directory"}
 	}
 	w.event(p, c, attempt, v1.EventTypeNormal, "Started", "Started container")
+	if c.Lifecycle != nil && c.Lifecycle.PostStart != nil {
+		if err := w.runHook(ctx, p, c, created.ContainerId, c.Lifecycle.PostStart); err != nil {
+			// Deletion cancels a pending start. Leave the live container to
+			// retirement so preStop can use the remaining grace period.
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil
+			}
+			// Keep the failed attempt for logs and normal restart-policy handling.
+			stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, _ = client.StopContainer(stop, &cri.StopContainerRequest{ContainerId: created.ContainerId})
+			return &failure{reason: "FailedPostStartHook", message: "PostStart hook failed", postStartID: created.ContainerId}
+		}
+	}
 	return nil
 }
 
@@ -208,11 +225,33 @@ func (w *worker) remove(ctx context.Context, i *cri.Container, grace int64) erro
 	return err
 }
 func (w *worker) release(ctx context.Context, instances members, box string, grace int64) error {
+	return w.releasePod(ctx, instances, box, grace, nil)
+}
+
+func (w *worker) releasePod(ctx context.Context, instances members, box string, grace int64, p *v1.Pod) error {
 	// All containers share one termination deadline.
+	hooks := map[string]v1.Container{}
+	if p != nil && grace > 0 {
+		for _, c := range p.Spec.Containers {
+			if c.Lifecycle != nil && c.Lifecycle.PreStop != nil {
+				hooks[c.Name] = c
+			}
+		}
+	}
 	var wg sync.WaitGroup
 	errs := make(chan error, len(instances))
 	for _, i := range instances {
 		wg.Go(func() {
+			if c, ok := hooks[i.GetMetadata().GetName()]; ok && i.State == cri.ContainerState_CONTAINER_RUNNING && i.Labels[contract.PodUID] == string(p.UID) && i.Labels[contract.Cluster] == w.owner && i.Labels[contract.Node] == w.name() {
+				if err := w.stopAttempt(ctx, p, c, i, p.DeletionTimestamp.Time); err != nil {
+					errs <- err
+					return
+				}
+				if _, err := w.backend.Runtime.RemoveContainer(ctx, &cri.RemoveContainerRequest{ContainerId: i.Id}); err != nil {
+					errs <- err
+				}
+				return
+			}
 			if err := w.remove(ctx, i, grace); err != nil {
 				errs <- err
 			}

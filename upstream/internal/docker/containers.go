@@ -82,6 +82,9 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 		}
 		d.mu.Lock()
 		d.owned[c.ID] = uid
+		if name := c.Labels[messageVolume]; name != "" {
+			d.messages[c.ID] = name
+		}
 		if d.sandboxes[uid] == nil {
 			d.sandboxes[uid] = &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: uid}}
 		}
@@ -205,6 +208,21 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		}
 		mounts = append(mounts, volumeMount(m.HostPath, m.ContainerPath, m.Readonly))
 	}
+	message := ""
+	if dest := cfg.Annotations[contract.TerminationPath]; dest != "" {
+		name, mount, err := d.messageMount(ctx, uid, dest)
+		if err != nil {
+			return nil, err
+		}
+		message = name
+		labels[messageVolume] = name
+		mounts = append(mounts, mount)
+		defer func() {
+			if message != "" {
+				d.discardMessage(uid, message)
+			}
+		}()
+	}
 	host["Mounts"] = mounts
 	d.guards.Lock()
 	defer d.guards.Unlock()
@@ -239,6 +257,10 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	}
 	d.mu.Lock()
 	d.owned[created.ID] = uid
+	if message != "" {
+		d.messages[created.ID] = message
+		message = ""
+	}
 	d.mu.Unlock()
 	return &cri.CreateContainerResponse{ContainerId: created.ID}, nil
 }
@@ -288,8 +310,11 @@ func (d *dockerRuntime) RemoveContainer(ctx context.Context, r *cri.RemoveContai
 		return nil, err
 	}
 	d.mu.Lock()
+	uid, message := d.owned[r.ContainerId], d.messages[r.ContainerId]
+	delete(d.messages, r.ContainerId)
 	delete(d.owned, r.ContainerId)
 	d.mu.Unlock()
+	d.discardMessage(uid, message)
 	d.guards.Lock()
 	delete(d.guards.installed, r.ContainerId)
 	d.guards.Unlock()
