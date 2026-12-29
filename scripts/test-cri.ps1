@@ -82,7 +82,8 @@ try {
             initContainers=@(@{name='init';image='alpine:3.22';command=@('sh','-c','echo preparing; echo initialized')})
             containers=@(@{name='app';image='alpine:3.22';ports=@(@{containerPort=8080});command=@('sh','-c','echo started; echo diagnostic >&2; exec sleep 600')
                 env=@(@{name='POD_IP';valueFrom=@{fieldRef=@{fieldPath='status.podIP'}}})
-                readinessProbe=@{exec=@{command=@('true')};periodSeconds=2}})}}
+                lifecycle=@{postStart=@{exec=@{command=@('touch','/tmp/started-by-hook')}}}
+                readinessProbe=@{exec=@{command=@('test','-f','/tmp/started-by-hook')};periodSeconds=2}})}}
     Invoke-Kube wait pod/sample --for=condition=Ready --timeout=65s
     $pod=Invoke-Kube get pod sample -o json | ConvertFrom-Json
     if (!$pod.status.podIP -or (Invoke-Kube exec sample -c app '--' printenv POD_IP) -ne $pod.status.podIP) {throw 'CRI sandbox address mismatch'}

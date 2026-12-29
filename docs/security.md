@@ -12,6 +12,12 @@ The Docker adapter requires the Linux engine to report its built-in seccomp prof
 
 The worker also rejects privilege escalation, added capabilities and an effective UID of zero with `runAsNonRoot: true`. Numeric user and group IDs must be in the range 0–2147483647. A group override requires a user ID.
 
+## Hooks and termination messages
+
+Container commands run with the workload's permissions. HTTP actions use the provider connection to the container. HTTPS actions permit self-signed certificates and do not authenticate the server. The worker does not follow redirects or retry HTTPS requests over plaintext.
+
+Pod readers can see the termination message even if they cannot read container logs. Use `FallbackToLogsOnError` only for workloads whose last log lines are safe to expose in Pod status. Keep credentials out of hook arguments and headers because the Pod specification contains them.
+
 ## v0.8.0 review
 
 The review covered the new Pod lifecycle, API permissions and storage boundary. It also checked Docker helper ownership and installer extraction. The checks below cover specific failure cases. They cannot prove that all privilege escalation paths are absent.

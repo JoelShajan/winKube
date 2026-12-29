@@ -109,7 +109,43 @@ Declare each TCP port you want to forward. For example, `18080:8000` maps local 
 
 Use per-container resource settings. See [resource requests and scheduling](scheduling.md) for init container accounting and examples of Pods waiting for capacity.
 
-For a single container with no init steps or declared ports, the Docker adapter can use TCP ports exposed by the image. A network probe can also supply a port. For predictable forwarding, declare the ports explicitly. The Docker worker supports HTTP, TCP and command probes. Use an HTTP or command probe when opening a connection alone cannot verify application health.
+For a single container with no init steps or declared ports, the Docker adapter can use TCP ports exposed by the image. A network probe can also supply a port. For predictable forwarding, declare the ports explicitly.
+
+## Container lifecycle
+
+In v0.9.6, use `lifecycle.postStart` for work that can run alongside the image entrypoint. The worker waits for the hook before reporting the container ready. Use an init container when a step must finish before the application starts.
+
+`preStop` runs before a graceful Pod deletion or a worker stop triggered by a failed startup or liveness probe. Its time counts against the termination grace period. A zero grace period skips the hook. A container that has already exited cannot run it. Use handlers that tolerate retries. Do not rely on a hook for forced cleanup, lab shutdown or a host failure.
+
+The following fields belong to a container that has a shell, a writable /tmp directory and an application listening on port 8080.
+
+```yaml
+lifecycle:
+  postStart:
+    exec:
+      command: ["sh", "-c", "touch /tmp/started"]
+  preStop:
+    sleep:
+      seconds: 3
+readinessProbe:
+  httpGet:
+    path: /ready
+    port: 8080
+```
+
+A failed `postStart` stops the attempt. A failed `preStop` allows shutdown to proceed. Check Pod events for `FailedPostStartHook` or `FailedPreStopHook`. The worker omits hook commands and output from these events.
+
+The Docker worker supports exec, sleep and Pod-local HTTP or HTTPS hooks. Network probes support TCP, HTTP, HTTPS and the standard gRPC health service. HTTP actions use HTTP/1.1 and allow named ports. The worker does not follow redirects or accept a custom destination host. HTTPS permits self-signed endpoints and does not verify server identity. gRPC uses a numeric port and plaintext transport. See [external CRI](external-cri.md#supported-features) for provider limits.
+
+## Termination messages
+
+With Docker, write a brief exit reason to `/dev/termination-log` or set `terminationMessagePath` to a clean absolute Linux file path outside the container's other mounts. Each attempt receives a fresh file. The worker reads the last 4 KiB, subject to a 12 KiB Pod budget shared across init and application containers. Files larger than 1 MiB are ignored.
+
+Set `terminationMessagePolicy: FallbackToLogsOnError` to use the last 80 log lines, up to 2 KiB, after a failed exit with no file message. Pod status is visible to readers of the Pod. Keep secrets out of these files and logs.
+
+```powershell
+kubectl get pod example -o 'jsonpath={.status.containerStatuses[0].state.terminated.message}'
+```
 
 ## Indexed Jobs and Pod fields
 
@@ -155,7 +191,7 @@ The Windows test suite ran Nginx, Apache HTTP Server, Redis, PostgreSQL, MySQL, 
 Run `winkube --cluster default capabilities --engine docker` to inspect Docker features. For another provider, see [External CRI](external-cri.md).
 
 - Use [ordinary init containers](pods.md) for setup and regular containers for long-running companions. Restartable init containers, privileged workloads and host paths are unsupported.
-- The Docker worker uses Linux x64 images and accepts up to 64 TCP port declarations for forwarding. HTTPS and gRPC probes are outside this release.
+- The Docker worker uses Linux x64 images and accepts up to 64 TCP port declarations for forwarding. Custom stop signals and TCP lifecycle hooks are unsupported.
 - Use `kubectl logs` for current output. Add `--previous` to read the [last attempt](logging.md) after a container restart in the same Pod.
 
 See [Troubleshooting](troubleshooting.md) if a Pod stays Pending or never becomes ready.

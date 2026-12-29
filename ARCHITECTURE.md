@@ -68,6 +68,10 @@ The external client has no Service or storage extension. It checks NetworkPolicy
 
 The Rust supervisor has no image handling or Pod lifecycle policy. A separate client command, `hello`, submits a sample Pod and reads the result through kubectl. It uses the same worker as any other workload.
 
+The [worker](upstream/cmd/winkube-worker/hooks.go) delegates hook dispatch to the pinned Kubernetes lifecycle runner. CRI ExecSync targets the current container. HTTP actions and gRPC health checks use the provider's connection to that instance. A pending start or stop runs outside the main reconciliation loop.
+
+For Docker, a [provider-owned file](upstream/internal/docker/termination.go) carries the termination message. The provider mounts one file from a fresh volume for each attempt. A stopped helper reads the file after exit. The worker bounds the result before putting it in Pod status.
+
 See [startup measurements](docs/startup.md) for the latency comparison and method.
 
 ## Local worker group

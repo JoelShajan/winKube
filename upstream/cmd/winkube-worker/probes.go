@@ -2,17 +2,22 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
-	"strconv"
+	"net/url"
 	"strings"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+	probeutil "k8s.io/kubernetes/pkg/probe"
+	httpprobe "k8s.io/kubernetes/pkg/probe/http"
 )
 
 type health struct {
@@ -29,33 +34,60 @@ type verdict struct {
 	reason               string
 }
 
-func probePort(p *v1.Probe, c v1.Container) (int32, error) {
-	var port intstr.IntOrString
-	if p.HTTPGet != nil {
-		if p.HTTPGet.Host != "" || p.HTTPGet.Scheme == v1.URISchemeHTTPS {
-			return 0, errors.New("only local HTTP probes are supported")
+func httpPort(action *v1.HTTPGetAction, c v1.Container) (int32, error) {
+	if action.Protocol != nil && *action.Protocol != v1.HTTPProtocolHTTP1 {
+		return 0, errors.New("only HTTP/1.1 is supported")
+	}
+	if action.Host != "" || (action.Scheme != "" && action.Scheme != v1.URISchemeHTTP && action.Scheme != v1.URISchemeHTTPS) {
+		return 0, errors.New("only Pod-local HTTP and HTTPS are supported")
+	}
+	u, err := url.Parse(action.Path)
+	if err != nil || u.IsAbs() || u.Host != "" || u.User != nil || strings.HasPrefix(action.Path, "//") {
+		return 0, errors.New("expected a Pod-local request path")
+	}
+	return tcpPort(action.Port, c)
+}
+
+func tcpPort(port intstr.IntOrString, c v1.Container) (int32, error) {
+	n, err := probeutil.ResolveContainerPort(port, &c)
+	if err != nil {
+		return 0, errors.New("invalid or unknown container port")
+	}
+	if port.Type == intstr.String {
+		for _, p := range c.Ports {
+			if p.Name == port.StrVal && p.Protocol != "" && p.Protocol != v1.ProtocolTCP {
+				return 0, errors.New("expected a TCP port")
+			}
 		}
-		port = p.HTTPGet.Port
-	} else if p.TCPSocket != nil {
+	}
+	return int32(n), nil
+}
+
+func probePort(p *v1.Probe, c v1.Container) (int32, error) {
+	switch {
+	case p.HTTPGet != nil:
+		return httpPort(p.HTTPGet, c)
+	case p.TCPSocket != nil:
 		if p.TCPSocket.Host != "" {
 			return 0, errors.New("custom TCP host unsupported")
 		}
-		port = p.TCPSocket.Port
-	} else {
+		return tcpPort(p.TCPSocket.Port, c)
+	case p.GRPC != nil:
+		return tcpPort(intstr.FromInt32(p.GRPC.Port), c)
+	default:
 		return 0, errors.New("missing network probe")
 	}
-	if port.Type == intstr.String {
-		for _, item := range c.Ports {
-			if item.Name == port.StrVal {
-				return item.ContainerPort, nil
-			}
-		}
-		return 0, fmt.Errorf("unknown port %q", port.StrVal)
+}
+
+// Dial only the owned instance. Never consult host DNS, proxy settings or a
+// redirect target. Kubernetes HTTPS health checks allow self-signed servers.
+func (w *worker) request(ctx context.Context, id string, port int32, req *http.Request) (*http.Response, error) {
+	tr := &http.Transport{
+		DisableKeepAlives: true,
+		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12},
+		DialContext:       func(context.Context, string, string) (net.Conn, error) { return w.backend.Dial(ctx, id, port) },
 	}
-	if port.IntVal < 1 || port.IntVal > 65535 {
-		return 0, errors.New("invalid probe port")
-	}
-	return port.IntVal, nil
+	return tr.RoundTrip(req.WithContext(ctx))
 }
 
 func (w *worker) probe(ctx context.Context, c v1.Container, id string, p *v1.Probe) bool {
@@ -64,7 +96,7 @@ func (w *worker) probe(ctx context.Context, c v1.Container, id string, p *v1.Pro
 	defer cancel()
 	if p.Exec != nil {
 		result, err := w.backend.Runtime.ExecSync(ctx, &cri.ExecSyncRequest{ContainerId: id, Cmd: p.Exec.Command, Timeout: timeout})
-		return err == nil && result.ExitCode == 0
+		return err == nil && result != nil && result.ExitCode == 0
 	}
 	port, err := probePort(p, c)
 	if err != nil {
@@ -78,20 +110,27 @@ func (w *worker) probe(ctx context.Context, c v1.Container, id string, p *v1.Pro
 		conn.Close()
 		return true
 	}
-	tr := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return w.backend.Dial(ctx, id, port) }}
-	target := "http://localhost:" + strconv.Itoa(int(port)) + "/" + strings.TrimPrefix(p.HTTPGet.Path, "/")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if p.GRPC != nil {
+		// Use the standard health RPC with the provider's dialer. The upstream
+		// gRPC prober connects through the host network instead.
+		client, err := grpc.NewClient("passthrough:///pod", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithNoProxy(),
+			grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return w.backend.Dial(ctx, id, port) }))
+		if err != nil {
+			return false
+		}
+		defer client.Close()
+		service := ""
+		if p.GRPC.Service != nil {
+			service = *p.GRPC.Service
+		}
+		result, err := healthpb.NewHealthClient(client).Check(ctx, &healthpb.HealthCheckRequest{Service: service}, grpc.MaxCallRecvMsgSize(65536))
+		return err == nil && result.GetStatus() == healthpb.HealthCheckResponse_SERVING
+	}
+	req, err := httpprobe.NewRequestForHTTPGetAction(p.HTTPGet, &c, "localhost", "probe")
 	if err != nil {
 		return false
 	}
-	for _, h := range p.HTTPGet.HTTPHeaders {
-		if strings.EqualFold(h.Name, "host") {
-			req.Host = h.Value
-		} else {
-			req.Header.Add(h.Name, h.Value)
-		}
-	}
-	response, err := tr.RoundTrip(req)
+	response, err := w.request(ctx, id, port, req)
 	if err != nil {
 		return false
 	}

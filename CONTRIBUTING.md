@@ -36,6 +36,8 @@ The executables are in `target/native`. Run `.\target\native\winkube.exe up` to 
 
 ## Worker checks
 
+Run `./scripts/test-hooks.ps1 -Bin <extracted-folder>` with Docker Desktop in Linux mode and PowerShell 7.4 or later. Reserve local ports 19530–19532. The check covers lifecycle hooks, termination messages, HTTPS requests and gRPC health transitions.
+
 Run `./scripts/test-worker-fields.ps1 -Bin <extracted-folder>` with PowerShell 7.4 or later and Docker Desktop in Linux mode. The test uses loopback ports 19510–19512. It checks process restrictions, Pod status, field expansion and Indexed Job cleanup in a temporary profile.
 
 Use the Go toolchain from the build script. In `upstream`, run `go test -mod=readonly ./cmd/... ./internal/... ./test/...` and `go vet -mod=readonly ./cmd/... ./internal/... ./test/...`. Check formatting with `gofmt -l cmd internal test`.

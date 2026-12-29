@@ -166,7 +166,7 @@ func TestArchiveFailureAllowsRestart(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	w.startFailed(p, c, 3, &failure{"FailedMount", "sensitive provider response"})
+	w.startFailed(p, c, 3, &failure{reason: "FailedMount", message: "sensitive provider response"})
 	for _, reason := range []string{"LogArchiveFailed", "FailedMount", "BackOff"} {
 		select {
 		case msg := <-recorder.Events:

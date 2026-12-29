@@ -59,6 +59,10 @@ The [local claim table](../upstream/cmd/winkube-worker/claims.go) reserves a Pod
 
 ## Container output
 
+The worker uses CRI `ExecSync` for exec hooks. HTTP actions and gRPC probes require the provider's TCP connection to the selected instance. A sleep hook runs in the worker and honors cancellation.
+
+The optional `TerminationFile` capability requires a [termination reader](../upstream/internal/contract/termination.go). The worker passes the destination inside the container. The provider supplies a fresh file for each attempt and reads it by container ID after exit. Log fallback uses the same attempt's output. See [termination messages](workloads.md#termination-messages).
+
 Implement `Logs` with the [provider contract](../upstream/internal/contract/provider.go). Authorize the instance ID. Send timestamped stdout and stderr fragments to the sink in order. Include the original newline when present. Keep each fragment within one line. The worker can copy the data before the callback returns.
 
 Use `Tail = -1` for all retained output. Zero starts at the end. Honor the start time and follow flag. Stop on context cancellation or the first sink error. A byte limit can end a follow request even when the container keeps running. Make completed output available until container removal.
