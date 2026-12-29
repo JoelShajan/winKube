@@ -150,6 +150,11 @@ try {
     Wait-TestPod failed-init Failed
     $failed=Invoke-Kube get pod failed-init -o json|ConvertFrom-Json
     if($failed.status.initContainerStatuses[0].state.terminated.exitCode -ne 7 -or $failed.status.containerStatuses[0].containerID){throw 'Failed init allowed application start'}
+    $condition=$failed.status.conditions | Where-Object type -eq Initialized
+    if ($condition.status -ne 'False' -or $condition.reason -ne 'ContainersNotInitialized' -or
+        $failed.status.containerStatuses[0].state.waiting.reason -ne 'PodInitializing') {
+        throw 'Failed init status mismatch'
+    }
     Invoke-Kube delete pod failed-init
     $bad.securityContext=@{allowPrivilegeEscalation=$true}
     Add-TestPod unsafe-init $app Never @{initContainers=@($bad)}

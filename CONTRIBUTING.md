@@ -36,6 +36,8 @@ The executables are in `target/native`. Run `.\target\native\winkube.exe up` to 
 
 ## Worker checks
 
+Run `./scripts/test-worker-fields.ps1 -Bin <extracted-folder>` with PowerShell 7.4 or later and Docker Desktop in Linux mode. The test uses loopback ports 19510–19512. It checks process restrictions, Pod status, field expansion and Indexed Job cleanup in a temporary profile.
+
 Use the Go toolchain from the build script. In `upstream`, run `go test -mod=readonly ./cmd/... ./internal/... ./test/...` and `go vet -mod=readonly ./cmd/... ./internal/... ./test/...`. Check formatting with `gofmt -l cmd internal test`.
 
 Run `./scripts/test-cri.ps1` with the extracted ZIP and Docker Desktop in Linux mode. The script builds a temporary CRI v1 server and uses a disposable profile on ports 19040–19042. It checks separate pipes, the selected handler, real containers and session cleanup. The server stays outside the distribution. See [external CRI](docs/external-cri.md) for the compatibility limits.

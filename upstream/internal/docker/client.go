@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
@@ -30,11 +31,12 @@ const (
 )
 
 type dockerRuntime struct {
-	sharedOwner string
-	sameHost    bool
-	guards      guardState
-	logMiB      int
-	bridge      *bridge
+	runtimeDefault atomic.Bool
+	sharedOwner    string
+	sameHost       bool
+	guards         guardState
+	logMiB         int
+	bridge         *bridge
 	cri.UnimplementedRuntimeServiceServer
 	cri.UnimplementedImageServiceServer
 	mu        sync.Mutex
@@ -165,6 +167,7 @@ func (d *dockerRuntime) Check(ctx context.Context) error {
 // Capabilities reports the operations implemented by this adapter.
 func (d *dockerRuntime) Capabilities() contract.Features {
 	f := Features()
+	f.RuntimeDefaultSeccomp = d.runtimeDefault.Load()
 	if d.sharedOwner != "" {
 		f.TCP = false
 		f.PersistentVolumes = false
@@ -177,7 +180,7 @@ func (d *dockerRuntime) Capabilities() contract.Features {
 
 // Features describes the adapter, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{InteractiveExec: true, NetworkPolicy: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{RuntimeDefaultSeccomp: true, InteractiveExec: true, NetworkPolicy: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 
 // Version reports the adapter's CRI contract and Docker API version.

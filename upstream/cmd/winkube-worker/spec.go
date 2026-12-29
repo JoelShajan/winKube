@@ -17,7 +17,6 @@ import (
 )
 
 type plan struct {
-	sandbox *cri.PodSandboxConfig
 	config  *cri.ContainerConfig
 	volumes map[string]contract.Volume
 	policy  v1.PullPolicy
@@ -35,6 +34,9 @@ func capability(ok bool, feature string) error {
 // A later unsupported member must not leave a partially running Pod.
 func validate(p *v1.Pod, f contract.Features) error {
 	s := &p.Spec
+	if err := validateProfiles(p, f); err != nil {
+		return err
+	}
 	if s.Resources != nil {
 		return errors.New("use per-container CPU and memory resources")
 	}
@@ -70,6 +72,9 @@ func validate(p *v1.Pod, f contract.Features) error {
 }
 
 func validateContainer(c v1.Container, f contract.Features) error {
+	if needsPodIP(c) && !f.PodNetwork {
+		return capability(false, "Pod address")
+	}
 	if c.RestartPolicy != nil || len(c.RestartPolicyRules) > 0 {
 		return errors.New("per-container restart policies are unsupported")
 	}
@@ -130,7 +135,10 @@ func validateContainer(c v1.Container, f contract.Features) error {
 	}
 
 	if sc := c.SecurityContext; sc != nil {
-		if enabled(sc.Privileged) || enabled(sc.AllowPrivilegeEscalation) || sc.SELinuxOptions != nil || sc.WindowsOptions != nil || sc.ProcMount != nil || sc.AppArmorProfile != nil || sc.SeccompProfile != nil || (sc.Capabilities != nil && len(sc.Capabilities.Add) > 0) {
+		if sc.SeccompProfile != nil && !f.RuntimeDefaultSeccomp {
+			return capability(false, "RuntimeDefault seccomp")
+		}
+		if enabled(sc.Privileged) || enabled(sc.AllowPrivilegeEscalation) || sc.SELinuxOptions != nil || sc.WindowsOptions != nil || sc.ProcMount != nil || sc.AppArmorProfile != nil || (sc.Capabilities != nil && len(sc.Capabilities.Add) > 0) {
 			return errors.New("unsupported security context or elevated privileges")
 		}
 		if !f.SecurityContext {
@@ -151,7 +159,7 @@ func validateVolumes(s *v1.PodSpec, f contract.Features) error {
 		return capability(false, "registry credentials")
 	}
 	if psc := s.SecurityContext; psc != nil {
-		if psc.SupplementalGroupsPolicy != nil || psc.FSGroupChangePolicy != nil || psc.FSGroup != nil || len(psc.SupplementalGroups) > 0 || psc.SELinuxOptions != nil || psc.WindowsOptions != nil || len(psc.Sysctls) > 0 || psc.AppArmorProfile != nil || psc.SeccompProfile != nil {
+		if psc.SupplementalGroupsPolicy != nil || psc.FSGroupChangePolicy != nil || psc.FSGroup != nil || len(psc.SupplementalGroups) > 0 || psc.SELinuxOptions != nil || psc.WindowsOptions != nil || len(psc.Sysctls) > 0 || psc.AppArmorProfile != nil {
 			return errors.New("unsupported Pod security context")
 		}
 	}
@@ -191,7 +199,7 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 	if cfg.Hostname == "" {
 		cfg.Hostname = strings.TrimRight(p.Name[:min(63, len(p.Name))], ".-")
 	}
-	if len(p.Spec.Containers) > 1 || len(p.Spec.InitContainers) > 0 {
+	if len(p.Spec.Containers) > 1 || len(p.Spec.InitContainers) > 0 || (len(p.Spec.Containers) == 1 && needsPodIP(p.Spec.Containers[0])) {
 		cfg.Annotations = map[string]string{contract.SharedSandbox: "true"}
 	}
 	seen := map[int32]bool{}
@@ -220,6 +228,9 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 
 func securityContext(p *v1.Pod, c v1.Container, annotations map[string]string) (*cri.LinuxContainerSecurityContext, error) {
 	sc := &cri.LinuxContainerSecurityContext{NoNewPrivs: true}
+	if err := applySeccomp(p, c, sc); err != nil {
+		return nil, err
+	}
 	var uid, gid *int64
 	var nonroot *bool
 	if s := p.Spec.SecurityContext; s != nil {
@@ -242,6 +253,9 @@ func securityContext(p *v1.Pod, c v1.Container, annotations map[string]string) (
 				sc.Capabilities.DropCapabilities = append(sc.Capabilities.DropCapabilities, string(v))
 			}
 		}
+	}
+	if !contract.ValidLinuxID(uid) || !contract.ValidLinuxID(gid) {
+		return nil, errors.New("invalid Linux user or group ID")
 	}
 	if enabled(nonroot) {
 		if uid != nil && *uid == 0 {
@@ -304,8 +318,8 @@ func containerConfig(p *v1.Pod, c v1.Container, attempt uint32, env map[string]s
 
 var errMount = errors.New("volume setup failed")
 
-func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attempt uint32) (*plan, error) {
-	env, err := w.environment(ctx, p, c)
+func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attempt uint32, podIP string) (*plan, error) {
+	env, err := w.environment(ctx, p, c, podIP)
 	if err != nil {
 		return nil, err
 	}
@@ -327,5 +341,5 @@ func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attem
 			return nil, err
 		}
 	}
-	return &plan{sandbox: sandbox(p), config: cfg, volumes: volumes, policy: c.ImagePullPolicy, auth: auth}, nil
+	return &plan{config: cfg, volumes: volumes, policy: c.ImagePullPolicy, auth: auth}, nil
 }

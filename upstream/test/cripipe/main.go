@@ -137,6 +137,9 @@ func (s *server) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest)
 
 // PodSandboxStatus exposes the sandbox address through the standard CRI field.
 func (s *server) PodSandboxStatus(ctx context.Context, r *cri.PodSandboxStatusRequest) (*cri.PodSandboxStatusResponse, error) {
+	if holder, err := s.backend.Runtime.PodSandboxStatus(ctx, r); err == nil {
+		return holder, nil
+	}
 	uid := r.PodSandboxId
 	items, err := s.backend.Runtime.ListContainers(ctx, &cri.ListContainersRequest{Filter: &cri.ContainerFilter{PodSandboxId: uid}})
 	if err != nil {

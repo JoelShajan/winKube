@@ -58,6 +58,8 @@ The Windows directory ACL limits access to the owner and LocalSystem. All proces
 
 The worker reads assigned Pods and compares their UIDs with the local provider inventory. Kubernetes controllers own Deployments and Jobs. The worker handles individual container lifecycle, health checks and Pod status. A failed list operation cannot authorize cleanup.
 
+The worker checks security settings across all init and application containers before starting a Pod. The provider checks the translated Linux settings at the CRI boundary. When the Downward API needs the Pod IP, the worker reserves the sandbox first and verifies its identity. Local Service variables come from the last network snapshot applied by the provider.
+
 The [runtime contract](docs/runtime.md) uses Kubernetes CRI v1 clients. The Docker provider implements the required service methods over in-process gRPC. Its Windows named pipe stays inside the Docker package. The [external provider](upstream/internal/external) opens local Windows pipes to existing runtime and image services. The same worker handles both providers. The supervisor records the selected endpoint for cleanup. It never starts or stops the external service.
 
 The worker reads the external Pod IP from `PodSandboxStatus`. It sends no host port bindings. It maps non-interactive exec to `ExecSync` and reads [CRI records](upstream/internal/crilog) from the profile. The runtime can supply container usage. The profile supplies the scheduling budget for one node.

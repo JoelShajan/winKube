@@ -111,6 +111,31 @@ Use per-container resource settings. See [resource requests and scheduling](sche
 
 For a single container with no init steps or declared ports, the Docker adapter can use TCP ports exposed by the image. A network probe can also supply a port. For predictable forwarding, declare the ports explicitly. The Docker worker supports HTTP, TCP and command probes. Use an HTTP or command probe when opening a connection alone cannot verify application health.
 
+## Indexed Jobs and Pod fields
+
+In v0.9.5, an Indexed Job can read its zero-based index from `JOB_COMPLETION_INDEX`. Set `spec.completionMode` to `Indexed` and set `spec.completions` to the number of work items. Kubernetes tracks completed and failed indexes in Job status.
+
+Delete active Jobs that use `backoffLimitPerIndex` before deleting their namespace. If the namespace stays Terminating, check `kubectl get jobs -n <namespace>`. A Job can retain a Pod while it waits for a replacement that the terminating namespace cannot admit. Delete the owning Job when you no longer need it. Leave the tracking finalizer with the Job controller.
+
+Use `env[].valueFrom.fieldRef` to read Pod metadata, a label or annotation key, the node name or the service account name. The worker also accepts `status.hostIP`, `status.hostIPs`, `status.podIP` and `status.podIPs`. Each IP field contains a single IPv4 address. The host address identifies the logical node. The worker obtains the Pod address from its runtime sandbox.
+
+```yaml
+env:
+  - name: SHARD
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.labels['batch.kubernetes.io/job-completion-index']
+  - name: MEMORY_MIB
+    valueFrom:
+      resourceFieldRef:
+        resource: limits.memory
+        divisor: 1Mi
+```
+
+`resourceFieldRef` supports CPU and memory requests and limits. An omitted limit uses the node's allocatable value for that field. The environment value does not set a container limit.
+
+Local Docker workers provide environment variables for existing Services in the Pod namespace. Set `spec.enableServiceLinks: false` to omit them. The Kubernetes API Service remains available. Explicit environment values take precedence.
+
 ## Configuration and storage
 
 Use `envFrom` for a whole ConfigMap or Secret. A key reference selects one value. Use a namespace-local `kubernetes.io/dockerconfigjson` Secret under `imagePullSecrets` for a private registry. The worker selects the matching registry host. Keep credentials out of manifests and use only test data.

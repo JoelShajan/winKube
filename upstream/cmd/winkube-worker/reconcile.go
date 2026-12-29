@@ -251,6 +251,43 @@ func (w *worker) retire(p *v1.Pod, i members, box string) error {
 		return err
 	}
 	w.forgetLogs(string(p.UID))
+	// A controller can hold deletion until it has accounted for the Pod.
+	// Publish a terminal phase only after all runtime cleanup succeeded.
+	// The API checks the original UID and resource version on this update.
+	if len(p.Finalizers) > 0 && !finished(p) {
+		terminal := p.DeepCopy()
+		terminal.Status.Phase = v1.PodFailed
+		terminal.Status.Reason = "Terminated"
+		terminal.Status.Message = "Pod deleted before completion"
+		terminal.Status.ObservedGeneration = p.Generation
+		for n := range terminal.Status.Conditions {
+			c := &terminal.Status.Conditions[n]
+			if c.Type == v1.PodReady || c.Type == v1.ContainersReady {
+				if c.Status != v1.ConditionFalse {
+					c.LastTransitionTime = meta.Now()
+				}
+				c.Status, c.Reason, c.Message = v1.ConditionFalse, "PodFailed", ""
+			}
+		}
+		for _, group := range [][]v1.ContainerStatus{terminal.Status.InitContainerStatuses, terminal.Status.ContainerStatuses} {
+			for n := range group {
+				c := &group[n]
+				c.Ready = false
+				if c.State.Running != nil {
+					c.State = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{
+						Reason: "ContainerStatusUnknown", ExitCode: 137, ContainerID: c.ContainerID,
+						StartedAt: c.State.Running.StartedAt, FinishedAt: meta.Now(),
+					}}
+				}
+			}
+		}
+		if _, err := w.client.Pods(p.Namespace).UpdateStatus(ctx, terminal, meta.UpdateOptions{}); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil
+			}
+			return err
+		}
+	}
 	zero := int64(0)
 	err := w.client.Pods(p.Namespace).Delete(ctx, p.Name, meta.DeleteOptions{GracePeriodSeconds: &zero, Preconditions: &meta.Preconditions{UID: &p.UID}})
 	if apierrors.IsNotFound(err) {

@@ -32,6 +32,44 @@ func (d *dockerRuntime) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxR
 	return &cri.RunPodSandboxResponse{PodSandboxId: uid}, nil
 }
 
+// PodSandboxStatus resolves the address reserved by the namespace holder.
+// The holder must still belong to this Pod on the selected lab bridge.
+func (d *dockerRuntime) PodSandboxStatus(ctx context.Context, r *cri.PodSandboxStatusRequest) (*cri.PodSandboxStatusResponse, error) {
+	uid := r.GetPodSandboxId()
+	d.mu.Lock()
+	cfg := d.sandboxes[uid]
+	d.mu.Unlock()
+	id := d.pauseID(uid)
+	if uid == "" || cfg.GetMetadata().GetUid() != uid || len(id) != 64 {
+		return nil, errors.New("missing sandbox holder")
+	}
+	var holder struct {
+		ID              string
+		Config          struct{ Labels map[string]string }
+		State           struct{ Running bool }
+		NetworkSettings struct {
+			Networks map[string]struct{ IPAddress string }
+		}
+	}
+	if err := d.call(ctx, "GET", "/containers/"+id+"/json", nil, &holder); err != nil {
+		return nil, err
+	}
+	labels := holder.Config.Labels
+	ip := holder.NetworkSettings.Networks[d.netName()].IPAddress
+	node := labels[contract.Node]
+	if holder.ID != id || !holder.State.Running || labels[ownerKey] != d.owner || labels[pauseKey] != uid ||
+		node == "" || (cfg.Labels != nil && cfg.Labels[contract.Node] != node) || ip == "" || d.pauseID(uid) != id {
+		return nil, errors.New("sandbox holder changed")
+	}
+	// After worker recovery the in-memory configuration may only contain
+	// the UID. Rebuild ownership from the verified holder on this bridge.
+	return &cri.PodSandboxStatusResponse{Status: &cri.PodSandboxStatus{
+		Id: uid, Metadata: cfg.Metadata, State: cri.PodSandboxState_SANDBOX_READY,
+		Labels:  map[string]string{contract.Cluster: d.owner, contract.PodUID: uid, contract.Node: node},
+		Network: &cri.PodSandboxNetworkStatus{Ip: ip},
+	}}, nil
+}
+
 // ListPodSandbox includes sandboxes recovered from Pod volume labels.
 // This lets the worker reclaim storage after a process restart.
 func (d *dockerRuntime) ListPodSandbox(ctx context.Context, _ *cri.ListPodSandboxRequest) (*cri.ListPodSandboxResponse, error) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 
+	"github.com/JoelShajan/winKube/internal/contract"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -39,7 +40,7 @@ func (d *dockerRuntime) ensurePause(ctx context.Context, uid string, cfg *cri.Po
 	host := map[string]any{"IpcMode": "shareable", "SecurityOpt": []string{"no-new-privileges"}, "CapDrop": []string{"ALL"}, "ReadonlyRootfs": true, "PidsLimit": 32}
 	d.networkSettings(cfg, host)
 	body := map[string]any{"Image": d.bridge.image, "Cmd": []string{"/netd", "pause"}, "User": "65534:65534",
-		"Labels": map[string]string{ownerKey: d.owner, pauseKey: uid}, "Hostname": cfg.Hostname, "ExposedPorts": ports, "HostConfig": host}
+		"Labels": map[string]string{ownerKey: d.owner, pauseKey: uid, contract.Node: cfg.Labels[contract.Node]}, "Hostname": cfg.Hostname, "ExposedPorts": ports, "HostConfig": host}
 	var created struct{ ID string }
 	if err := d.call(ctx, "POST", "/containers/create?name="+url.QueryEscape(d.pauseName(uid)), body, &created); err != nil {
 		return err

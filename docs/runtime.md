@@ -37,6 +37,12 @@ The worker reads capacity at preflight and each heartbeat. A failed refresh clos
 
 See [scheduling](scheduling.md) for the profile options and [resource tests](../upstream/cmd/winkube-worker/resources_test.go) for a provider that uses the generated CRI clients without Docker.
 
+## Pod fields and security
+
+When a container reads its Pod IP at startup, `PodSandboxStatus` must return the current ready sandbox, its Pod UID and the cluster and node labels supplied by the worker. The worker uses the sandbox IPv4 address before it expands command arguments. A missing address or identity mismatch blocks that container.
+
+`RuntimeDefaultSeccomp` describes support for an explicit CRI runtime-default profile. The Docker capability listing describes the adapter. The running worker checks the Linux engine during capacity discovery and again at container creation. External runtimes must enforce the profile or refuse creation. See [security settings](security.md#runtimedefault-seccomp).
+
 ## Resource metrics
 
 Set `ResourceMetrics` only when the provider implements CRI v1 `ContainerStats`. Authorize each runtime ID and return the same ID in `attributes.id`. Supply timestamped cumulative `cpu.usage_core_nano_seconds` and `memory.working_set_bytes`. Use distinct IDs when a container restarts. The [collector](../upstream/internal/metrics/collector.go) computes the CPU rate and publishes only complete Pod samples.

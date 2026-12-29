@@ -138,6 +138,12 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	if !known || sandbox.GetMetadata().GetUid() != uid || cfg == nil || cfg.Image == nil || !safeID.MatchString(cfg.GetMetadata().GetName()) {
 		return nil, errors.New("invalid container or sandbox")
 	}
+	if err := contract.CheckLinuxSecurity(cfg); err != nil {
+		return nil, err
+	}
+	if cfg.Linux.SecurityContext.Seccomp != nil && !d.builtinSeccomp(ctx) {
+		return nil, status.Error(codes.FailedPrecondition, "Docker built-in seccomp unavailable")
+	}
 	im, err := d.inspectImage(ctx, cfg.Image.Image)
 	if err != nil {
 		return nil, err
@@ -183,7 +189,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 			}
 			body["User"] = user
 		} else if cfg.Annotations["winkube.local/non-root"] == "true" {
-			user, err := strconv.ParseUint(strings.Split(im.Config.User, ":")[0], 10, 32)
+			user, err := strconv.ParseUint(strings.Split(im.Config.User, ":")[0], 10, 31)
 			if err != nil || user == 0 {
 				return nil, errors.New("cannot verify non-root image user")
 			}
