@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,6 +103,10 @@ func (d *dockerRuntime) StreamExec(ctx context.Context, id string, command []str
 	return d.stream(ctx, id, command, s)
 }
 func (d *dockerRuntime) stream(ctx context.Context, id string, command []string, s contract.Session) (int, error) {
+	return d.runExec(ctx, id, command, s, nil)
+}
+
+func (d *dockerRuntime) runExec(ctx context.Context, id string, command []string, s contract.Session, slot *execSlot) (int, error) {
 	if len(command) == 0 {
 		return 0, errors.New("command required")
 	}
@@ -109,6 +114,9 @@ func (d *dockerRuntime) stream(ctx context.Context, id string, command []string,
 	var created struct{ ID string }
 	if err := d.call(ctx, "POST", "/containers/"+id+"/exec", req, &created); err != nil {
 		return 0, err
+	}
+	if _, err := hex.DecodeString(created.ID); err != nil || len(created.ID) != 64 {
+		return 0, errors.New("invalid exec identity")
 	}
 	conn, err := d.dial(ctx, "", "")
 	if err != nil {
@@ -128,6 +136,11 @@ func (d *dockerRuntime) stream(ctx context.Context, id string, command []string,
 	start.Header.Set("Content-Type", "application/json")
 	start.Header.Set("Connection", "Upgrade")
 	start.Header.Set("Upgrade", "tcp")
+	if slot != nil {
+		// A failed write can still reach the engine. Retain the ID until
+		// the final inspection confirms that the command has exited.
+		slot.id = created.ID
+	}
 	if err = start.Write(conn); err != nil {
 		return 0, err
 	}
@@ -175,16 +188,16 @@ func (d *dockerRuntime) stream(ctx context.Context, id string, command []string,
 	if err != nil {
 		return 0, err
 	}
-	var result struct {
-		Running  bool
-		ExitCode int
-	}
 	for n := 0; n < 30; n++ {
+		var result execState
 		if err = d.call(ctx, "GET", "/exec/"+created.ID+"/json", nil, &result); err != nil {
 			return 0, err
 		}
-		if !result.Running {
-			return result.ExitCode, nil
+		if result.exited(created.ID, id) {
+			if slot != nil {
+				slot.id = ""
+			}
+			return *result.ExitCode, nil
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -209,7 +222,15 @@ func (d *dockerRuntime) ExecSync(ctx context.Context, r *cri.ExecSyncRequest) (*
 		defer cancel()
 	}
 	var out, stderr cappedBuffer
-	code, err := d.StreamExec(ctx, r.ContainerId, r.Cmd, contract.Session{Out: &out, Err: &stderr})
+	key, slot, err := d.reserveExec(ctx, r.ContainerId, r.Cmd)
+	if err != nil {
+		return nil, err
+	}
+	defer d.releaseExec(key, slot)
+	if err := d.checkPreviousExec(ctx, key, slot); err != nil {
+		return nil, err
+	}
+	code, err := d.runExec(ctx, r.ContainerId, r.Cmd, contract.Session{Out: &out, Err: &stderr}, slot)
 	if err != nil {
 		return nil, err
 	}

@@ -124,9 +124,8 @@ func (w *worker) authorizeRoute(parent context.Context, req *http.Request, runni
 				if last == nil || last.ContainerID != r.previous || r.previous == "" {
 					return route{}, false
 				}
-				// Archived attempts are intentionally absent from the runtime.
-				if r.previous != w.engine+"://"+r.id {
-					return w.confirmRoute(key, r)
+				if r.previous != w.engine+"://"+r.id || w.history.available(r) {
+					return w.confirmPrevious(key, r)
 				}
 			} else if current.ContainerID != w.engine+"://"+r.id || (running && current.State.Running == nil) {
 				return route{}, false
@@ -136,13 +135,31 @@ func (w *worker) authorizeRoute(parent context.Context, req *http.Request, runni
 			}
 			result, err := w.backend.Runtime.ContainerStatus(ctx, &cri.ContainerStatusRequest{ContainerId: r.id})
 			state := result.GetStatus()
-			if err != nil || state.GetId() != r.id || (state.GetState() != cri.ContainerState_CONTAINER_RUNNING && (running || state.GetState() != cri.ContainerState_CONTAINER_EXITED)) {
-				return route{}, false
+			if err == nil && state.GetId() == r.id && (state.GetState() == cri.ContainerState_CONTAINER_RUNNING || (!running && state.GetState() == cri.ContainerState_CONTAINER_EXITED)) {
+				if current, ok := w.confirmRoute(key, r); ok {
+					return current, true
+				}
 			}
-			return w.confirmRoute(key, r)
+			// Removal or route publication may have won the race with
+			// ContainerStatus. Never substitute another live attempt.
+			if previous && w.history.available(r) {
+				return w.confirmPrevious(key, r)
+			}
+			return route{}, false
 		}
 	}
 	return route{}, false
+}
+
+// A restart can change the current ID during the API or runtime lookup.
+// Only an archive for the same Pod, member and previous attempt may survive
+// that transition. Clear id so this authorization cannot reach a live stream.
+func (w *worker) confirmPrevious(key string, expected route) (route, bool) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	r, ok := w.routes[key]
+	expected.id, r.id = "", ""
+	return r, ok && r == expected && r.previous != ""
 }
 
 func (w *worker) confirmRoute(key string, expected route) (route, bool) {

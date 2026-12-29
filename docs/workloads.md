@@ -137,6 +137,8 @@ A failed `postStart` stops the attempt. A failed `preStop` allows shutdown to pr
 
 The Docker worker supports exec, sleep and Pod-local HTTP or HTTPS hooks. Network probes support TCP, HTTP, HTTPS and the standard gRPC health service. HTTP actions use HTTP/1.1 and allow named ports. The worker does not follow redirects or accept a custom destination host. HTTPS permits self-signed endpoints and does not verify server identity. gRPC uses a numeric port and plaintext transport. See [external CRI](external-cri.md#supported-features) for provider limits.
 
+An exec probe fails when its timeout expires. Docker can keep the command running inside the container. While that command is still active, the provider reports a failed check instead of starting another copy of the same command. Give the command its own time limit if it can block. A new container attempt has its own execution state.
+
 ## Termination messages
 
 With Docker, write a brief exit reason to `/dev/termination-log` or set `terminationMessagePath` to a clean absolute Linux file path outside the container's other mounts. Each attempt receives a fresh file. The worker reads the last 4 KiB, subject to a 12 KiB Pod budget shared across init and application containers. Files larger than 1 MiB are ignored.
@@ -176,7 +178,7 @@ Local Docker workers provide environment variables for existing Services in the 
 
 Use `envFrom` for a whole ConfigMap or Secret. A key reference selects one value. Use a namespace-local `kubernetes.io/dockerconfigjson` Secret under `imagePullSecrets` for a private registry. The worker selects the matching registry host. Keep credentials out of manifests and use only test data.
 
-Mount a ConfigMap or Secret as a read-only directory. These projections take a snapshot when a container starts. Replace the Pod to refresh the files. File selection and `subPath` mounts are unsupported. The worker omits the automatically injected service account credential.
+Mount a ConfigMap or Secret as a read-only directory. Each container attempt gets a fresh snapshot. Docker reclaims the old snapshot after it removes that attempt. Replace the Pod to refresh the files of a running container. File selection and `subPath` mounts are unsupported. The worker omits the automatically injected service account credential.
 
 An ordinary disk-backed `emptyDir` survives a container restart within a running lab. Pod deletion and cluster shutdown remove the volume. Use a [local persistent volume claim](pods.md) to keep files across Pod replacements and lab restarts.
 

@@ -15,6 +15,8 @@ kubectl logs $pod -c $name --previous --tail=50 --timestamps
 
 Read the exit code under **Last State**. A `BackOff` event means the worker delayed another attempt. Check the previous output for the reason the program stopped. For an init container, use its name with `-c`.
 
+During a restart, `--previous` follows the last terminated attempt. Once the worker finishes saving that attempt's log, it can serve the saved copy even after the runtime removes the container. A replacement Pod has a different UID and cannot read the old Pod's log through this command.
+
 | Event | Next check |
 |---|---|
 | `FailedScheduling` | Check node readiness, resource requests and taints. |

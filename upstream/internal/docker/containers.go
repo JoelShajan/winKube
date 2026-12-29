@@ -29,6 +29,7 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 	defer d.pauseMu.Unlock()
 	var rows []struct {
 		Names                     []string
+		Mounts                    []struct{ Type, Name string }
 		ID, Image, ImageID, State string
 		NetworkSettings           struct {
 			Networks map[string]struct{ IPAddress string }
@@ -82,6 +83,11 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 		}
 		d.mu.Lock()
 		d.owned[c.ID] = uid
+		for _, mount := range c.Mounts {
+			if mount.Type == "volume" {
+				d.trackProjection(c.ID, mountKey{uid, c.Labels["io.kubernetes.container.name"], mount.Name})
+			}
+		}
 		if name := c.Labels[messageVolume]; name != "" {
 			d.messages[c.ID] = name
 		}
@@ -257,6 +263,9 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	}
 	d.mu.Lock()
 	d.owned[created.ID] = uid
+	for _, mount := range cfg.Mounts {
+		d.trackProjection(created.ID, mountKey{uid, cfg.Metadata.Name, mount.HostPath})
+	}
 	if message != "" {
 		d.messages[created.ID] = message
 		message = ""
@@ -311,10 +320,18 @@ func (d *dockerRuntime) RemoveContainer(ctx context.Context, r *cri.RemoveContai
 	}
 	d.mu.Lock()
 	uid, message := d.owned[r.ContainerId], d.messages[r.ContainerId]
+	projections := d.projections[r.ContainerId]
+	delete(d.projections, r.ContainerId)
 	delete(d.messages, r.ContainerId)
 	delete(d.owned, r.ContainerId)
+	for key := range d.execs {
+		if key.container == r.ContainerId {
+			delete(d.execs, key)
+		}
+	}
 	d.mu.Unlock()
 	d.discardMessage(uid, message)
+	d.discardProjections(projections)
 	d.guards.Lock()
 	delete(d.guards.installed, r.ContainerId)
 	d.guards.Unlock()

@@ -130,6 +130,8 @@ The Docker adapter checks the volume owner, driver and options. It mounts only s
 
 The [log handler](upstream/cmd/winkube-worker/logs.go) authenticates requests through the same API proxy as exec. Providers supply timestamped stdout and stderr fragments. The worker formats the response and enforces byte limits. The [history store](upstream/cmd/winkube-worker/history.go) saves one previous attempt as CRI records under the private lab directory. Archive keys include Pod UID, container name and the prior runtime ID. The provider never receives a host archive path.
 
+The worker can switch a previous-log request to a complete archive while the runtime removes an attempt. It verifies the previous ID against Pod status and the route table. Once the response contains log data, it cannot switch sources.
+
 The worker copies completed output during restart backoff. It limits the provider read to ten seconds. An archive failure emits a warning and allows the next start. Pod removal and worker cleanup remove the files. An inventory sweep removes orphaned files after interrupted cleanup.
 
 The worker sends lifecycle events through the Kubernetes event broadcaster. It also writes structured lifecycle records to its component log. The diagnostic command summarizes API objects through the bundled client. It selects known reason codes and numeric counts. It does not package raw logs. Optional API auditing records mutation metadata separately.

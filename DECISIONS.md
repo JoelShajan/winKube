@@ -282,3 +282,9 @@ The Docker adapter owns termination files and isolates them by container attempt
 A slow probe must not delay work on other local nodes. Run probes with bounded concurrency and keep one outstanding check per attempt and probe type. A graceful deletion waits for a stop already in progress on that attempt, up to the deletion deadline.
 
 Retry a status conflict only while the Pod identity, generation, node and container attempts still match. Read the latest conditions before retrying. A conflict on one Pod must not prevent a metrics refresh from a validated inventory.
+
+## 047 · Track runtime resources by attempt
+
+A Docker exec command can outlive its request. The Docker provider retains the exec ID after an uncertain exit. Before it repeats the same synchronous command on that container, it checks whether the previous exec has finished. Other providers retain their CRI execution semantics.
+
+An attempt owns its read-only file snapshots. Providers can implement `PreparedVolumeReleaser` to discard private snapshots after a failed start. Once the provider creates the container, it owns those snapshots until removal. Pod scratch storage and persistent claims follow their own lifetimes.

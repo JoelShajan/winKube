@@ -124,6 +124,16 @@ func (h *logHistory) prune(remove func(string) bool) error {
 	return nil
 }
 
+// save publishes only complete archives. The temporary file is never a
+// valid source, even while the runtime is removing the old container.
+func (h *logHistory) available(r route) bool {
+	if h == nil || r.previous == "" {
+		return false
+	}
+	info, err := h.root.Stat(r.file())
+	return err == nil && info.Mode().IsRegular()
+}
+
 func (h *logHistory) read(ctx context.Context, r route, tail int64, emit contract.LogSink) error {
 	if h == nil || r.previous == "" {
 		return errNoHistory
