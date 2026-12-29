@@ -122,6 +122,11 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 			reason = string(next.Phase)
 		}
 	}
+	// A watch can expose this status before UpdateStatus returns. Make the
+	// matching routes available before a client can observe the new attempt.
+	if block == nil {
+		w.publishPodRoutes(p, &next, live)
+	}
 	return w.report(ctx, p, next, initialized, ready, reason, message)
 }
 
