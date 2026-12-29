@@ -102,6 +102,12 @@ type Volume struct {
 	ReadOnly  bool
 }
 
+// PreparedVolumeReleaser rolls back transient mount sources on a failed
+// start. Implementations must preserve shared volumes and active mounts.
+type PreparedVolumeReleaser interface {
+	DiscardPrepared(sandbox, container string, sources []string)
+}
+
 // PersistentStorage scopes opaque claim IDs to one cluster. Provision and
 // Reclaim must be idempotent. Prepare must refuse missing backing storage.
 type PersistentStorage interface {

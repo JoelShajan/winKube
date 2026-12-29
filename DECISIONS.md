@@ -282,3 +282,17 @@ The Docker adapter owns termination files and isolates them by container attempt
 A slow probe must not delay work on other local nodes. Run probes with bounded concurrency and keep one outstanding check per attempt and probe type. A graceful deletion waits for a stop already in progress on that attempt, up to the deletion deadline.
 
 Retry a status conflict only while the Pod identity, generation, node and container attempts still match. Read the latest conditions before retrying. A conflict on one Pod must not prevent a metrics refresh from a validated inventory.
+
+## 047 · Track runtime resources by attempt
+
+A Docker exec command can outlive its request. The Docker provider retains the exec ID after an uncertain exit. Before it repeats the same synchronous command on that container, it checks whether the previous exec has finished. Other providers retain their CRI execution semantics.
+
+An attempt owns its read-only file snapshots. Providers can implement `PreparedVolumeReleaser` to discard private snapshots after a failed start. Once the provider creates the container, it owns those snapshots until removal. Pod scratch storage and persistent claims follow their own lifetimes.
+
+## 048 · Make probe concurrency configurable
+
+Keep the existing default of 16 active probe calls per worker process for compatibility with existing clusters. The owner approved this default as a starting point. No benchmark establishes it as optimal. The [upstream kubelet](https://github.com/kubernetes/kubernetes/blob/master/pkg/kubelet/prober/prober_manager.go) runs a worker for each configured probe. winKube shares a provider across local nodes, so concurrent checks compete for the same runtime.
+
+Use a positive `probe_concurrency` value to tune this limit. A lower value can delay health results. A higher value can increase load on the runtime. CPU thread count alone does not measure runtime or network capacity. The Pod's `periodSeconds` still controls the interval.
+
+For future discretionary numeric settings, obtain owner approval before implementation. Record the source, alternatives, trade-offs and evidence for the selected value. Identify inherited upstream defaults and required platform constraints separately.

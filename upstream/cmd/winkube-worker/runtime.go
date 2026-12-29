@@ -99,6 +99,17 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 		return &failure{reason: "CreatePodSandboxError", message: "provider could not prepare the sandbox"}
 	}
 	prepared := map[string]string{}
+	if cleanup, ok := w.backend.Extensions.(contract.PreparedVolumeReleaser); ok {
+		defer func() {
+			if len(prepared) != 0 {
+				sources := make([]string, 0, len(prepared))
+				for _, source := range prepared {
+					sources = append(sources, source)
+				}
+				cleanup.DiscardPrepared(id, c.Name, sources)
+			}
+		}()
+	}
 	for _, mount := range c.VolumeMounts {
 		vol, ok := plan.volumes[mount.Name]
 		if !ok {
@@ -124,6 +135,7 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	if created.GetContainerId() == "" {
 		return &failure{reason: "CreateContainerError", message: "missing container identity"}
 	}
+	prepared = nil // The runtime now owns the mounts until RemoveContainer.
 	w.event(p, c, attempt, v1.EventTypeNormal, "Created", "Created container")
 	if _, err = client.StartContainer(ctx, &cri.StartContainerRequest{ContainerId: created.ContainerId}); err != nil {
 		_, _ = client.RemoveContainer(ctx, &cri.RemoveContainerRequest{ContainerId: created.ContainerId})

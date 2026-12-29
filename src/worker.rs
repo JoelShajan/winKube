@@ -170,6 +170,9 @@ impl Lab {
     /// Builds provider arguments and checks the selected node topology.
     pub fn runtime_arguments(&self, engine: Backend) -> Result<Vec<String>> {
         let mut args: Vec<_> = self.profile.node.arguments().collect();
+        if let Some(limit) = self.profile.probe_concurrency {
+            args.push(format!("--probe-concurrency={limit}"));
+        }
         if engine == Backend::Cri {
             ensure!(
                 self.profile.node.count() == 1,

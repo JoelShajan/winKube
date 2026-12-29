@@ -111,6 +111,22 @@ Use per-container resource settings. See [resource requests and scheduling](sche
 
 For a single container with no init steps or declared ports, the Docker adapter can use TCP ports exposed by the image. A network probe can also supply a port. For predictable forwarding, declare the ports explicitly.
 
+### Probe concurrency
+
+By default, up to 16 health checks can run at once across all local nodes. Additional checks wait for a free slot. Use a positive integer to change the limit when you create a cluster.
+
+```powershell
+winkube create dev --probe-concurrency 64
+```
+
+To change an existing cluster, stop it and edit `cluster.toml`. Put the setting before any section such as `[node]` or `[cri]`. Start the cluster again to apply the change.
+
+```toml
+probe_concurrency = 64
+```
+
+Remove the setting to restore the default. A higher limit can shorten the queue and increase runtime load. A lower limit can delay readiness results. Set the check interval separately with `periodSeconds` in the Pod manifest.
+
 ## Container lifecycle
 
 Use `lifecycle.postStart` for work that can run alongside the image entrypoint. The worker waits for the hook before reporting the container ready. Use an init container when a step must finish before the application starts.
@@ -136,6 +152,8 @@ readinessProbe:
 A failed `postStart` stops the attempt. A failed `preStop` allows shutdown to proceed. Check Pod events for `FailedPostStartHook` or `FailedPreStopHook`. The worker omits hook commands and output from these events.
 
 The Docker worker supports exec, sleep and Pod-local HTTP or HTTPS hooks. Network probes support TCP, HTTP, HTTPS and the standard gRPC health service. HTTP actions use HTTP/1.1 and allow named ports. The worker does not follow redirects or accept a custom destination host. HTTPS permits self-signed endpoints and does not verify server identity. gRPC uses a numeric port and plaintext transport. See [external CRI](external-cri.md#supported-features) for provider limits.
+
+An exec probe fails when its timeout expires. Docker can keep the command running inside the container. While that command is still active, the provider reports a failed check instead of starting another copy of the same command. Give the command its own time limit if it can block. A new container attempt has its own execution state.
 
 ## Termination messages
 
@@ -176,7 +194,7 @@ Local Docker workers provide environment variables for existing Services in the 
 
 Use `envFrom` for a whole ConfigMap or Secret. A key reference selects one value. Use a namespace-local `kubernetes.io/dockerconfigjson` Secret under `imagePullSecrets` for a private registry. The worker selects the matching registry host. Keep credentials out of manifests and use only test data.
 
-Mount a ConfigMap or Secret as a read-only directory. These projections take a snapshot when a container starts. Replace the Pod to refresh the files. File selection and `subPath` mounts are unsupported. The worker omits the automatically injected service account credential.
+Mount a ConfigMap or Secret as a read-only directory. Each container attempt gets a fresh snapshot. Docker reclaims the old snapshot after it removes that attempt. Replace the Pod to refresh the files of a running container. File selection and `subPath` mounts are unsupported. The worker omits the automatically injected service account credential.
 
 An ordinary disk-backed `emptyDir` survives a container restart within a running lab. Pod deletion and cluster shutdown remove the volume. Use a [local persistent volume claim](pods.md) to keep files across Pod replacements and lab restarts.
 

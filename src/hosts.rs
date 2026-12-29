@@ -49,6 +49,9 @@ pub enum Action {
         name: String,
         #[arg(long, value_enum)]
         engine: Backend,
+        /// Maximum concurrent health probes on this worker (default 16).
+        #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
+        probe_concurrency: Option<i64>,
         #[command(flatten)]
         budget: profile::NodeBudget,
         #[command(flatten)]
@@ -236,6 +239,7 @@ pub fn run(
         }
         Action::Run {
             engine,
+            probe_concurrency,
             budget,
             cri,
             ..
@@ -254,6 +258,9 @@ pub fn run(
             supervise(&cmd)?;
             cmd.args(budget.arguments())
                 .args(["--engine", engine.name()]);
+            if let Some(limit) = probe_concurrency {
+                cmd.arg(format!("--probe-concurrency={limit}"));
+            }
             if stop.try_exists()? {
                 fs::remove_file(stop)?;
             }

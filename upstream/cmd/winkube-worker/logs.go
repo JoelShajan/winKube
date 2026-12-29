@@ -167,6 +167,14 @@ func (w *worker) serveLogs(out http.ResponseWriter, req *http.Request, r route) 
 			opt.Follow = false
 		}
 		err = w.backend.Logs(ctx, r.id, opt.LogOptions, emit)
+		// The old instance can disappear between authorization and open.
+		// Recheck identity and never replay a partially delivered stream.
+		if opt.previous && err != nil && !response.wrote && ctx.Err() == nil && w.history.available(r) {
+			key := req.PathValue("namespace") + "/" + req.PathValue("pod") + "/" + r.container
+			if archived, ok := w.confirmPrevious(key, r); ok {
+				err = w.history.read(ctx, archived, opt.Tail, opt.sink(response))
+			}
+		}
 	}
 	if err == nil || errors.Is(err, errLimit) || ctx.Err() != nil || response.wrote {
 		return

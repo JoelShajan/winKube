@@ -6,12 +6,16 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
 )
 
 const claimKey = "io.winkube.claim"
 const kindKey = "io.winkube.volume-kind"
+const projectionMember = "io.winkube.projection-member"
 
 var safeID = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,62}$")
 
@@ -92,9 +96,15 @@ func (d *dockerRuntime) Prepare(ctx context.Context, uid, _ string, v contract.V
 		kind, key := ephemeralID(v)
 		name = d.volumePrefix(uid) + key
 		labels := map[string]string{ownerKey: d.owner, podKey: uid, kindKey: kind}
+		if v.ReadOnly {
+			labels[projectionMember] = v.Container
+		}
 		err = d.volume(ctx, name, labels, true)
 		if err == nil && v.ReadOnly {
 			_, err = d.project(ctx, name, labels, v)
+			if err != nil {
+				d.discardProjections([]mountKey{{uid, v.Container, name}})
+			}
 		}
 	}
 	if err != nil {
@@ -104,6 +114,53 @@ func (d *dockerRuntime) Prepare(ctx context.Context, uid, _ string, v contract.V
 	d.mounts[mountKey{uid, v.Container, name}] = v.ReadOnly
 	d.mu.Unlock()
 	return name, nil
+}
+
+// Called under d.mu on creation and rediscovery. A Pod member can mount
+// the same snapshot at several destinations.
+func (d *dockerRuntime) trackProjection(id string, k mountKey) {
+	if !strings.HasPrefix(k.source, d.volumePrefix(k.pod)+"files-") {
+		return
+	}
+	if d.projections == nil {
+		d.projections = make(map[string][]mountKey)
+	}
+	if !slices.Contains(d.projections[id], k) {
+		d.projections[id] = append(d.projections[id], k)
+	}
+}
+
+// DiscardPrepared releases private snapshots if startup stopped before the
+// container took ownership. Shared scratch storage and claims survive retries.
+func (d *dockerRuntime) DiscardPrepared(uid, member string, sources []string) {
+	var keys []mountKey
+	for _, name := range sources {
+		keys = append(keys, mountKey{uid, member, name})
+	}
+	d.discardProjections(keys)
+}
+
+func (d *dockerRuntime) discardProjections(keys []mountKey) {
+	if len(keys) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, k := range keys {
+		if !safeID.MatchString(k.pod) || !safeID.MatchString(k.container) || !strings.HasPrefix(k.source, d.volumePrefix(k.pod)+"files-") {
+			continue
+		}
+		d.mu.Lock()
+		delete(d.mounts, k)
+		d.mu.Unlock()
+		labels := map[string]string{ownerKey: d.owner, podKey: k.pod, kindKey: "projection", projectionMember: k.container}
+		if d.volume(ctx, k.source, labels, false) != nil {
+			continue
+		}
+		// Docker refuses a non-forced delete while another container still
+		// uses the volume. Sandbox reclamation retries any failed removal.
+		_ = d.call(ctx, "DELETE", "/volumes/"+url.PathEscape(k.source), nil, nil)
+	}
 }
 
 func (d *dockerRuntime) allowedMount(pod, container, source string, readonly bool) bool {

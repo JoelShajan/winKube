@@ -46,9 +46,11 @@ type dockerRuntime struct {
 	sandboxes map[string]*cri.PodSandboxConfig
 	// Only container IDs discovered through the ownership filter or
 	// returned by a successful CreateContainer can be addressed.
-	owned    map[string]string
-	messages map[string]string
-	dial     func(context.Context, string, string) (net.Conn, error)
+	owned       map[string]string
+	messages    map[string]string
+	execs       map[execKey]*execSlot
+	projections map[string][]mountKey
+	dial        func(context.Context, string, string) (net.Conn, error)
 
 	client *http.Client
 	owner  string

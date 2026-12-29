@@ -64,6 +64,9 @@ pub struct Create {
     /// Maximum size per component log and retained container attempt.
     #[arg(long,default_value_t=4,value_parser=clap::value_parser!(u64).range(1..=256))]
     log_mib: u64,
+    /// Maximum concurrent health probes across local nodes (default 16).
+    #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
+    probe_concurrency: Option<i64>,
     /// Record API mutation metadata in the private lab directory.
     #[arg(long)]
     audit: bool,
@@ -85,6 +88,7 @@ pub struct Profile {
     pub cpu_percent: Option<u32>,
     pub memory_mib: Option<usize>,
     pub log_mib: u64,
+    pub probe_concurrency: Option<i64>,
     #[serde(default)]
     pub audit: bool,
     #[serde(default, skip_serializing_if = "NodeBudget::is_default")]
@@ -102,6 +106,7 @@ impl Default for Profile {
             cpu_percent: None,
             memory_mib: None,
             log_mib: 4,
+            probe_concurrency: None,
             audit: false,
             node: NodeBudget::default(),
             cri: Default::default(),
@@ -151,6 +156,10 @@ impl Profile {
             "node scheduling limits must be greater than zero"
         );
         ensure!(self.node.count() > 0, "nodes must be positive");
+        ensure!(
+            self.probe_concurrency.is_none_or(|n| n > 0),
+            "probe_concurrency must be positive"
+        );
         self.cri.validate(&self.node)?;
         let mut ports = self.ports();
         ports.sort();
@@ -303,6 +312,7 @@ pub fn create(options: &Create) -> Result<()> {
         cpu_percent: options.cpu_percent,
         memory_mib: options.memory_mib,
         log_mib: options.log_mib,
+        probe_concurrency: options.probe_concurrency,
         audit: options.audit,
         node: options.node,
         cri: options.cri.clone(),
@@ -345,6 +355,42 @@ mod tests {
         let profile: Profile = toml::from_str(old).unwrap();
         assert!(!profile.audit);
         assert_eq!(profile.log_mib, 4);
+        assert_eq!(profile.probe_concurrency, None);
+    }
+
+    #[test]
+    fn probe_concurrency_is_a_positive_cluster_setting() {
+        use crate::{lifecycle::Lab, worker::Backend};
+        use clap::Parser;
+
+        let mut lab = Lab {
+            profile: Profile::default(),
+            backend: None,
+            bin: PathBuf::new(),
+            dir: PathBuf::new(),
+        };
+        assert!(lab.runtime_arguments(Backend::Docker).unwrap().is_empty());
+        for limit in [-1, 0, 1, 16, 64, i64::MAX] {
+            let value = limit.to_string();
+            let parsed = crate::Cli::try_parse_from([
+                "winkube",
+                "create",
+                "dev",
+                "--probe-concurrency",
+                &value,
+            ]);
+            assert_eq!(parsed.is_ok(), limit > 0);
+            lab.profile.probe_concurrency = Some(limit);
+            let doc = toml::to_string(&lab.profile).unwrap();
+            lab.profile = toml::from_str(&doc).unwrap();
+            assert_eq!(lab.profile.validate().is_ok(), limit > 0);
+            if limit > 0 {
+                assert_eq!(
+                    lab.runtime_arguments(Backend::Docker).unwrap(),
+                    [format!("--probe-concurrency={limit}")]
+                );
+            }
+        }
     }
 
     #[test]

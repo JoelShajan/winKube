@@ -70,7 +70,7 @@ The Rust supervisor has no image handling or Pod lifecycle policy. A separate cl
 
 The [worker](upstream/cmd/winkube-worker/hooks.go) delegates hook dispatch to the pinned Kubernetes lifecycle runner. CRI ExecSync targets the current container. HTTP actions and gRPC health checks use the provider's connection to that instance. A pending start or stop runs outside the main reconciliation loop.
 
-The local nodes share a pool of up to 16 active probe calls. Each container attempt has a separate result channel for each probe type. Only the reconciliation loop applies results to Pod status. It discards results from replaced attempts.
+All local nodes in a cluster share one probe pool. The default is 16 active calls. The top-level `probe_concurrency` setting in `cluster.toml` sets the pool capacity for the worker process. Each container attempt has a separate result channel for each probe type. Only the reconciliation loop applies results to Pod status. It discards results from replaced attempts.
 
 If a container loses its sandbox between the two CRI inventory reads, the worker repeats both reads once. An incomplete second snapshot blocks cleanup and stream access.
 
@@ -129,6 +129,8 @@ The Docker adapter checks the volume owner, driver and options. It mounts only s
 ## Logging and events
 
 The [log handler](upstream/cmd/winkube-worker/logs.go) authenticates requests through the same API proxy as exec. Providers supply timestamped stdout and stderr fragments. The worker formats the response and enforces byte limits. The [history store](upstream/cmd/winkube-worker/history.go) saves one previous attempt as CRI records under the private lab directory. Archive keys include Pod UID, container name and the prior runtime ID. The provider never receives a host archive path.
+
+The worker can switch a previous-log request to a complete archive while the runtime removes an attempt. It verifies the previous ID against Pod status and the route table. Once the response contains log data, it cannot switch sources.
 
 The worker copies completed output during restart backoff. It limits the provider read to ten seconds. An archive failure emits a warning and allows the next start. Pod removal and worker cleanup remove the files. An inventory sweep removes orphaned files after interrupted cleanup.
 
