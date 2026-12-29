@@ -69,3 +69,17 @@ Run `winkube --cluster default down` to stop the default lab. This removes the m
 New labs use a separate Service range based on their API port. The bridge must not overlap another Docker network or an important VPN route. If it does, create a profile with a different API port. An existing v0.6.0 lab retains 10.96.0.0/12. Start one older networked lab at a time. Stop the old version before upgrading.
 
 See the [Kubernetes Service guide](https://kubernetes.io/docs/concepts/services-networking/service/) and [DNS record reference](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/) for the upstream model.
+
+## Pod address pools
+
+The Service range stays fixed when a cluster restarts. The Docker provider reserves Pod addresses for all local nodes and approved peers. For example, two nodes at the default limit need 220 slots.
+
+For a saved /24 Service range, the next /24 holds the gateway at .1, DNS at .2 and the NodePort frontend at .3. Together these form the original /23. A reservation that fits the existing .128/25 pool keeps that layout. Larger reservations use a separate block. The provider rounds up to a power of two with room for a reserved address. It uses the start of the opposite half of the smallest enclosing network that fits both the original /23 and the new pool.
+
+| Example Service range | Pod slots | Docker subnet | Pod IP range |
+|---|---:|---|---|
+| `10.128.0.0/24` | 110 | `10.128.0.0/23` | `10.128.1.128/25` |
+| `10.128.0.0/24` | 220 | `10.128.0.0/22` | `10.128.2.0/24` |
+| `10.128.2.0/24` | 330 | `10.128.0.0/22` | `10.128.0.0/23` |
+
+If the requested network overlaps an existing one, use a new profile with automatic port selection or reduce `--max-pods`. An existing bridge must match the planned addresses and ownership. Use `winkube down` before resizing. A legacy cluster with the original `10.96.0.0/12` Service range cannot expand its Pod pool.

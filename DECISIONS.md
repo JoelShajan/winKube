@@ -155,7 +155,7 @@ Build reports from an allowlist of known status fields. Treat event messages and
 
 **Reason.** Windows process limits govern the supervisor job. A workload engine can use a different resource pool. Docker Desktop exposes its Linux engine totals. The scheduler already accounts for assigned requests, so subtracting them from allocatable would count them twice.
 
-**Limits.** The Docker adapter uses a 110-Pod ceiling within the bridge's /25 address pool. Other labs and applications can share the same engine. The report describes placement capacity. It cannot guarantee unused physical memory or CPU time.
+**Limits.** Decision 049 replaces the original 110-Pod cluster ceiling. Other clusters and applications can share the same engine. The report describes placement capacity. It cannot guarantee unused physical memory or CPU time.
 
 ## 026 · Retain the upstream scheduler and check assigned Pods before startup
 
@@ -296,3 +296,13 @@ Keep the existing default of 16 active probe calls per worker process for compat
 Use a positive `probe_concurrency` value to tune this limit. A lower value can delay health results. A higher value can increase load on the runtime. CPU thread count alone does not measure runtime or network capacity. The Pod's `periodSeconds` still controls the interval.
 
 For future discretionary numeric settings, obtain owner approval before implementation. Record the source, alternatives, trade-offs and evidence for the selected value. Identify inherited upstream defaults and required platform constraints separately.
+
+## 049 · Use upstream defaults when the resource model matches
+
+Use the pinned Kubernetes release as the starting point for defaults. Document the source and any difference in scope. A local deviation requires an operational reason and owner approval.
+
+The [kubelet defaults](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/apis/config/v1beta1/defaults.go) set 110 Pods per node, 50 API requests per second per client, a burst of 100 and five log files of 10 MiB each. The worker uses the standard [restart backoff](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-restarts) of 10 seconds, doubling to five minutes. This reduces repeated starts of failed workloads. Existing profiles retain their saved log size.
+
+Local nodes share the real CPU and memory of one engine. The Docker provider sizes its Pod pool for the sum of local and approved remote slots. A per-core limit is optional. winKube rounds fractional CPU budgets down to whole Pod slots. External runtimes continue to supply their own capacity and logging policy.
+
+Kubernetes [PID limits](https://kubernetes.io/docs/concepts/policy/pid-limiting/) apply to a Pod. Docker applies a limit to an individual container. Leave the Docker field unset by default so the operator's engine policy applies. The owner can set an explicit workload cap. The separate limits on winKube's own helpers remain in force.

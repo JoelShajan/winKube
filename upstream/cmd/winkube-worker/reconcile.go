@@ -38,7 +38,13 @@ type slot struct {
 
 func (s *slot) backoff(reason, message string) {
 	s.failure = &failure{reason: reason, message: message}
-	s.retry = time.Now().Add(time.Duration(min(300, 2<<min(s.failures, 8))) * time.Second)
+	// Match the default kubelet crash loop schedule, without the optional
+	// reduced decay feature gate. Stop doubling when the maximum is reached.
+	delay := 10 * time.Second
+	for n := 0; n < s.failures && delay < 5*time.Minute; n++ {
+		delay *= 2
+	}
+	s.retry = time.Now().Add(min(delay, 5*time.Minute))
 	s.failures++
 }
 

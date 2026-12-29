@@ -104,7 +104,10 @@ try{
     $cfg="$state/cluster.toml"
     $text=Get-Content $cfg -Raw
     if($text -notmatch 'nodes = 9'){throw 'Missing node setting'}
-    $text.Replace('nodes = 9','nodes = 111') | Set-Content $cfg
+    # Request one node more than the engine can give a whole millicore.
+    $excess = 1000 * [int](docker info --format '{{.NCPU}}') + 1
+    if ($LASTEXITCODE -or $excess -le 1) { throw 'Cannot read engine capacity' }
+    $text.Replace('nodes = 9',"nodes = $excess") | Set-Content $cfg
     $refused=& $w --state $state up --engine docker 2>&1
     if(!$LASTEXITCODE -or "$refused" -notmatch 'Pod slots' -or (Test-Path "$state/pki/worker-10")){throw "Oversized lab was not rejected before worker provisioning: $refused"}
     Write-Host 'Restart, control-plane-only discovery and oversized profile rejection passed'

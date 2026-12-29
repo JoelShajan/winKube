@@ -36,8 +36,8 @@ func (id nodeID) keys() string {
 	}
 	return fmt.Sprintf("pki/worker-%d", id+1)
 }
-func (id nodeID) config(api string) *rest.Config {
-	return &rest.Config{Host: api, Timeout: 10 * time.Second, QPS: 30, Burst: 60,
+func (id nodeID) config(api string, settings workerSettings) *rest.Config {
+	return &rest.Config{Host: api, Timeout: 10 * time.Second, QPS: float32(settings.apiQPS), Burst: settings.apiBurst,
 		TLSClientConfig: rest.TLSClientConfig{CAFile: "pki/ca.crt", CertFile: id.keys() + "/node.crt", KeyFile: id.keys() + "/node.key"}}
 }
 

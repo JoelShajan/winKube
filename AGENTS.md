@@ -18,6 +18,7 @@ Run the packaged Docker workload suite on an isolated Windows profile. Keep user
 
 ## Development
 
+- Inherit the pinned upstream Kubernetes default when it fits winKube. Document the upstream source, reason and operational impact of any deviation in DECISIONS.md. Keep shared host resources and runtime constraints explicit. See decision 049.
 - Before introducing or changing a discretionary numeric value, ask the owner to approve it. Explain its purpose, the upstream behavior, the available evidence, alternatives and the cost of setting it too high or too low. Wait for the decision. Record the choice and rationale in DECISIONS.md. Cite the source for a required protocol or platform value.
 - Work on a separate branch based on `main`. Review the diff and run the applicable checks in [CONTRIBUTING.md](CONTRIBUTING.md). Push only the topic branch and open a pull request against `main`. Never push directly to `main`, merge a pull request or enable automatic merging. The repository owner merges changes.
 - Keep proposals, working notes and recommendations private. Obtain the owner's approval before publishing assessment reports, including in a pull request.

@@ -15,7 +15,7 @@ function Start-TestCluster($name,$basePort) {
     $local=$env:LOCALAPPDATA
     try {
         $env:LOCALAPPDATA=$root
-        & $w create $name --api-port $basePort
+        & $w create $name --api-port $basePort --nodes 2
     } finally { $env:LOCALAPPDATA=$local }
     if ($LASTEXITCODE) {throw "Profile $name failed"}
     $owners[$name]=(Get-FileHash "$root/winKubeProfiles/lab-$name/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()

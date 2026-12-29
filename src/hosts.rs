@@ -25,6 +25,9 @@ pub enum Action {
     /// Sign a verified request while the target control plane is stopped.
     Approve {
         name: String,
+        /// Reserve Pod addresses for this worker (default 110).
+        #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
+        max_pods: Option<i32>,
         #[arg(long)]
         address: String,
         #[arg(long)]
@@ -54,6 +57,8 @@ pub enum Action {
         probe_concurrency: Option<i64>,
         #[command(flatten)]
         budget: profile::NodeBudget,
+        #[command(flatten)]
+        worker: profile::WorkerSettings,
         #[command(flatten)]
         cri: CriConfig,
     },
@@ -208,12 +213,16 @@ pub fn run(
         }
         Action::Approve {
             address,
+            max_pods,
             listen,
             request,
             sha256,
             out,
             ..
         } => {
+            if let Some(limit) = max_pods {
+                cmd.arg(format!("--max-pods={limit}"));
+            }
             cmd.args([
                 "--enroll=approve",
                 "--peer-address",
@@ -241,6 +250,7 @@ pub fn run(
             engine,
             probe_concurrency,
             budget,
+            worker,
             cri,
             ..
         } => {
@@ -257,6 +267,7 @@ pub fn run(
             }
             supervise(&cmd)?;
             cmd.args(budget.arguments())
+                .args(worker.arguments(engine)?)
                 .args(["--engine", engine.name()]);
             if let Some(limit) = probe_concurrency {
                 cmd.arg(format!("--probe-concurrency={limit}"));

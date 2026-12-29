@@ -34,7 +34,9 @@ For a portable installation, extract the ZIP. Keep all executables and the exten
 4. Stop any enrolled workers before the control plane. Use the previous build to finish cleanup. Older workers do not record the endpoint needed for offline cleanup.
 5. Stop the old lab with `winkube --cluster default down`. Stop any other running labs before installing the new version.
 
-Labs created with v0.6.0 retain the same Service address range. Start only one of those labs with Docker at a time. Create new profiles to run networked labs concurrently.
+Version 0.9.9 keeps existing Service addresses and saved log sizes. Each Docker node defaults to 110 Pod slots. A larger bridge may overlap another network. Stop the cluster before changing [scheduling limits](scheduling.md#set-limits). Before a rollback to v0.9.8, remove the new `[worker]` section and `pods_per_core` key from all profiles that use them. The older CLI rejects unknown settings when it lists profiles.
+
+Clusters created with v0.6.0 retain their original Service range and fixed Pod pool. Start only one of those clusters with Docker at a time. Create a new profile for larger pools or concurrent networked clusters.
 
 Run the new installer again to repair a missing or changed program file. Use the new setup executable for `--rollback` and `--uninstall`. Rollback checks both installations. Setup can verify the published v0.9.3 payload and newer installations with a content digest. It cannot offer an unverified legacy copy as a rollback target. Uninstall preserves cluster state and pre-existing PATH entries.
 

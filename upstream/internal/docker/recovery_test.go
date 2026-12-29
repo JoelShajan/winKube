@@ -14,7 +14,7 @@ import (
 )
 
 func TestAdoptedNetwork(t *testing.T) {
-	subnet, gateway, pool, _, err := layout("10.146.64.0/24")
+	subnet, gateway, pool, _, err := layout("10.146.64.0/24", 110)
 	if err != nil {
 		t.Fatal(err)
 	}

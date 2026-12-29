@@ -178,7 +178,7 @@ try {
     $local=$env:LOCALAPPDATA
     try {
         $env:LOCALAPPDATA=$root
-        & $w create scheduling --api-port 18960 --node-cpu-millis 1000 --node-memory-mib 256 --max-pods 3
+        & $w create scheduling --api-port 18960 --node-cpu-millis 1000 --node-memory-mib 256 --pods-per-core 3
     } finally { $env:LOCALAPPDATA=$local }
     if($LASTEXITCODE){throw 'Cannot create test lab'}
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()

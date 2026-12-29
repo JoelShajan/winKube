@@ -37,7 +37,7 @@ func main() {
 	owner := fmt.Sprintf("%x", sha256.Sum256(ca))[:24]
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
-	provider, err := docker.New(ctx, owner, 1)
+	provider, err := docker.New(ctx, owner, docker.Options{LogMiB: 1, LogFiles: 5, LocalSlots: 110})
 	if err != nil {
 		log.Fatal(err)
 	}

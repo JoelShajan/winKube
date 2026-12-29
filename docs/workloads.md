@@ -109,6 +109,8 @@ Declare each TCP port you want to forward. For example, `18080:8000` maps local 
 
 Use per-container resource settings. See [resource requests and scheduling](scheduling.md) for init container accounting and examples of Pods waiting for capacity.
 
+After a container fails, the worker delays retries by 10 seconds, then 20 seconds, then 40 seconds. The delay doubles up to five minutes. Ten minutes of successful execution resets the delay.
+
 For a single container with no init steps or declared ports, the Docker adapter can use TCP ports exposed by the image. A network probe can also supply a port. For predictable forwarding, declare the ports explicitly.
 
 ### Probe concurrency

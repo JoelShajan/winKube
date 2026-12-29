@@ -170,6 +170,7 @@ impl Lab {
     /// Builds provider arguments and checks the selected node topology.
     pub fn runtime_arguments(&self, engine: Backend) -> Result<Vec<String>> {
         let mut args: Vec<_> = self.profile.node.arguments().collect();
+        args.extend(self.profile.worker.arguments(engine)?);
         if let Some(limit) = self.profile.probe_concurrency {
             args.push(format!("--probe-concurrency={limit}"));
         }
@@ -241,6 +242,7 @@ impl Lab {
         );
         let mut cmd = Command::new(self.bin.join("winkube-worker.exe"));
         cmd.current_dir(&self.dir)
+            .args(self.profile.worker.api_arguments())
             .arg("--resources")
             .arg(format!("--nodes={}", self.profile.node.count()))
             .arg(format!("--api={}", self.profile.endpoint()))

@@ -4,10 +4,12 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"net/netip"
 	"net/url"
 	"os"
@@ -24,8 +26,13 @@ const helperKey = "io.winkube.relay"
 const protocolKey = "io.winkube.relay-protocol"
 const protocolVersion = "2"
 
+// The existing 10.128.0.0/9 profile space must also contain the Service
+// block. At most one half can be the Pod pool, excluding broadcast.
+const maxPoolSlots = (1 << (32 - 9 - 1)) - 1
+
 type bridge struct {
 	name, image, dns string
+	pool             netip.Prefix
 	configs          map[string]publishedConfig
 }
 
@@ -51,15 +58,20 @@ func (d *dockerRuntime) networkOwner() string {
 func (d *dockerRuntime) netName() string   { return "winkube-" + d.networkOwner() }
 func (d *dockerRuntime) imageName() string { return "winkube-netd-" + d.owner + ":local" }
 
-// Allocate Pods from a disjoint /25 in the upper half of the bridge.
-// Static service addresses remain in the lower /24 on new clusters.
-func layout(cidr string) (subnet, gateway, pool, dns string, err error) {
+// Keep the original Service and helper addresses. If the original /25
+// cannot hold all reservations, use a sibling block disjoint from their
+// entire /23. Leave the broadcast address unavailable to the scheduler.
+func layout(cidr string, slots int64) (subnet, gateway, pool, dns string, err error) {
 	p, err := netip.ParsePrefix(cidr)
-	if err != nil || !p.Addr().Is4() || p != p.Masked() {
+	if err != nil || !p.Addr().Is4() || p != p.Masked() || slots <= 0 {
 		return "", "", "", "", errors.New("invalid service CIDR")
 	}
+	hostBits := bits.Len64(uint64(slots))
 	if cidr == "10.96.0.0/12" {
 		// Existing labs already have this immutable ServiceCIDR in etcd.
+		if hostBits > 32-25 {
+			return "", "", "", "", errors.New("legacy Service range cannot grow its Pod pool. Create a new cluster or reduce --max-pods")
+		}
 		return cidr, "10.111.255.1", "10.111.255.128/25", "10.111.255.2", nil
 	}
 	if !netip.MustParsePrefix("10.128.0.0/9").Contains(p.Addr()) || p.Bits() != 24 || p.Addr().As4()[2]%2 != 0 {
@@ -74,8 +86,23 @@ func layout(cidr string) (subnet, gateway, pool, dns string, err error) {
 	dns = netip.AddrFrom4(a).String()
 	a[3] = 128
 	pool = netip.PrefixFrom(netip.AddrFrom4(a), 25).String()
+	if hostBits > 32-25 {
+		// Toggle the bit that selects the sibling. This also works when
+		// the immutable Service range is in the upper half of the bridge.
+		split := max(hostBits, 32-parent.Bits())
+		if 32-split-1 < 9 {
+			return "", "", "", "", errors.New("requested Pod slots exceed the cluster IPv4 range")
+		}
+		parent = netip.PrefixFrom(p.Addr(), 32-split-1).Masked()
+		sibling := netip.PrefixFrom(p.Addr(), 32-split).Masked().Addr().As4()
+		binary.BigEndian.PutUint32(sibling[:], binary.BigEndian.Uint32(sibling[:])^(1<<split))
+		pool = netip.PrefixFrom(netip.AddrFrom4(sibling), 32-hostBits).String()
+	}
 	return parent.String(), gateway, pool, dns, nil
 }
+
+// PodRange returns the verified IPAM range after OpenNetwork succeeds.
+func (d *dockerRuntime) PodRange() netip.Prefix { return d.bridge.pool }
 
 func pack(name string, body []byte, mode int64) (*bytes.Buffer, error) {
 	var buf bytes.Buffer
@@ -193,7 +220,8 @@ func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, e
 	if err := d.clearFilterHelpers(ctx); err != nil {
 		return "", err
 	}
-	subnet, gateway, pool, dns, err := layout(cidr)
+	slots := d.options.LocalSlots + d.options.PeerSlots
+	subnet, gateway, pool, dns, err := layout(cidr, slots)
 	if err != nil {
 		return "", err
 	}
@@ -201,6 +229,23 @@ func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, e
 	if d.sharedOwner != "" {
 		if err != nil {
 			return "", errors.New("approved lab network unavailable on this worker")
+		}
+		// A joined process sees only its own reservation. Validate the
+		// coordinator's full layout rather than trusting arbitrary IPAM.
+		if len(m.IPAM.Config) != 1 {
+			return "", errors.New("expected one Pod allocation pool")
+		}
+		assigned, parseErr := netip.ParsePrefix(m.IPAM.Config[0].IPRange)
+		if parseErr != nil || !assigned.Addr().Is4() || assigned != assigned.Masked() {
+			return "", errors.New("invalid shared Pod range")
+		}
+		usable := int64(1)<<(32-assigned.Bits()) - 1
+		if usable < slots {
+			return "", errors.New("shared network has insufficient Pod addresses")
+		}
+		subnet, gateway, pool, dns, err = layout(cidr, usable)
+		if err != nil {
+			return "", err
 		}
 	}
 	if errors.Is(err, errMissing) {
@@ -218,7 +263,7 @@ func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, e
 	if err != nil {
 		return "", err
 	}
-	d.bridge = &bridge{name: d.netName(), image: image, dns: dns, configs: map[string]publishedConfig{}}
+	d.bridge = &bridge{name: d.netName(), image: image, dns: dns, pool: netip.MustParsePrefix(pool), configs: map[string]publishedConfig{}}
 	return dns, nil
 }
 

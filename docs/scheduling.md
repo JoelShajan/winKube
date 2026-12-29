@@ -68,7 +68,7 @@ Close the PowerShell session to clear its kubeconfig override. The stopped lab r
 
 | Field | Meaning |
 |---|---|
-| Capacity | CPU and memory reported by the runtime, plus its Pod slot ceiling. |
+| Capacity | This node's share of CPU and memory, plus its Pod slot ceiling. |
 | Allocatable | The smaller of each provider value and the corresponding profile limit. |
 | Requests | Effective reservations of assigned Pods, including terminating Pods until they finish or disappear. |
 | Limits | Combined declared CPU and memory limits. A zero total means no positive limit was declared. |
@@ -78,7 +78,11 @@ CPU uses cores or millicores. One core is 1000m. Memory uses Kubernetes quantiti
 
 ## Set limits
 
-Use `--node-cpu-millis`, `--node-memory-mib` and `--max-pods` when you create a lab. Omit an option to use provider capacity. For an existing named lab, stop it before editing the `[node]` section of `cluster.toml`. Use positive integers.
+Docker defaults to 110 Pods per node. Set `--max-pods` to change that ceiling. CPU and memory requests can prevent placement before the node fills its Pod slots. A container without a request can still consume resources.
+
+Set `--pods-per-core` to limit placement by the node's available CPU budget. The default is zero, which disables this extra limit. For example, a node with 750 millicores and 10 Pods per core can accept up to seven Pods. The worker rounds down and refuses a configuration that leaves any node without a slot.
+
+For an existing named cluster, stop it before editing `cluster.toml`. Use positive CPU, memory and Pod limits. This example limits each node to three Pods.
 
 ```toml
 [node]
@@ -91,9 +95,24 @@ These values constrain scheduling. To limit a running application, set CPU and m
 
 ## Scope
 
-- The Docker provider reads the Linux engine's capacity. Its 110-slot ceiling leaves address space for network helpers. Actual workload density depends on available resources. Several labs can share the same engine. Each scheduler sees only its own lab's reservations.
+- The Docker provider reads the Linux engine's capacity. Several clusters can share the same engine. Each scheduler sees only its own reservations. Set CPU and memory budgets if another cluster uses the same engine.
 - In a [multi-node lab](nodes.md), each node receives a share of the engine capacity. The configured ceilings apply to each share. A drain evicts eligible Pods. In a one-node lab, replacements wait until the node is schedulable again. An untolerated `NoExecute` taint can evict a running Pod.
 - Use per-container CPU and memory requests. Replace Pods to change resource settings. Pod-level resource budgets and in-place resizing are unsupported.
 - The report is a snapshot. It does not measure CPU utilization, free RAM or node pressure. Use [kubectl top](metrics.md) for sampled CPU and memory usage. Pressure-based eviction is outside this release.
+
+## Worker settings
+
+Each worker API client defaults to 50 requests per second with a burst of 100. Use `--kube-api-qps` and `--kube-api-burst` to change these values. More local nodes can increase aggregate API traffic. Smaller limits can delay status updates.
+
+By default, Docker decides how many processes and threads a workload container may start. The engine may have no limit. Use `--docker-pids-limit` to set a positive cap per container. This does not change Docker daemon settings or apply a combined Pod limit. The following optional settings restore the earlier client rates and workload cap.
+
+```toml
+[worker]
+kube_api_qps = 30
+kube_api_burst = 60
+docker_pids_limit = 512
+```
+
+Remove `docker_pids_limit` to inherit engine policy. With an external CRI endpoint, configure process limits and log rotation in that runtime.
 
 See the Kubernetes guides to [resource management](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/), [affinity](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/) and [taints](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/).

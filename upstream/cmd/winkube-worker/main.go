@@ -37,7 +37,8 @@ import (
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-	size := flag.Int("log-mib", 4, "log retention per file in MiB")
+	settings := defaultSettings()
+	settings.flags(flag.CommandLine)
 	api := flag.String("api", "", "local API endpoint")
 	engine := flag.String("engine", "", "container runtime")
 	check := flag.Bool("check", false, "check the local runtime")
@@ -47,10 +48,9 @@ func main() {
 	flag.UintVar(&budget.cpu, "node-cpu-millis", 0, "maximum allocatable millicores")
 	flag.UintVar(&budget.memory, "node-memory-mib", 0, "maximum allocatable MiB")
 	flag.UintVar(&budget.pods, "max-pods", 0, "maximum allocatable Pod slots")
+	flag.UintVar(&budget.podsPerCore, "pods-per-core", 0, "optional Pod slots per allocated CPU core")
 	resources := flag.Bool("resources", false, "summarize assigned resource requests")
 	asJSON := flag.Bool("json", false, "print the resource report as JSON")
-	count := flag.Int("nodes", 1, "number of local worker nodes")
-	probeConcurrency := flag.Int("probe-concurrency", defaultProbeConcurrency, "maximum concurrent health probes across local nodes")
 	target := flag.String("node", "", "worker for resource report")
 	var config external.Config
 	flag.StringVar(&config.Endpoint, "cri-endpoint", "", "local CRI v1 runtime pipe")
@@ -64,8 +64,8 @@ func main() {
 	digest := flag.String("sha256", "", "expected SHA-256 of public enrollment file")
 	out := flag.String("out", "", "output enrollment file")
 	flag.Parse()
-	if *probeConcurrency < 1 {
-		log.Fatal("probe-concurrency must be positive")
+	if err := settings.validate(); err != nil {
+		log.Fatal(err)
 	}
 	if *verb != "" {
 		var err error
@@ -73,7 +73,7 @@ func main() {
 		case "request":
 			err = enrollment.Request(*peerName, *address, *out)
 		case "approve":
-			err = enrollment.Approve(enrollment.Peer{Name: *peerName, Address: *address, Gateway: *gateway}, *in, *digest, *out)
+			err = enrollment.Approve(enrollment.Peer{Name: *peerName, Address: *address, Gateway: *gateway, MaxPods: budget.pods}, *in, *digest, *out)
 		case "revoke":
 			err = enrollment.Revoke(*peerName)
 		case "join":
@@ -87,11 +87,8 @@ func main() {
 		return
 	}
 	config.Capacity = contract.Capacity{CPUMillis: int64(budget.cpu), MemoryBytes: int64(budget.memory) << 20, MaxPods: int64(budget.pods)}
-	if *count < 1 || *count >= 1<<24-1 {
-		log.Fatal("worker count must be positive and fit the loopback address space")
-	}
 	if *resources {
-		if err := showResources(*api, *count, *target, *asJSON, os.Stdout); err != nil {
+		if err := showResources(*api, settings, *target, *asJSON, os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -105,7 +102,7 @@ func main() {
 		}
 		return
 	}
-	if err := run(*api, *engine, *check, *clean, *size, budget, *count, *probeConcurrency, config, *features, *peerName); err != nil {
+	if err := run(*api, *engine, *check, *clean, settings, budget, config, *features, *peerName); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -125,7 +122,8 @@ func localCA() ([]byte, error) {
 	return ca, nil
 }
 
-func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count, probeConcurrency int, config external.Config, features bool, peerName string) (result error) {
+func run(api, engine string, check, clean bool, settings workerSettings, budget nodeBudget, config external.Config, features bool, peerName string) (result error) {
+	count := settings.count
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var owner string
@@ -167,7 +165,7 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 			config = external.Config{Endpoint: session.Endpoint}
 		} else {
 			go enrollment.WatchStop(ctx, stop)
-			clientConfig = nodeID(0).config(api)
+			clientConfig = nodeID(0).config(api, settings)
 			clientConfig.ServerName = "127.0.0.1"
 			clientConfig.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
 			clientConfig.Dial, err = peer.Dialer()
@@ -202,8 +200,13 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	case "cri":
 		backend, err = external.New(initCtx, config, owner, clean)
 	case "docker":
+		local, remote, slotErr := slotReservations(count, budget.pods, peer, peers)
+		if slotErr != nil {
+			return slotErr
+		}
+		opts := docker.Options{LocalSlots: local, PeerSlots: remote, LogMiB: settings.logMiB, LogFiles: settings.logFiles, PIDLimit: settings.dockerPIDs}
 		if peer == nil {
-			backend, err = docker.New(initCtx, owner, logMiB)
+			backend, err = docker.New(initCtx, owner, opts)
 		} else {
 			if !clean {
 				session.Endpoint, err = docker.Endpoint(initCtx)
@@ -211,7 +214,7 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 					return err
 				}
 			}
-			backend, err = docker.NewJoined(session.Endpoint, owner, networkOwner, logMiB, netip.MustParseAddr(peer.Address).IsLoopback())
+			backend, err = docker.NewJoined(session.Endpoint, owner, networkOwner, opts, netip.MustParseAddr(peer.Address).IsLoopback())
 		}
 	default:
 		return errors.New("unknown worker runtime")
@@ -230,6 +233,9 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 			return err
 		}
 		if err := checkNodeCount(raw, count); err != nil {
+			return err
+		}
+		if _, _, err := budget.apply(share(raw, nodeID(count-1), count)); err != nil {
 			return err
 		}
 		if check {
@@ -252,7 +258,7 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"provider": engine, "cri": "v1", "runtime": info.RuntimeName, "features": backend.Capabilities(), "capacitySource": "profile"})
 	}
 	w := worker{peer: peer, budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
-	w.history, err = openHistory("pod-logs", logMiB<<20)
+	w.history, err = openHistory("pod-logs", settings.logMiB<<20)
 	if err != nil {
 		return err
 	}
@@ -266,7 +272,7 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	}
 
 	if clientConfig == nil {
-		clientConfig = w.id.config(api)
+		clientConfig = w.id.config(api, settings)
 	}
 	if err = w.connectNode(ctx, clientConfig); err != nil {
 		return err
@@ -325,6 +331,14 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		}
 	}
 	if len(peers) > 0 && w.network != nil {
+		addresses, ok := w.network.provider.(network.AddressProvider)
+		if !ok {
+			return errors.New("network provider cannot verify peer Pod addresses")
+		}
+		w.network.podRange = addresses.PodRange()
+		if !w.network.podRange.Addr().Is4() || w.network.podRange.Overlaps(w.network.cidr) {
+			return errors.New("invalid peer Pod range")
+		}
 		w.verified, err = watchPeers(ctx, peers)
 		if err != nil {
 			return err
@@ -347,10 +361,10 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 	for index := 1; index < count; index++ {
 		id := nodeID(index)
 		local := &worker{id: id, budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}, network: w.network, history: w.history}
-		if err = local.connectNode(ctx, id.config(api)); err != nil {
+		if err = local.connectNode(ctx, id.config(api, settings)); err != nil {
 			return err
 		}
 		group.nodes = append(group.nodes, local)
 	}
-	return group.serve(ctx, probeConcurrency)
+	return group.serve(ctx, settings.probeConcurrency)
 }

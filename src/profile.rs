@@ -21,9 +21,12 @@ pub struct NodeBudget {
     /// Maximum allocatable workload memory in MiB.
     #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
     pub node_memory_mib: Option<u32>,
-    /// Maximum number of assigned Pods, subject to provider capacity.
+    /// Maximum Pods per node. Docker defaults to 110.
     #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
     pub max_pods: Option<u32>,
+    /// Limit Pod slots by each node's CPU budget. Zero disables this limit.
+    #[arg(long)]
+    pub pods_per_core: Option<u32>,
 }
 
 impl NodeBudget {
@@ -43,9 +46,81 @@ impl NodeBudget {
             ("node-cpu-millis", self.node_cpu_millis),
             ("node-memory-mib", self.node_memory_mib),
             ("max-pods", self.max_pods),
+            ("pods-per-core", self.pods_per_core),
         ]
         .into_iter()
         .filter_map(|(name, value)| value.map(|n| format!("--{name}={n}")))
+    }
+}
+
+/// Per-worker settings. An omitted value uses the worker's default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, clap::Args)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerSettings {
+    /// Sustained API requests per second per client (default 50).
+    #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
+    pub kube_api_qps: Option<i32>,
+    /// API client burst capacity (default 100).
+    #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
+    pub kube_api_burst: Option<i32>,
+    /// Docker log files per container, including the active file (default 5).
+    #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
+    pub log_files: Option<i32>,
+    /// PID limit per Docker workload container. Omit to inherit engine policy.
+    #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
+    pub docker_pids_limit: Option<i32>,
+}
+
+impl WorkerSettings {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Options used for both node operations and read-only resource reports.
+    pub fn api_arguments(self) -> impl Iterator<Item = String> {
+        [
+            ("kube-api-qps", self.kube_api_qps),
+            ("kube-api-burst", self.kube_api_burst),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| value.map(|n| format!("--{name}={n}")))
+    }
+
+    /// Reject settings that the selected runtime cannot enforce.
+    pub fn arguments(self, engine: crate::worker::Backend) -> Result<Vec<String>> {
+        self.validate()?;
+        ensure!(
+            engine == crate::worker::Backend::Docker
+                || (self.log_files.is_none() && self.docker_pids_limit.is_none()),
+            "--log-files and --docker-pids-limit require Docker. Configure these policies in the external runtime."
+        );
+        Ok(self
+            .api_arguments()
+            .chain(
+                [
+                    ("log-files", self.log_files),
+                    ("docker-pids-limit", self.docker_pids_limit),
+                ]
+                .into_iter()
+                .filter_map(|(name, value)| value.map(|n| format!("--{name}={n}"))),
+            )
+            .collect())
+    }
+
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            [
+                self.kube_api_qps,
+                self.kube_api_burst,
+                self.log_files,
+                self.docker_pids_limit
+            ]
+            .into_iter()
+            .flatten()
+            .all(|v| v > 0),
+            "API client rates, PID limits and log file counts must be positive"
+        );
+        Ok(())
     }
 }
 
@@ -62,7 +137,7 @@ pub struct Create {
     #[arg(long)]
     memory_mib: Option<usize>,
     /// Maximum size per component log and retained container attempt.
-    #[arg(long,default_value_t=4,value_parser=clap::value_parser!(u64).range(1..=256))]
+    #[arg(long,default_value_t=10,value_parser=clap::value_parser!(u64).range(1..=256))]
     log_mib: u64,
     /// Maximum concurrent health probes across local nodes (default 16).
     #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
@@ -72,6 +147,8 @@ pub struct Create {
     audit: bool,
     #[command(flatten)]
     node: NodeBudget,
+    #[command(flatten)]
+    worker: WorkerSettings,
 
     #[command(flatten)]
     cri: crate::worker::CriConfig,
@@ -93,6 +170,8 @@ pub struct Profile {
     pub audit: bool,
     #[serde(default, skip_serializing_if = "NodeBudget::is_default")]
     pub node: NodeBudget,
+    #[serde(default, skip_serializing_if = "WorkerSettings::is_default")]
+    pub worker: WorkerSettings,
     #[serde(default, skip_serializing_if = "crate::worker::CriConfig::empty")]
     pub cri: crate::worker::CriConfig,
 }
@@ -105,10 +184,11 @@ impl Default for Profile {
             peer_port: PORTS[2],
             cpu_percent: None,
             memory_mib: None,
-            log_mib: 4,
+            log_mib: 10,
             probe_concurrency: None,
             audit: false,
             node: NodeBudget::default(),
+            worker: WorkerSettings::default(),
             cri: Default::default(),
         }
     }
@@ -156,6 +236,14 @@ impl Profile {
             "node scheduling limits must be greater than zero"
         );
         ensure!(self.node.count() > 0, "nodes must be positive");
+        self.worker.validate()?;
+        ensure!(
+            [self.node.max_pods, self.node.pods_per_core]
+                .into_iter()
+                .flatten()
+                .all(|n| i32::try_from(n).is_ok()),
+            "Pod counts must fit a Kubernetes int32"
+        );
         ensure!(
             self.probe_concurrency.is_none_or(|n| n > 0),
             "probe_concurrency must be positive"
@@ -300,9 +388,17 @@ pub fn create(options: &Create) -> Result<()> {
     let base = match options.api_port {
         Some(v) if available(v) => v,
         Some(_) => bail!("choose three consecutive free ports and a distinct network slot"),
+        // Prefer a Service range with the shortest shared prefix. This
+        // leaves room for growth without assuming a provider's pool size.
         None => (17000..49000)
             .step_by(3)
-            .find(|p| available(*p))
+            .filter(|p| available(*p))
+            .min_by_key(|p| {
+                existing
+                    .iter()
+                    .map(|(_, cfg)| ((cfg.api_port % 16384) ^ (*p % 16384)).leading_zeros())
+                    .max()
+            })
             .context("no available port range")?,
     };
     let cfg = Profile {
@@ -315,6 +411,7 @@ pub fn create(options: &Create) -> Result<()> {
         probe_concurrency: options.probe_concurrency,
         audit: options.audit,
         node: options.node,
+        worker: options.worker,
         cri: options.cri.clone(),
     };
     cfg.validate()?;
@@ -356,6 +453,52 @@ mod tests {
         assert!(!profile.audit);
         assert_eq!(profile.log_mib, 4);
         assert_eq!(profile.probe_concurrency, None);
+        assert_eq!(profile.worker, WorkerSettings::default());
+        assert_eq!(profile.node.pods_per_core, None);
+        assert_eq!(Profile::default().log_mib, 10);
+    }
+
+    #[test]
+    fn worker_limits_preserve_runtime_ownership() {
+        use crate::worker::Backend;
+        let old = "api_port=16443\netcd_port=12379\npeer_port=12380\nlog_mib=4";
+        let options = format!(
+            "{old}\n[node]\nmax_pods=220\npods_per_core=3\n[worker]\nkube_api_qps=30\nkube_api_burst=60\nlog_files=2\ndocker_pids_limit=512"
+        );
+        let cfg: Profile = toml::from_str(&options).unwrap();
+        cfg.validate().unwrap();
+        assert_eq!(
+            cfg.node.arguments().collect::<Vec<_>>(),
+            ["--max-pods=220", "--pods-per-core=3"]
+        );
+        assert_eq!(
+            cfg.worker.arguments(Backend::Docker).unwrap(),
+            [
+                "--kube-api-qps=30",
+                "--kube-api-burst=60",
+                "--log-files=2",
+                "--docker-pids-limit=512"
+            ]
+        );
+        assert!(cfg.worker.arguments(Backend::Cri).is_err());
+        let shared = WorkerSettings {
+            log_files: None,
+            docker_pids_limit: None,
+            ..cfg.worker
+        };
+        assert_eq!(
+            shared.arguments(Backend::Cri).unwrap(),
+            ["--kube-api-qps=30", "--kube-api-burst=60"]
+        );
+        for name in [
+            "kube_api_qps",
+            "kube_api_burst",
+            "log_files",
+            "docker_pids_limit",
+        ] {
+            let bad: Profile = toml::from_str(&format!("{old}\n[worker]\n{name}=0")).unwrap();
+            assert!(bad.validate().is_err(), "{name}");
+        }
     }
 
     #[test]
@@ -403,6 +546,7 @@ mod tests {
             node_cpu_millis: Some(750),
             node_memory_mib: Some(256),
             max_pods: Some(3),
+            pods_per_core: None,
         };
         let saved: Profile = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
         assert_eq!(

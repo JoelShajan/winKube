@@ -8,12 +8,8 @@ import (
 	"github.com/JoelShajan/winKube/internal/contract"
 )
 
-// Each Pod uses a single IP. Leave room in the bridge's /25 allocation
-// pool for the engine and local service frontends.
-const podCeiling = 110
-
-// Capacity derives CPU and memory from the engine. Reserve addresses in
-// the Pod allocation pool for the bridge and local Service frontends.
+// Capacity reports shared engine resources and the local Pod slots used
+// to size the network. Remote workers report their reservations separately.
 func (d *dockerRuntime) Capacity(ctx context.Context) (contract.Capacity, error) {
 	var info struct {
 		SecurityOptions                     []string
@@ -32,5 +28,5 @@ func (d *dockerRuntime) Capacity(ctx context.Context) (contract.Capacity, error)
 	if !info.CpuCfsQuota || !info.CPUShares || !info.MemoryLimit {
 		return contract.Capacity{}, errors.New("the Linux engine must support CPU quotas, CPU shares and memory limits")
 	}
-	return contract.Capacity{CPUMillis: info.NCPU * 1000, MemoryBytes: info.MemTotal, MaxPods: podCeiling}, nil
+	return contract.Capacity{CPUMillis: info.NCPU * 1000, MemoryBytes: info.MemTotal, MaxPods: d.options.LocalSlots}, nil
 }
