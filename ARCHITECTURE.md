@@ -70,6 +70,10 @@ The Rust supervisor has no image handling or Pod lifecycle policy. A separate cl
 
 The [worker](upstream/cmd/winkube-worker/hooks.go) delegates hook dispatch to the pinned Kubernetes lifecycle runner. CRI ExecSync targets the current container. HTTP actions and gRPC health checks use the provider's connection to that instance. A pending start or stop runs outside the main reconciliation loop.
 
+The local nodes share a pool of up to 16 active probe calls. Each container attempt has a separate result channel for each probe type. Only the reconciliation loop applies results to Pod status. It discards results from replaced attempts.
+
+If a container loses its sandbox between the two CRI inventory reads, the worker repeats both reads once. An incomplete second snapshot blocks cleanup and stream access.
+
 For Docker, a [provider-owned file](upstream/internal/docker/termination.go) carries the termination message. The provider mounts one file from a fresh volume for each attempt. A stopped helper reads the file after exit. The worker bounds the result before putting it in Pod status.
 
 See [startup measurements](docs/startup.md) for the latency comparison and method.

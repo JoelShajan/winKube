@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -25,10 +26,70 @@ type health struct {
 	startup, liveness, readiness sequence
 }
 type sequence struct {
+	pending        <-chan probeResult
+	cancel         context.CancelFunc
 	next           time.Time
 	good, bad      int32
 	passed, failed bool
 }
+
+// All logical nodes share the provider. Limit active calls across the group.
+// Only the reconciliation loop modifies health or consumes probe results.
+type probePool struct {
+	capacity chan struct{}
+	wg       sync.WaitGroup
+}
+
+type probeResult struct {
+	start time.Time
+	ok    bool
+}
+
+func (pool *probePool) wait(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		pool.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (h *health) reset() {
+	for _, s := range []*sequence{&h.startup, &h.liveness, &h.readiness} {
+		if s.cancel != nil {
+			s.cancel()
+		}
+	}
+	*h = health{}
+}
+
+// Give each attempt and probe type a private result channel. A late result
+// cannot change the health of a replacement, even after cancellation.
+func (w *worker) queueProbe(s *sequence, c v1.Container, id string, probe *v1.Probe) {
+	ctx, cancel := context.WithCancel(w.lifetime)
+	done := make(chan probeResult, 1)
+	s.pending, s.cancel = done, cancel
+	pool := w.checks
+	pool.wg.Go(func() {
+		defer cancel()
+		select {
+		case pool.capacity <- struct{}{}:
+			defer func() { <-pool.capacity }()
+		case <-ctx.Done():
+			return
+		}
+		if ctx.Err() == nil {
+			start := time.Now()
+			done <- probeResult{start, w.probe(ctx, c, id, probe)}
+		}
+	})
+}
+
 type verdict struct {
 	started, ready, kill bool
 	reason               string
@@ -158,9 +219,10 @@ func (s *sequence) observe(ok bool, p *v1.Probe) {
 	}
 }
 
-func (w *worker) probes(ctx context.Context, h *health, c v1.Container, id string, started time.Time) verdict {
+func (w *worker) probes(h *health, c v1.Container, id string, started time.Time) verdict {
 	if h.id != id {
-		*h = health{id: id}
+		h.reset()
+		h.id = id
 	}
 	now := time.Now()
 	check := func(s *sequence, p *v1.Probe) {
@@ -168,11 +230,23 @@ func (w *worker) probes(ctx context.Context, h *health, c v1.Container, id strin
 			s.passed = true
 			return
 		}
+		if s.pending != nil {
+			select {
+			case result := <-s.pending:
+				s.pending, s.cancel = nil, nil
+				s.observe(result.ok, p)
+				s.next = result.start.Add(time.Duration(max(p.PeriodSeconds, 1)) * time.Second)
+				if s == &h.startup && s.passed || s != &h.readiness && s.failed {
+					return
+				}
+			default:
+				return
+			}
+		}
 		if now.Before(s.next) || now.Before(started.Add(time.Duration(p.InitialDelaySeconds)*time.Second)) {
 			return
 		}
-		s.next = now.Add(time.Duration(max(p.PeriodSeconds, 1)) * time.Second)
-		s.observe(w.probe(ctx, c, id, p), p)
+		w.queueProbe(s, c, id, p)
 	}
 	if !h.startup.passed {
 		check(&h.startup, c.StartupProbe)

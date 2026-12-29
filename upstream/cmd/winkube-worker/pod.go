@@ -8,6 +8,7 @@ import (
 	"github.com/JoelShajan/winKube/internal/network"
 	v1 "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -131,6 +132,42 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 }
 
 func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initialized, ready bool, reason, message string) error {
+	current := p
+	refresh := false
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		if refresh {
+			fresh, err := w.client.Pods(p.Namespace).Get(ctx, p.Name, meta.GetOptions{})
+			if err != nil {
+				return err
+			}
+			// Reuse the observation only for the same assignment and attempts.
+			// A new spec or a replacement needs a complete reconciliation.
+			if fresh.UID != p.UID || fresh.Generation != p.Generation || fresh.Spec.NodeName != w.name() ||
+				fresh.DeletionTimestamp != nil || finished(fresh) ||
+				!reflect.DeepEqual(fresh.Status.ContainerStatuses, p.Status.ContainerStatuses) ||
+				!reflect.DeepEqual(fresh.Status.InitContainerStatuses, p.Status.InitContainerStatuses) {
+				return nil
+			}
+			current = fresh
+		}
+		status := current.Status
+		status.Phase, status.PodIP, status.PodIPs = next.Phase, next.PodIP, next.PodIPs
+		status.InitContainerStatuses, status.ContainerStatuses = next.InitContainerStatuses, next.ContainerStatuses
+		w.setConditions(current, &status, initialized, ready, reason, message)
+		if !reflect.DeepEqual(current.Status, status) {
+			update := *current
+			update.Status = status
+			if _, err := w.client.Pods(p.Namespace).UpdateStatus(ctx, &update, meta.UpdateOptions{}); err != nil {
+				refresh = true
+				return err
+			}
+		}
+		p.Status = status
+		return nil
+	})
+}
+
+func (w *worker) setConditions(p *v1.Pod, next *v1.PodStatus, initialized, ready bool, reason, message string) {
 	now := meta.Now()
 	conditions := []v1.PodCondition{}
 	for _, old := range p.Status.Conditions {
@@ -186,10 +223,4 @@ func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initi
 	if next.StartTime == nil {
 		next.StartTime = &now
 	}
-	if reflect.DeepEqual(p.Status, next) {
-		return nil
-	}
-	p.Status = next
-	_, err := w.client.Pods(p.Namespace).UpdateStatus(ctx, p, meta.UpdateOptions{})
-	return err
 }

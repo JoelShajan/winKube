@@ -74,13 +74,13 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 			if err := w.remove(ctx, i, 0); err != nil {
 				return prev, err
 			}
-			s.health = health{}
+			s.health.reset()
 			return prev, nil
 		}
 		if i.State == cri.ContainerState_CONTAINER_RUNNING {
 			started := time.Unix(0, i.CreatedAt)
 			status.State.Running = &v1.ContainerStateRunning{StartedAt: meta.NewTime(started)}
-			verdict := w.probes(ctx, &s.health, c, i.Id, started)
+			verdict := w.probes(&s.health, c, i.Id, started)
 			status.Ready = verdict.ready
 			status.Started = &verdict.started
 			status.LastTerminationState.Terminated = s.last
@@ -103,6 +103,7 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 			}
 			return status, nil
 		}
+		s.health.reset()
 		if i.State == cri.ContainerState_CONTAINER_CREATED {
 			if err := w.remove(ctx, i, 0); err != nil {
 				return prev, err
@@ -165,7 +166,7 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 	}
 	s.stopping = ""
 	s.failedPostStart = ""
-	s.health = health{}
+	s.health.reset()
 	s.unhealthy = false
 	s.archivedID = ""
 	w.launch(s, p.DeepCopy(), c, uint32(status.RestartCount))

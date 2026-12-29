@@ -112,7 +112,7 @@ func TestBackoffAndProbes(t *testing.T) {
 	if !state.failed || state.passed {
 		t.Fatal("ignored failure")
 	}
-	if !(&worker{}).probes(context.Background(), &health{}, sample().Spec.Containers[0], "example", time.Now()).ready {
+	if !(&worker{}).probes(&health{}, sample().Spec.Containers[0], "example", time.Now()).ready {
 		t.Fatal("ports are optional")
 	}
 }

@@ -81,7 +81,9 @@ func (g *workerGroup) heartbeat(ctx context.Context) error {
 
 func (g *workerGroup) serve(ctx context.Context) error {
 	fail := make(chan error, len(g.nodes)+1)
+	checks := &probePool{capacity: make(chan struct{}, 16)}
 	for _, w := range g.nodes {
+		w.checks = checks
 		server, err := w.server()
 		if err != nil {
 			return err
@@ -168,6 +170,11 @@ func (g *workerGroup) close(ctx context.Context) error {
 		case <-g.heartbeats:
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+	}
+	if checks := g.nodes[0].checks; checks != nil {
+		if err := checks.wait(ctx); err != nil {
+			return err
 		}
 	}
 	for _, w := range g.nodes {
