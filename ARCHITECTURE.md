@@ -112,7 +112,9 @@ The extension serves read-only JSON and Kubernetes protobuf. The Kubernetes cont
 
 ## Pod sandbox and storage
 
-The worker validates the complete Pod before it starts any member. A Pod slot owns one CRI sandbox. Each container name has its own attempt count, backoff and probes. The worker runs ordinary init containers in order. It then starts application containers independently and publishes a single Pod status. Log and exec requests include the container name. Port forwarding selects the shared Pod network.
+The worker validates the complete Pod before it starts any member. A Pod slot owns one CRI sandbox. Each container name has its own attempt count, backoff and probes. The worker runs ordinary init containers in order. It then starts application containers independently and publishes a single Pod status.
+
+The worker updates the Pod's stream routes before it writes the status to the API. A client can request logs as soon as a watch reports that a container has finished. Log and exec requests include the container name. Port forwarding selects the shared Pod network.
 
 The Docker adapter uses the application network namespace for a single container without init steps or an initial policy. Other Pods use an unprivileged process from the bundled helper image. It holds the network and IPC namespaces until sandbox removal. The adapter keeps its identity separate from application IDs.
 

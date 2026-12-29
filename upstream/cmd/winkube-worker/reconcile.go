@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"maps"
 	"time"
 
 	v1 "k8s.io/api/core/v1"
@@ -146,7 +147,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			}
 		}
 	}
-	routes := map[string]route{}
+	retained := make(map[string]bool, len(pods))
 	for uid, p := range pods {
 		i := live[uid]
 		if p.DeletionTimestamp != nil {
@@ -213,28 +214,17 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			if err := w.syncPod(ctx, p, s, i, block); err != nil && !apierrors.IsNotFound(err) {
 				return err
 			}
-		}
-		key := p.Namespace + "/" + p.Name + "/"
-		for _, group := range [][]v1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
-			for _, c := range group {
-				r := route{container: c.Name, uid: uid}
-				if t := c.LastTerminationState.Terminated; t != nil {
-					r.previous = t.ContainerID
-				}
-				if item := i[c.Name]; item != nil {
-					r.id = item.Id
-					if item.State == cri.ContainerState_CONTAINER_RUNNING {
-						routes[key] = r
-					}
-				}
-				if r.id != "" || r.previous != "" {
-					routes[key+c.Name] = r
-				}
+			if block != nil {
+				continue
 			}
+		} else {
+			// Restore routes for completed Pods after a worker restart.
+			w.publishPodRoutes(p, &p.Status, i)
 		}
+		retained[uid] = true
 	}
 	w.mu.Lock()
-	w.routes = routes
+	maps.DeleteFunc(w.routes, func(_ string, r route) bool { return !retained[r.uid] })
 	w.mu.Unlock()
 	return nil
 }

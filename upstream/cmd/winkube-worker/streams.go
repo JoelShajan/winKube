@@ -59,6 +59,38 @@ func (w *worker) server() (*http.Server, error) {
 	return &http.Server{Handler: mux, TLSConfig: cfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}, nil
 }
 
+// Replace one Pod's routes together. These are hints only. A failed status
+// write cannot grant access because authorizeRoute checks the stored Pod and
+// the runtime attempt. Never hold this lock across an API or runtime call.
+func (w *worker) publishPodRoutes(p *v1.Pod, status *v1.PodStatus, live members) {
+	prefix := p.Namespace + "/" + p.Name + "/"
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.routes == nil {
+		w.routes = make(map[string]route)
+	}
+	delete(w.routes, prefix)
+	for _, group := range [][]v1.ContainerStatus{status.InitContainerStatuses, status.ContainerStatuses} {
+		for _, c := range group {
+			r := route{container: c.Name, uid: string(p.UID)}
+			if t := c.LastTerminationState.Terminated; t != nil {
+				r.previous = t.ContainerID
+			}
+			if item := live[c.Name]; item != nil {
+				r.id = item.Id
+				if item.State == cri.ContainerState_CONTAINER_RUNNING {
+					w.routes[prefix] = r
+				}
+			}
+			if r.id != "" || r.previous != "" {
+				w.routes[prefix+c.Name] = r
+			} else {
+				delete(w.routes, prefix+c.Name)
+			}
+		}
+	}
+}
+
 func (w *worker) lookup(req *http.Request) (route, bool) {
 	previous, _ := strconv.ParseBool(req.URL.Query().Get("previous"))
 	return w.authorizeRoute(req.Context(), req, false, previous)
