@@ -50,6 +50,7 @@ func main() {
 	resources := flag.Bool("resources", false, "summarize assigned resource requests")
 	asJSON := flag.Bool("json", false, "print the resource report as JSON")
 	count := flag.Int("nodes", 1, "number of local worker nodes")
+	probeConcurrency := flag.Int("probe-concurrency", defaultProbeConcurrency, "maximum concurrent health probes across local nodes")
 	target := flag.String("node", "", "worker for resource report")
 	var config external.Config
 	flag.StringVar(&config.Endpoint, "cri-endpoint", "", "local CRI v1 runtime pipe")
@@ -63,6 +64,9 @@ func main() {
 	digest := flag.String("sha256", "", "expected SHA-256 of public enrollment file")
 	out := flag.String("out", "", "output enrollment file")
 	flag.Parse()
+	if *probeConcurrency < 1 {
+		log.Fatal("probe-concurrency must be positive")
+	}
 	if *verb != "" {
 		var err error
 		switch *verb {
@@ -101,7 +105,7 @@ func main() {
 		}
 		return
 	}
-	if err := run(*api, *engine, *check, *clean, *size, budget, *count, config, *features, *peerName); err != nil {
+	if err := run(*api, *engine, *check, *clean, *size, budget, *count, *probeConcurrency, config, *features, *peerName); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -121,7 +125,7 @@ func localCA() ([]byte, error) {
 	return ca, nil
 }
 
-func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count int, config external.Config, features bool, peerName string) (result error) {
+func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, count, probeConcurrency int, config external.Config, features bool, peerName string) (result error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var owner string
@@ -348,5 +352,5 @@ func run(api, engine string, check, clean bool, logMiB int, budget nodeBudget, c
 		}
 		group.nodes = append(group.nodes, local)
 	}
-	return group.serve(ctx)
+	return group.serve(ctx, probeConcurrency)
 }

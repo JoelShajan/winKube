@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
@@ -154,6 +156,37 @@ func TestProbeIsolationAcrossAttempts(t *testing.T) {
 	}
 	if !check("new") || len(rt.started) != 0 {
 		t.Fatal("lost or duplicated probe")
+	}
+}
+
+func TestSharedProbeConcurrency(t *testing.T) {
+	for _, limit := range []int{1, defaultProbeConcurrency, 64} {
+		t.Run(strconv.Itoa(limit), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pool := &probePool{capacity: make(chan struct{}, limit)}
+				rt := &blockingProbe{started: make(chan string, limit+1), release: make(chan struct{})}
+				backend := &contract.Provider{Runtime: rt}
+				nodes := []worker{
+					{checks: pool, lifetime: t.Context(), backend: backend},
+					{checks: pool, lifetime: t.Context(), backend: backend, id: 1},
+				}
+				probe := &v1.Probe{ProbeHandler: v1.ProbeHandler{Exec: &v1.ExecAction{Command: []string{"check"}}}}
+				for i := range limit + 1 {
+					nodes[i%len(nodes)].queueProbe(&sequence{}, v1.Container{}, strconv.Itoa(i), probe)
+				}
+				synctest.Wait()
+				if got := len(rt.started); got != limit {
+					t.Fatalf("started %d calls with a shared limit of %d", got, limit)
+				}
+				close(rt.release)
+				if err := pool.wait(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if len(rt.started) != limit+1 {
+					t.Fatal("queued probe did not run after a slot became free")
+				}
+			})
+		})
 	}
 }
 

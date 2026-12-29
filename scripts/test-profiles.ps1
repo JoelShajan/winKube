@@ -12,7 +12,11 @@ function Invoke-ProfileTest {
     $out
 }
 try {
-    Invoke-ProfileTest create a --api-port 18001 --cpu-percent 65 --memory-mib 2048
+    & $exe create a --probe-concurrency 0 2>$null
+    if (!$LASTEXITCODE -or (Test-Path "$root/winKubeProfiles/lab-a")) { throw 'Invalid probe limit created a profile' }
+    Invoke-ProfileTest create a --api-port 18001 --cpu-percent 65 --memory-mib 2048 --probe-concurrency 64
+    $config = Get-Content "$root/winKubeProfiles/lab-a/cluster.toml" -Raw
+    if ($config -notmatch '(?m)^probe_concurrency = 64\s*$') { throw 'Probe limit was not saved' }
     & $exe create b --api-port 18002 2>$null
     if (!$LASTEXITCODE) { throw 'Port collision accepted' }
     Invoke-ProfileTest create b

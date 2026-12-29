@@ -111,6 +111,22 @@ Use per-container resource settings. See [resource requests and scheduling](sche
 
 For a single container with no init steps or declared ports, the Docker adapter can use TCP ports exposed by the image. A network probe can also supply a port. For predictable forwarding, declare the ports explicitly.
 
+### Probe concurrency
+
+By default, up to 16 health checks can run at once across all local nodes. Additional checks wait for a free slot. Use a positive integer to change the limit when you create a cluster.
+
+```powershell
+winkube create dev --probe-concurrency 64
+```
+
+To change an existing cluster, stop it and edit `cluster.toml`. Put the setting before any section such as `[node]` or `[cri]`. Start the cluster again to apply the change.
+
+```toml
+probe_concurrency = 64
+```
+
+Remove the setting to restore the default. A higher limit can shorten the queue and increase runtime load. A lower limit can delay readiness results. Set the check interval separately with `periodSeconds` in the Pod manifest.
+
 ## Container lifecycle
 
 Use `lifecycle.postStart` for work that can run alongside the image entrypoint. The worker waits for the hook before reporting the container ready. Use an init container when a step must finish before the application starts.

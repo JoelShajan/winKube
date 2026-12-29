@@ -70,6 +70,8 @@ Leave that console open. A worker that uses CRI needs explicit capacity and a lo
 winkube worker run wk-east --engine cri --cri-endpoint npipe://./pipe/my-runtime --node-cpu-millis 2000 --node-memory-mib 2048 --max-pods 12
 ```
 
+A joined worker has its own limit of 16 concurrent probes by default. Pass `--probe-concurrency` to `winkube worker run` to set a positive limit for that process. See [probe concurrency](workloads.md#probe-concurrency).
+
 On the control-plane PC, check node addresses and reported runtime versions. Kubernetes records heartbeats as [Lease objects](https://kubernetes.io/docs/concepts/architecture/leases/#node-heartbeats). The worker uses the upstream renewal controller.
 
 ```powershell
