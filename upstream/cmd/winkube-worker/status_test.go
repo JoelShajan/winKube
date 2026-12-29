@@ -66,7 +66,7 @@ func TestDeletionStatusWithFinalizer(t *testing.T) {
 			if mode == "stop failure" {
 				id = "sandbox"
 			}
-			err := w.retire(p, nil, id)
+			err := w.retire(p, nil, id, nil)
 			counts := map[string]int{"pending": 2, "running": 2, "conflict": 1, "completed": 1, "stop failure": 0}
 			if (err != nil) != (mode == "conflict" || mode == "stop failure") || len(api.Actions()) != counts[mode] {
 				t.Fatal(err, api.Actions())

@@ -147,6 +147,7 @@ func graceSeconds(p *v1.Pod, probe *v1.Probe) int64 {
 // A long preStop hook must not block the worker's reconciliation of other Pods.
 // The slot's existing cancellation and drain paths cover this operation too.
 func (w *worker) beginStop(s *slot, p *v1.Pod, c v1.Container, i *cri.Container, grace int64) {
+	s.health.reset()
 	deadline := time.Now().Add(time.Duration(grace) * time.Second)
 	ctx, cancel := context.WithDeadline(w.lifetime, deadline.Add(10*time.Second))
 	done := make(chan *failure, 1)

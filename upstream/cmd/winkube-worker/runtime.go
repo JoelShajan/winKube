@@ -162,9 +162,21 @@ func (w *worker) launch(s *slot, p *v1.Pod, c v1.Container, attempt uint32) {
 
 type members map[string]*cri.Container
 
+var errMissingSandbox = errors.New("container sandbox absent from inventory")
+
+// Retirement can remove a sandbox between the two CRI list calls. Retry
+// both lists together once. Never mix records from different attempts.
+func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]*cri.PodSandbox, error) {
+	items, boxes, err := w.readInventory(ctx)
+	if errors.Is(err, errMissingSandbox) && ctx.Err() == nil {
+		return w.readInventory(ctx)
+	}
+	return items, boxes, err
+}
+
 // Join container and sandbox lists by Pod UID and runtime sandbox ID. Reject
 // ambiguous results before any cleanup can act on an incomplete ownership map.
-func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]*cri.PodSandbox, error) {
+func (w *worker) readInventory(ctx context.Context) (map[string]members, map[string]*cri.PodSandbox, error) {
 	r := w.backend.Runtime
 	list, err := r.ListContainers(ctx, &cri.ListContainersRequest{Filter: &cri.ContainerFilter{LabelSelector: map[string]string{contract.Cluster: w.owner}}})
 	if err != nil {
@@ -198,6 +210,9 @@ func (w *worker) inventory(ctx context.Context) (map[string]members, map[string]
 		}
 		if uid := c.Labels[contract.PodUID]; uid != "" && c.Labels[contract.Cluster] == w.owner {
 			name := c.GetMetadata().GetName()
+			if sandboxes[uid] == nil && c.PodSandboxId != "" {
+				return nil, nil, errMissingSandbox
+			}
 			if instances[uid] == nil {
 				instances[uid] = members{}
 			}
@@ -225,14 +240,21 @@ func (w *worker) remove(ctx context.Context, i *cri.Container, grace int64) erro
 	return err
 }
 func (w *worker) release(ctx context.Context, instances members, box string, grace int64) error {
-	return w.releasePod(ctx, instances, box, grace, nil)
+	return w.releasePod(ctx, instances, box, grace, nil, nil)
 }
 
-func (w *worker) releasePod(ctx context.Context, instances members, box string, grace int64, p *v1.Pod) error {
+func (w *worker) releasePod(ctx context.Context, instances members, box string, grace int64, p *v1.Pod, prior *podSlot) error {
 	// All containers share one termination deadline.
 	hooks := map[string]v1.Container{}
 	if p != nil && grace > 0 {
 		for _, c := range p.Spec.Containers {
+			if prior != nil {
+				// The runtime may still report a stopped attempt as running.
+				// Retry removal without repeating its preStop command.
+				if s := prior.members[c.Name]; s != nil && s.stopping != "" && s.stopping == instances[c.Name].GetId() {
+					continue
+				}
+			}
 			if c.Lifecycle != nil && c.Lifecycle.PreStop != nil {
 				hooks[c.Name] = c
 			}

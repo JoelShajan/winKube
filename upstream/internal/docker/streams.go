@@ -11,11 +11,59 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
+
+// A Windows message pipe flushes its handle during CloseWrite. Full close
+// must not release that handle until the flush returns. Cancellation still
+// interrupts pending reads and writes without waiting for the input pump.
+type streamShutdown struct {
+	conn             net.Conn
+	mu               sync.Mutex
+	flushing, closed bool
+}
+
+func (s *streamShutdown) close() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.closed = true
+	flushing := s.flushing
+	s.mu.Unlock()
+	if flushing {
+		_ = s.conn.SetDeadline(time.Now())
+	} else {
+		_ = s.conn.Close()
+	}
+}
+
+func (s *streamShutdown) finishInput() {
+	half, ok := s.conn.(interface{ CloseWrite() error })
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.flushing = true
+	s.mu.Unlock()
+	_ = half.CloseWrite()
+	s.mu.Lock()
+	s.flushing = false
+	closePending := s.closed
+	s.mu.Unlock()
+	if closePending {
+		_ = s.conn.Close()
+	}
+}
 
 // Dial connects to a port in the owned container's network namespace.
 func (d *dockerRuntime) Dial(ctx context.Context, id string, port int32) (net.Conn, error) {
@@ -66,10 +114,11 @@ func (d *dockerRuntime) stream(ctx context.Context, id string, command []string,
 	if err != nil {
 		return 0, err
 	}
-	defer conn.Close()
+	shutdown := &streamShutdown{conn: conn}
+	defer shutdown.close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	stop := context.AfterFunc(ctx, shutdown.close)
 	defer stop()
 	body, _ := json.Marshal(map[string]any{"Detach": false, "Tty": s.TTY})
 	start, err := http.NewRequestWithContext(ctx, "POST", "http://docker/v1.47/exec/"+created.ID+"/start", bytes.NewReader(body))
@@ -92,9 +141,8 @@ func (d *dockerRuntime) stream(ctx context.Context, id string, command []string,
 	}
 	if s.In != nil {
 		go func() {
-			_, _ = io.Copy(conn, s.In)
-			if half, ok := conn.(interface{ CloseWrite() error }); ok {
-				_ = half.CloseWrite()
+			if _, err := io.Copy(conn, s.In); err == nil && ctx.Err() == nil {
+				shutdown.finishInput()
 			}
 		}()
 	}

@@ -35,6 +35,7 @@ type worker struct {
 	budget      nodeBudget
 	allocatable atomic.Pointer[v1.ResourceList]
 	history     *logHistory
+	checks      *probePool
 	events      *eventReporter
 	network     *networking
 	owner       string

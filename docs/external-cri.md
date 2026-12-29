@@ -38,7 +38,7 @@ Keep the runtime available until `down` completes. winKube saves the original en
 | Commands | Exec probes and non-interactive `kubectl exec` use `ExecSync`. Commands have a 60-second timeout. Stdin and terminals are unavailable. |
 | Logs | The runtime writes CRI records under the profile's `cri-logs` directory. Configure rotation in the runtime. winKube retains the previous attempt separately. |
 | Metrics | Check `ResourceMetrics`. The worker probes `ContainerStats` for a missing ID. It enables metrics on a `NotFound` response. Usage needs two valid samples. |
-| Lifecycle | Exec and sleep hooks are available in v0.9.6. Log fallback uses CRI logs. The external client does not mount a termination file. A custom termination file path is unsupported. |
+| Lifecycle | Exec and sleep hooks are available. Log fallback uses CRI logs. The external client does not mount a termination file. A custom termination file path is unsupported. |
 | Networking | The runtime manages connectivity. Service routing, cluster DNS, port forwarding, network probes and HTTP hooks are unavailable on this path. A declared container port stays private to the runtime network. |
 | Policy and storage | Pods that require volumes or match a NetworkPolicy report `UnsupportedSpec`. The worker stops selected containers on reconciliation. Use Docker for policy enforcement. |
 

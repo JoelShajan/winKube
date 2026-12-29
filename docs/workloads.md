@@ -113,7 +113,7 @@ For a single container with no init steps or declared ports, the Docker adapter 
 
 ## Container lifecycle
 
-In v0.9.6, use `lifecycle.postStart` for work that can run alongside the image entrypoint. The worker waits for the hook before reporting the container ready. Use an init container when a step must finish before the application starts.
+Use `lifecycle.postStart` for work that can run alongside the image entrypoint. The worker waits for the hook before reporting the container ready. Use an init container when a step must finish before the application starts.
 
 `preStop` runs before a graceful Pod deletion or a worker stop triggered by a failed startup or liveness probe. Its time counts against the termination grace period. A zero grace period skips the hook. A container that has already exited cannot run it. Use handlers that tolerate retries. Do not rely on a hook for forced cleanup, lab shutdown or a host failure.
 

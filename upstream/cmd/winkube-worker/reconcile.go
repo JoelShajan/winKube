@@ -42,17 +42,14 @@ func (s *slot) backoff(reason, message string) {
 	s.failures++
 }
 
-// Cancel in-flight starts without blocking other Pods. A true result asks the
-// caller to defer removal until the next inventory includes any new member.
-func (s *podSlot) cancelStarts() bool {
-	return s.drainStarts(true)
-}
-
 // An inventory read may race an in-flight sandbox creation. Wait for the
 // next snapshot after a start completes before adopting a different ID.
-func (s *podSlot) drainStarts(cancel bool) bool {
+// During graceful deletion, join an existing stop until the grace expires.
+// Canceling its exec request does not stop the command inside the container.
+func (s *podSlot) drainStarts(cancel bool, deletion *meta.Time) bool {
 	pending := false
 	for _, member := range s.members {
+		member.health.reset()
 		if member.archive != nil {
 			select {
 			case <-member.archive:
@@ -65,7 +62,7 @@ func (s *podSlot) drainStarts(cancel bool) bool {
 			continue
 		}
 		pending = true
-		if cancel {
+		if cancel && (member.stopping == "" || deletion == nil || !time.Now().Before(deletion.Time)) {
 			member.cancel()
 		}
 		select {
@@ -88,7 +85,7 @@ func (w *worker) refreshSandbox(ctx context.Context, s *podSlot, box *cri.PodSan
 	if !unready && s.box.id == box.GetId() {
 		return true, nil
 	}
-	if s.drainStarts(unready) {
+	if s.drainStarts(unready, nil) {
 		return false, nil
 	}
 	if unready {
@@ -100,6 +97,19 @@ func (w *worker) refreshSandbox(ctx context.Context, s *podSlot, box *cri.PodSan
 	s.members = map[string]*slot{}
 	s.box.id = box.GetId()
 	return !unready, nil
+}
+
+// A busy Pod can exhaust its status retries. Keep processing the remaining
+// Pods and refreshing metrics from the validated runtime inventory.
+func statusError(p *v1.Pod, err error) error {
+	if apierrors.IsConflict(err) {
+		log.Printf("deferring status for Pod %s after a conflict", p.UID)
+		return nil
+	}
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
 }
 
 func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTable, networkReady bool) error {
@@ -123,22 +133,30 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			case err := <-s.retiring:
 				if err != nil {
 					log.Printf("remove %s: %v", uid, err)
+					s.retiring = nil
+				} else {
+					delete(w.slots, uid)
 				}
-				delete(w.slots, uid)
 			default:
 			}
 			delete(boxes, uid)
 			delete(pods, uid)
 			continue
 		}
-		if s.cancelStarts() {
+		var deletion *meta.Time
+		if p := pods[uid]; p != nil {
+			deletion = p.DeletionTimestamp
+		}
+		if s.drainStarts(true, deletion) {
 			// Refresh the provider inventory once the cancelled start ends.
 			delete(boxes, uid)
 			delete(pods, uid)
 			continue
 		}
-		delete(w.slots, uid)
-		w.forgetLogs(uid)
+		if pods[uid] == nil {
+			delete(w.slots, uid)
+			w.forgetLogs(uid)
+		}
 	}
 	for uid, box := range boxes {
 		if pods[uid] == nil {
@@ -154,13 +172,18 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			// Stop asynchronously. A slow SIGTERM handler must not block
 			// another Pod's status, probes or image pull.
 			done := make(chan error, 1)
-			w.slots[uid] = &podSlot{retiring: done}
+			prior := w.slots[uid]
+			if prior == nil {
+				prior = &podSlot{}
+				w.slots[uid] = prior
+			}
+			prior.retiring = done
 			box := boxes[uid].GetId()
-			go func() { done <- w.retire(p, i, box) }()
+			go func() { done <- w.retire(p, i, box, prior) }()
 			continue
 		}
 		if k := rejected[uid]; k != "" {
-			if err := w.rejectPlacement(ctx, p, k); err != nil && !apierrors.IsNotFound(err) {
+			if err := statusError(p, w.rejectPlacement(ctx, p, k)); err != nil {
 				return err
 			}
 			continue
@@ -182,13 +205,13 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 				s.rejected = true
 			}
 			delete(live, uid)
-			if !s.cancelStarts() && boxes[uid] != nil {
+			if !s.drainStarts(true, nil) && boxes[uid] != nil {
 				if err := w.release(ctx, i, boxes[uid].Id, 0); err != nil {
 					return err
 				}
 				delete(w.slots, uid)
 			}
-			if err := w.syncPod(ctx, p, s, nil, err); err != nil && !apierrors.IsNotFound(err) {
+			if err := statusError(p, w.syncPod(ctx, p, s, nil, err)); err != nil {
 				return err
 			}
 			continue
@@ -211,7 +234,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 				}
 			}
 			s.mountBlocked = block != nil
-			if err := w.syncPod(ctx, p, s, i, block); err != nil && !apierrors.IsNotFound(err) {
+			if err := statusError(p, w.syncPod(ctx, p, s, i, block)); err != nil {
 				return err
 			}
 			if block != nil {
@@ -229,7 +252,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 	return nil
 }
 
-func (w *worker) retire(p *v1.Pod, i members, box string) error {
+func (w *worker) retire(p *v1.Pod, i members, box string, prior *podSlot) error {
 	grace := max(int64(0), int64(time.Until(p.DeletionTimestamp.Time).Seconds()+0.99))
 	ctx, cancel := context.WithTimeout(w.lifetime, time.Duration(grace)*time.Second+20*time.Second)
 	defer cancel()
@@ -238,7 +261,7 @@ func (w *worker) retire(p *v1.Pod, i members, box string) error {
 			w.event(p, v1.Container{Name: name}, instance.Metadata.Attempt, v1.EventTypeNormal, "Killing", "Stopping container for Pod deletion")
 		}
 	}
-	if err := w.releasePod(ctx, i, box, grace, p); err != nil {
+	if err := w.releasePod(ctx, i, box, grace, p, prior); err != nil {
 		return err
 	}
 	w.forgetLogs(string(p.UID))

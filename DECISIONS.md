@@ -276,3 +276,9 @@ For Pod IP environment variables, the source is the current sandbox. A previous 
 The worker uses the upstream lifecycle handler and HTTP request builder without modifying Kubernetes. The provider controls the execution target and network path. An exec action cannot invoke a host shell. HTTPS failures cannot trigger a plaintext retry. Hook events report the failure without the command or handler output.
 
 The Docker adapter owns termination files and isolates them by container attempt. A manifest specifies the destination inside the container. It cannot select a Windows file. Providers without file support can supply log fallback through the existing log interface.
+
+## 046 · Keep probe execution separate from status updates
+
+A slow probe must not delay work on other local nodes. Run probes with bounded concurrency and keep one outstanding check per attempt and probe type. A graceful deletion waits for a stop already in progress on that attempt, up to the deletion deadline.
+
+Retry a status conflict only while the Pod identity, generation, node and container attempts still match. Read the latest conditions before retrying. A conflict on one Pod must not prevent a metrics refresh from a validated inventory.
