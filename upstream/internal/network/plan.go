@@ -2,7 +2,16 @@
 // Kubernetes client dependency. Providers consume whole, replaceable snapshots.
 package network
 
-import "context"
+import (
+	"context"
+	"net/netip"
+)
+
+// AddressProvider reports the active Pod range for peer verification.
+// The provider must exclude Service and infrastructure addresses.
+type AddressProvider interface {
+	PodRange() netip.Prefix
+}
 
 // Provider owns a lab's network. OpenNetwork returns the DNS address.
 // ApplyNetwork replaces the desired state. CloseNetwork releases lab resources.

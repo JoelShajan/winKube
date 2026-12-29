@@ -1,19 +1,56 @@
 package docker
 
 import (
-	"github.com/JoelShajan/winKube/internal/network"
+	"net/netip"
 	"testing"
+
+	"github.com/JoelShajan/winKube/internal/network"
 )
 
+func TestPoolGrowthKeepsServiceAndHelperAddresses(t *testing.T) {
+	for _, cidr := range []string{"10.128.0.0/24", "10.146.66.0/24", "10.255.254.0/24"} {
+		service := netip.MustParsePrefix(cidr)
+		_, originalGateway, _, originalDNS, err := layout(cidr, 110)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, slots := range []int64{1, 110, 127, 128, 220, 255, 256, 330, 511, 512, 990, 11000, maxPoolSlots} {
+			subnet, gateway, pool, dns, err := layout(cidr, slots)
+			if err != nil {
+				t.Fatal(slots, err)
+			}
+			bridge := netip.MustParsePrefix(subnet)
+			pods := netip.MustParsePrefix(pool)
+			if !bridge.Contains(service.Addr()) || !bridge.Contains(pods.Addr()) || bridge.Bits() >= pods.Bits() || pods.Overlaps(service) ||
+				gateway != originalGateway || dns != originalDNS || (int64(1)<<(32-pods.Bits()))-1 < slots {
+				t.Fatalf("invalid layout %s %s %s for %d", service, bridge, pods, slots)
+			}
+			for _, ip := range []netip.Addr{netip.MustParseAddr(gateway), netip.MustParseAddr(dns), netip.MustParseAddr(dns).Next()} {
+				if pods.Contains(ip) || !bridge.Contains(ip) {
+					t.Fatalf("helper %s conflicts with %s", ip, pods)
+				}
+			}
+		}
+	}
+	for _, slots := range []int64{-1, 0, maxPoolSlots + 1} {
+		if _, _, _, _, err := layout("10.128.0.0/24", slots); err == nil {
+			t.Fatalf("invalid reservation %d", slots)
+		}
+	}
+	if _, _, _, _, err := layout("10.96.0.0/12", 220); err == nil {
+		t.Fatal("overcommitted legacy pool")
+	}
+}
+
 func TestBridgeLayout(t *testing.T) {
-	subnet, gateway, pool, dns, err := layout("10.146.64.0/24")
+	subnet, gateway, pool, dns, err := layout("10.146.64.0/24", 110)
 	if err != nil || subnet != "10.146.64.0/23" || gateway != "10.146.65.1" || dns != "10.146.65.2" || pool != "10.146.65.128/25" {
 		t.Fatal(subnet, gateway, pool, dns, err)
 	}
-	if _, _, _, _, err := layout("10.96.0.0/12"); err != nil {
+	if _, _, _, _, err := layout("10.96.0.0/12", 110); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, _, err := layout("127.0.0.1/32"); err == nil {
+	if _, _, _, _, err := layout("127.0.0.1/32", 110); err == nil {
 		t.Fatal("unsafe network")
 	}
 }

@@ -29,6 +29,7 @@ type networking struct {
 	dns       string
 	apiPort   int
 	cidr      netip.Prefix
+	podRange  netip.Prefix
 }
 
 // Build the next plan only after reading both Services and EndpointSlices.
@@ -49,7 +50,7 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	// forwarding table. Keep remote identities out of cleanup and local policy.
 	destinations, participants := owned, owned
 	if w.verified != nil {
-		destinations, participants = w.verified.endpoints(owned, w.network.cidr, slices.Items)
+		destinations, participants = w.verified.endpoints(owned, w.network.podRange, slices.Items)
 	}
 	plan := w.network.plan(svcs.Items, slices.Items, destinations)
 	plan.Targets = targets

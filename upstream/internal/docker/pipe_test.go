@@ -18,7 +18,7 @@ func TestDockerPipeSyntax(t *testing.T) {
 	t.Setenv("DOCKER_CONTEXT", "")
 	for _, endpoint := range []string{"npipe:////remote/pipe/engine", "npipe:////./pipe/..", "npipe:////./pipe/engine?token=private"} {
 		t.Setenv("DOCKER_HOST", endpoint)
-		if provider, err := New(t.Context(), "test", 4); err == nil {
+		if provider, err := New(t.Context(), "test", Options{LocalSlots: 110, LogMiB: 4, LogFiles: 5}); err == nil {
 			provider.Close()
 			t.Fatal("invalid endpoint accepted")
 		}
@@ -69,7 +69,7 @@ func checkLinuxEngine(t *testing.T, count int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	provider, err := New(ctx, "test", 4)
+	provider, err := New(ctx, "test", Options{LocalSlots: 110, LogMiB: 4, LogFiles: 5})
 	if err != nil {
 		t.Fatal(err)
 	}

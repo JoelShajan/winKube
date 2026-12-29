@@ -61,7 +61,7 @@ The report omits workload output, names of Pods and namespaces, free-text messag
 
 ## Set retention and enable auditing
 
-For a new lab, set a size in MiB. The range is 1 to 256. The default is 4.
+The default log size is 10 MiB for new clusters. The range is 1 to 256 MiB. Existing profiles keep their saved size.
 
 ```powershell
 winkube create trace --log-mib 8 --audit
@@ -70,7 +70,7 @@ winkube --cluster trace up --engine docker
 
 For an existing named lab, stop it before changing `log_mib` or `audit` in `cluster.toml`. Start the lab again to apply the settings.
 
-- Docker keeps up to two files per current container. The worker saves up to one file of recent output before retrying a stopped container. Deleting the Pod or stopping the lab removes this history. A provider or disk failure can prevent recovery.
+- Docker keeps up to five files per current container, including the active file. Use `--log-files` on creation or set `log_files` under `[worker]` to change the count. The worker saves up to one file of recent output before retrying a stopped container. Deleting the Pod or stopping the cluster removes this history. A provider or disk failure can prevent recovery.
 - The Windows component logs keep one previous file. If rotation fails, the reader drains and discards new output at the limit until rotation succeeds. Check permissions and free space if output stops. The supervisor rotates on restart.
 - API auditing is off by default. With `--audit`, the API writes mutation metadata to `audit.log` in the lab directory and keeps one rotated backup. The policy omits request and response bodies and skips streaming commands. User identities, object names and request URLs can still be sensitive.
 

@@ -41,7 +41,7 @@ function Test-Nodes {
     foreach($report in $reports){
         if($report.capacity.cpu -match '^(\d+)m$'){$cpu+=[int]$Matches[1]}else{$cpu+=1000*[int]$report.capacity.cpu}
     }
-    if($cpu -ne 1000*[int](docker info --format '{{.NCPU}}') -or [int]$reports[0].capacity.pods+[int]$reports[1].capacity.pods -ne 110){throw 'Provider capacity counted more than once'}
+    if($cpu -ne 1000*[int](docker info --format '{{.NCPU}}') -or ($reports | Where-Object { $_.capacity.pods -ne '4' })){throw 'Wrong shared CPU capacity or per-node Pod slots'}
     if((Invoke-Lab resources --node $second --json|ConvertFrom-Json).node -ne $second){throw 'Wrong node report'}
 }
 function Test-Spread {

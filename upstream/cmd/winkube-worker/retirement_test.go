@@ -161,7 +161,7 @@ func TestOfflineCleanupWithExpiredIdentity(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
 	cleanup := func() error {
-		return run("", "", false, true, 4, nodeBudget{}, 1, defaultProbeConcurrency, external.Config{}, false, session.Name)
+		return run("", "", false, true, defaultSettings(), nodeBudget{}, external.Config{}, false, session.Name)
 	}
 	if cleanup() == nil || fixture.attempts.Load() != 1 {
 		t.Fatal("lost cleanup failure")

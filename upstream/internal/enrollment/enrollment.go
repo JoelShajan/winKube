@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/netip"
@@ -33,6 +34,7 @@ type Peer struct {
 	Name    string
 	Address string
 	Gateway string
+	MaxPods uint `json:",omitempty"`
 }
 type request struct {
 	Name, Address string
@@ -51,6 +53,9 @@ func validAddress(s string) bool {
 	return err == nil && a.Is4() && a.String() == s && (a.IsPrivate() || a.IsLoopback())
 }
 func (p Peer) validate() error {
+	if p.MaxPods > math.MaxInt32 {
+		return errors.New("invalid worker Pod limit")
+	}
 	addr, err := netip.ParseAddrPort(p.Gateway)
 	if !nodePattern.MatchString(p.Name) || !validAddress(p.Address) || err != nil || addr.Port() < 1024 || !validAddress(addr.Addr().String()) ||
 		addr.Addr().IsLoopback() != netip.MustParseAddr(p.Address).IsLoopback() || addr.Addr().String() == p.Address {

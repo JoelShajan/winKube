@@ -101,7 +101,8 @@ func (r resourceReport) print(out io.Writer, asJSON bool) error {
 
 // This read-only command uses the existing node identity and no runtime
 // connection. Keep namespace and node filtering consistent with reconcile.
-func showResources(api string, count int, target string, asJSON bool, out io.Writer) error {
+func showResources(api string, settings workerSettings, target string, asJSON bool, out io.Writer) error {
+	count := settings.count
 	endpoint, err := url.Parse(api)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() != "127.0.0.1" || endpoint.Port() == "" || endpoint.User != nil || endpoint.Path != "" || endpoint.RawQuery != "" {
 		return errors.New("expected local cluster API")
@@ -114,7 +115,7 @@ func showResources(api string, count int, target string, asJSON bool, out io.Wri
 		if target != "" && id.name() != target {
 			continue
 		}
-		client, err := core.NewForConfig(id.config(api))
+		client, err := core.NewForConfig(id.config(api, settings))
 		if err != nil {
 			return err
 		}

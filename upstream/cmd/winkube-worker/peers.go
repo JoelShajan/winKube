@@ -111,15 +111,11 @@ func (w *worker) publishMembers(view nodeView, owned map[string]string, networkE
 // A peer can originate a connection without being a Service endpoint.
 // Authorize its address separately from the matching EndpointSlice and
 // never add a remote UID to the local runtime ownership table.
-func (p *peerInventory) endpoints(local map[string]string, service netip.Prefix, slices []discovery.EndpointSlice) (destinations, participants map[string]string) {
+func (p *peerInventory) endpoints(local map[string]string, pool netip.Prefix, slices []discovery.EndpointSlice) (destinations, participants map[string]string) {
 	destinations, participants = maps.Clone(local), maps.Clone(local)
-	if !service.Addr().Is4() || service.Bits() != 24 {
+	if !pool.Addr().Is4() || pool != pool.Masked() {
 		return destinations, participants
 	}
-	base := service.Addr().As4()
-	base[2]++
-	base[3] = 128
-	pool := netip.PrefixFrom(netip.AddrFrom4(base), 25)
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	ids, ips := map[string]int{}, map[string]int{}

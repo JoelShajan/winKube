@@ -33,7 +33,7 @@ $owner = (Get-FileHash $identity).Hash.Substring(0,24).ToLowerInvariant()
 Get-Content "$pki/service-cidr"
 ```
 
-On separate machines, both Docker engines need the same operator-managed attachable overlay with this name and label. The lab uses a /23 network. The first /24 is the Service range. In the second /24, reserve .1 for the gateway, .2 for DNS and .3 for the NodePort frontend. Assign Pod addresses from .128/25. The existing single-PC bridge cannot span engines. Do not remove a running lab bridge to try to change its type.
+On separate machines, both Docker engines need the same operator-managed attachable overlay with this name and label. Use the [cluster address plan](networking.md#pod-address-pools). Include the slots of every approved worker. A single-PC bridge cannot span engines. Do not remove a running bridge to change its type.
 
 The loopback check reuses the lab bridge and a single address allocator. It bypasses the need for an overlay but uses the real enrollment and TLS paths. Separate-host overlay setup and allocation remain unverified.
 
@@ -57,6 +57,8 @@ winkube --cluster training up --engine docker
 ```
 
 Copy only `east.approval` back to the worker. Check its fingerprint with the control-plane operator through the second channel. The worker verifies that the certificates belong to its local key.
+
+Each worker approval reserves 110 Pod addresses by default. Older approvals use the same default. Pass `--max-pods` to `worker approve` to reserve a different number. A Docker worker can request a lower limit with `worker run --max-pods`. A request above the approved reservation fails. Stop the workers before changing the overlay. A new reservation requires a new approval.
 
 ```powershell
 $approvalHash = Read-Host 'Verified approval SHA-256'

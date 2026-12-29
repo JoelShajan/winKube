@@ -25,19 +25,19 @@ func sum(t *testing.T, name string) string {
 
 func TestPeerBoundary(t *testing.T) {
 	for _, p := range []Peer{
-		{"wk-host", "8.8.8.8", "10.0.0.1:17500"},
-		{"wk-host", "10.0.0.2", "0.0.0.0:17500"},
-		{"wk-host", "10.0.0.2", "127.0.0.1:17500"},
-		{"wk-host", "10.0.0.2", "10.0.0.2:17500"},
-		{"wk-host", "10.0.0.2", "10.0.0.1:80"},
-		{"../wk-host", "10.0.0.2", "10.0.0.1:17500"},
-		{"winkube-local", "10.0.0.2", "10.0.0.1:17500"},
+		{Name: "wk-host", Address: "8.8.8.8", Gateway: "10.0.0.1:17500"},
+		{Name: "wk-host", Address: "10.0.0.2", Gateway: "0.0.0.0:17500"},
+		{Name: "wk-host", Address: "10.0.0.2", Gateway: "127.0.0.1:17500"},
+		{Name: "wk-host", Address: "10.0.0.2", Gateway: "10.0.0.2:17500"},
+		{Name: "wk-host", Address: "10.0.0.2", Gateway: "10.0.0.1:80"},
+		{Name: "../wk-host", Address: "10.0.0.2", Gateway: "10.0.0.1:17500"},
+		{Name: "winkube-local", Address: "10.0.0.2", Gateway: "10.0.0.1:17500"},
 	} {
 		if p.validate() == nil {
 			t.Fatal("accepted invalid peer", p)
 		}
 	}
-	if (Peer{"wk-host", "10.0.0.2", "10.0.0.1:17500"}).validate() != nil {
+	if (Peer{Name: "wk-host", Address: "10.0.0.2", Gateway: "10.0.0.1:17500"}).validate() != nil {
 		t.Fatal("private lab refused")
 	}
 }
@@ -45,7 +45,7 @@ func TestPeerBoundary(t *testing.T) {
 func TestWorkerIdentity(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
-	p := Peer{"wk-host", "127.0.0.3", "127.0.0.1:18190"}
+	p := Peer{Name: "wk-host", Address: "127.0.0.3", Gateway: "127.0.0.1:18190"}
 	if err := Request(p.Name, p.Address, "request"); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func checkApproval(t *testing.T, path string) {
 
 func TestRejectMixedAuthorityFiles(t *testing.T) {
 	t.Chdir(t.TempDir())
-	p := Peer{"wk-east", "127.0.0.2", "127.0.0.1:19420"}
+	p := Peer{Name: "wk-east", Address: "127.0.0.2", Gateway: "127.0.0.1:19420"}
 	if err := Request(p.Name, p.Address, "request"); err != nil {
 		t.Fatal(err)
 	}

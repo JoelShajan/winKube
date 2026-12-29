@@ -1,6 +1,6 @@
 # Run multiple nodes on one Windows PC
 
-Use a local cluster to practise placement and maintenance. Kubernetes sees a separate Node for each worker identity. All nodes share one Windows process, one lab network and the same container engine. A failure of that process or PC affects the whole lab. Other computers cannot join this release.
+Use a local cluster to practise placement and maintenance. Kubernetes sees a separate Node for each worker identity. Local nodes share one Windows process, one network and one container engine. A failure of that process or PC affects all local nodes. For a separate worker process, see [experimental enrollment](worker-enrollment.md).
 
 ## Create two nodes
 
@@ -16,7 +16,7 @@ winkube --cluster lab resources
 
 Look for `winkube-local` and `winkube-local-2` in the Ready state. The first node keeps the original name. Additional nodes use sequential suffixes starting at `-2`. Select the count when you create a profile. The default is one. Use a separate profile for a different node count.
 
-The worker checks the count against the provider's available Pod slots, CPU and memory before issuing node credentials. Each node needs a positive share and at least one Pod slot. Larger groups increase startup and API work. Each node gets a share of the runtime capacity. With two nodes on a 12-CPU engine, each reports 6 CPUs. Profile limits apply to each share. Stopping one node leaves the other node's share unchanged.
+With two nodes on a 12-CPU Docker engine, each node reports six CPUs and 110 Pod slots by default. Adding nodes increases the slot count while CPU and memory remain shared. Each node needs a positive share and at least one slot. Stopping a node leaves the other node's share unchanged. See [scheduling limits](scheduling.md#set-limits).
 
 ```powershell
 winkube --cluster lab resources --node winkube-local-2 --json

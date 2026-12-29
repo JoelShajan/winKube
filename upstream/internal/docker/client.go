@@ -30,12 +30,20 @@ const (
 	restartKey = "io.winkube.attempt"
 )
 
+// Options carries the local scheduling reservation and the extra addresses
+// reserved for approved peers on the same network.
+type Options struct {
+	PIDLimit              int
+	LocalSlots, PeerSlots int64
+	LogMiB, LogFiles      int
+}
+
 type dockerRuntime struct {
 	runtimeDefault atomic.Bool
 	sharedOwner    string
 	sameHost       bool
 	guards         guardState
-	logMiB         int
+	options        Options
 	bridge         *bridge
 	cri.UnimplementedRuntimeServiceServer
 	cri.UnimplementedImageServiceServer
@@ -59,12 +67,12 @@ type dockerRuntime struct {
 // New creates a lab-scoped provider for the selected Docker context.
 // Only a local named pipe can serve ports on this Windows host. Never
 // fall back to a network endpoint. The caller must close the provider.
-func New(ctx context.Context, owner string, logMiB int) (*contract.Provider, error) {
+func New(ctx context.Context, owner string, options Options) (*contract.Provider, error) {
 	endpoint, err := Endpoint(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return NewJoined(endpoint, owner, "", logMiB, false)
+	return NewJoined(endpoint, owner, "", options, false)
 }
 
 // Endpoint resolves the selected local engine once. A joined worker saves
@@ -83,7 +91,10 @@ func Endpoint(ctx context.Context) (string, error) {
 
 // NewJoined separates workload ownership from network membership. Only
 // the coordinating host can manage the shared DNS and Service frontends.
-func NewJoined(endpoint, owner, shared string, logMiB int, sameHost bool) (*contract.Provider, error) {
+func NewJoined(endpoint, owner, shared string, options Options, sameHost bool) (*contract.Provider, error) {
+	if options.LocalSlots <= 0 || options.PeerSlots < 0 || options.LocalSlots > maxPoolSlots || options.PeerSlots > maxPoolSlots-options.LocalSlots {
+		return nil, errors.New("requested Pod slots exceed the available IPv4 pool")
+	}
 	pipe, err := runtimepipe.Path(endpoint)
 	if err != nil {
 		return nil, errors.New("select a local Docker named-pipe context")
@@ -94,10 +105,10 @@ func NewJoined(endpoint, owner, shared string, logMiB int, sameHost bool) (*cont
 		},
 		ResponseHeaderTimeout: 2 * time.Minute,
 	}
-	if logMiB < 1 || logMiB > 256 {
+	if options.LogMiB < 1 || options.LogMiB > 256 || options.LogFiles < 1 {
 		return nil, errors.New("log size out of range")
 	}
-	d := &dockerRuntime{sharedOwner: shared, sameHost: sameHost, logMiB: logMiB, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, messages: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
+	d := &dockerRuntime{sharedOwner: shared, sameHost: sameHost, options: options, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, messages: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
 	return contract.Local(d, d, d)
 }
 

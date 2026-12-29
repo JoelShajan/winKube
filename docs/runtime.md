@@ -18,6 +18,8 @@ Kubernetes API ← client-go → Windows worker
 
 The worker uses generated [CRI v1](https://kubernetes.io/docs/concepts/containers/cri/) clients for a subset of the protocol. The [contract package](../upstream/internal/contract/provider.go) connects the Docker services over an in-memory listener. The external client dials one or two local Windows pipes. No external gRPC port is open. The worker uses one sandbox per Pod UID. The provider supplies shared networking for Pods with multiple members.
 
+The provider reports scheduling capacity. Providers that support peer routing also report the active Pod address range. The worker verifies peer addresses against that range. Docker leaves the engine PID policy unchanged unless the user sets `--docker-pids-limit`. This limit applies to each workload container. An external runtime retains responsibility for its own PID policy and container log rotation. A provider must describe which scope and resource it enforces before exposing a portable limit.
+
 | Owner | Responsibilities |
 |---|---|
 | Rust launcher | Process supervision, cluster identity and startup checks |

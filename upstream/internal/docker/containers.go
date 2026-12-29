@@ -165,8 +165,13 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		return nil, err
 	}
 	labels := map[string]string{ownerKey: d.owner, podKey: uid, contract.Node: cfg.Labels[contract.Node], restartKey: fmt.Sprint(cfg.Metadata.Attempt), "io.kubernetes.container.name": cfg.Metadata.Name}
-	host := map[string]any{"CapDrop": []string{"NET_RAW", "NET_ADMIN"}, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 512,
-		"LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": fmt.Sprintf("%dm", d.logMiB), "max-file": "2"}}}
+	host := map[string]any{"CapDrop": []string{"NET_RAW", "NET_ADMIN"}, "SecurityOpt": []string{"no-new-privileges"},
+		"LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": fmt.Sprintf("%dm", d.options.LogMiB), "max-file": strconv.Itoa(d.options.LogFiles)}}}
+	// An omitted field preserves the engine policy. Never send an explicit
+	// unlimited value that could override the operator's default.
+	if d.options.PIDLimit > 0 {
+		host["PidsLimit"] = d.options.PIDLimit
+	}
 	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname}
 	if len(cfg.Command) > 0 {
 		body["Entrypoint"] = cfg.Command

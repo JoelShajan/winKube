@@ -13,7 +13,7 @@ import (
 
 // A zero ceiling uses all of the provider capacity. These are placement
 // budgets. They do not change the Windows supervisor's Job Object limits.
-type nodeBudget struct{ cpu, memory, pods uint }
+type nodeBudget struct{ cpu, memory, pods, podsPerCore uint }
 
 func quantities(cpu, memory, pods int64) v1.ResourceList {
 	return v1.ResourceList{
@@ -28,7 +28,7 @@ func (b nodeBudget) apply(c contract.Capacity) (v1.ResourceList, v1.ResourceList
 	if c.CPUMillis <= 0 || c.MemoryBytes <= 0 || c.MaxPods <= 0 || c.MaxPods > math.MaxInt32 {
 		return nil, nil, errors.New("invalid runtime capacity")
 	}
-	if b.cpu > math.MaxUint32 || b.memory > math.MaxUint32 || b.pods > math.MaxUint32 {
+	if b.cpu > math.MaxUint32 || b.memory > math.MaxUint32 || b.pods > math.MaxInt32 || b.podsPerCore > math.MaxInt32 {
 		return nil, nil, errors.New("invalid node budget")
 	}
 	ceiling := func(total int64, cap uint) int64 {
@@ -37,8 +37,21 @@ func (b nodeBudget) apply(c contract.Capacity) (v1.ResourceList, v1.ResourceList
 		}
 		return min(total, int64(cap))
 	}
+	cpu := ceiling(c.CPUMillis, b.cpu)
+	pods := ceiling(c.MaxPods, b.pods)
+	if b.podsPerCore != 0 {
+		// A local node can own a fraction of a core. Round down to whole
+		// Pod slots. Check the ceiling before multiplying to avoid overflow.
+		rate := int64(b.podsPerCore)
+		if cpu <= pods*1000/rate {
+			pods = cpu * rate / 1000
+		}
+		if pods == 0 {
+			return nil, nil, errors.New("pods-per-core leaves no Pod slots on this node")
+		}
+	}
 	return quantities(c.CPUMillis, c.MemoryBytes, c.MaxPods),
-		quantities(ceiling(c.CPUMillis, b.cpu), ceiling(c.MemoryBytes, b.memory<<20), ceiling(c.MaxPods, b.pods)), nil
+		quantities(cpu, ceiling(c.MemoryBytes, b.memory<<20), pods), nil
 }
 
 func (w *worker) nodeResources(ctx context.Context) (v1.ResourceList, v1.ResourceList, error) {
