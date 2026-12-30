@@ -19,6 +19,8 @@ import (
 type plan struct {
 	config  *cri.ContainerConfig
 	volumes map[string]contract.Volume
+	images  map[string]v1.Volume
+	paths   map[string]map[string]string
 	policy  v1.PullPolicy
 	auth    *cri.AuthConfig
 }
@@ -153,7 +155,10 @@ func validateContainer(c v1.Container, f contract.Features) error {
 	}
 
 	for _, m := range c.VolumeMounts {
-		if m.SubPath != "" || m.SubPathExpr != "" || m.RecursiveReadOnly != nil || m.MountPropagation != nil || !path.IsAbs(m.MountPath) || path.Clean(m.MountPath) != m.MountPath || m.MountPath == "/" {
+		if (m.SubPath != "" || m.SubPathExpr != "") && !f.SubPath {
+			return capability(false, "volume subpath")
+		}
+		if len(m.BindMountOptions) != 0 || m.RecursiveReadOnly != nil || m.MountPropagation != nil || !path.IsAbs(m.MountPath) || path.Clean(m.MountPath) != m.MountPath || m.MountPath == "/" {
 			return errors.New("unsupported volume mount")
 		}
 	}
@@ -165,15 +170,24 @@ func validateVolumes(s *v1.PodSpec, f contract.Features) error {
 		return capability(false, "registry credentials")
 	}
 	if psc := s.SecurityContext; psc != nil {
-		if psc.SupplementalGroupsPolicy != nil || psc.FSGroupChangePolicy != nil || psc.FSGroup != nil || len(psc.SupplementalGroups) > 0 || psc.SELinuxOptions != nil || psc.WindowsOptions != nil || len(psc.Sysctls) > 0 || psc.AppArmorProfile != nil {
+		if psc.FSGroup != nil && (!f.FileGroup || !contract.ValidLinuxID(psc.FSGroup)) {
+			return errors.New("unsupported volume group")
+		}
+		if psc.SELinuxOptions != nil {
+			return errors.New("SELinux labels are unsupported")
+		}
+		if psc.SupplementalGroupsPolicy != nil || psc.FSGroupChangePolicy != nil || len(psc.SupplementalGroups) > 0 || psc.WindowsOptions != nil || len(psc.Sysctls) > 0 || psc.AppArmorProfile != nil {
 			return errors.New("unsupported Pod security context")
 		}
 	}
 	for _, v := range s.Volumes {
 		switch {
-		case v.Projected != nil && strings.HasPrefix(v.Name, "kube-api-access-"):
+		case apiAccess(v):
 			continue
 		case v.PersistentVolumeClaim != nil:
+			if s.SecurityContext != nil && s.SecurityContext.FSGroup != nil {
+				return errors.New("persistent volume ownership changes unsupported")
+			}
 			if !f.PersistentVolumes {
 				return capability(false, "persistent volume")
 			}
@@ -181,18 +195,36 @@ func validateVolumes(s *v1.PodSpec, f contract.Features) error {
 			if !f.Volume {
 				return capability(false, "emptyDir")
 			}
+			if v.EmptyDir.Medium == v1.StorageMediumMemory && f.MemoryEmptyDir {
+				continue
+			}
 			if v.EmptyDir.Medium != "" || v.EmptyDir.SizeLimit != nil {
 				return errors.New("emptyDir medium and size limits are unsupported")
 			}
-		case v.ConfigMap != nil || v.Secret != nil:
-			if !f.Files {
-				return capability(false, "projected file")
+		case v.Image != nil:
+			if !f.ImageVolume {
+				return capability(false, "image volume")
 			}
-			if (v.ConfigMap != nil && len(v.ConfigMap.Items) > 0) || (v.Secret != nil && len(v.Secret.Items) > 0) {
-				return errors.New("volume item selection unsupported")
+			if _, _, _, err := contract.Image(v.Image.Reference); err != nil {
+				return errors.New("invalid volume image")
+			}
+			switch v.Image.PullPolicy {
+			case v1.PullAlways, v1.PullIfNotPresent, v1.PullNever:
+			default:
+				return errors.New("unsupported image volume pull policy")
+			}
+		case fileVolume(v):
+			if !f.Files || !f.LiveFiles {
+				return capability(false, "live file projection")
+			}
+			list, _, _ := sources(v)
+			for _, s := range list {
+				if s.ConfigMap == nil && s.Secret == nil && s.DownwardAPI == nil {
+					return errors.New("unsupported credential or trust projection")
+				}
 			}
 		default:
-			return errors.New("only emptyDir, persistent claim, ConfigMap and Secret volumes are supported")
+			return errors.New("unsupported volume source")
 		}
 	}
 	return nil
@@ -290,6 +322,9 @@ func securityContext(p *v1.Pod, c v1.Container, annotations map[string]string) (
 		sc.RunAsGroup = &cri.Int64Value{Value: *gid}
 	}
 
+	if group := groupFor(p); group != nil {
+		sc.SupplementalGroups = []int64{*group}
+	}
 	return sc, nil
 }
 
@@ -348,7 +383,11 @@ func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attem
 	if !w.backend.Capabilities().Resources {
 		cfg.Linux.Resources = nil
 	}
-	volumes, err := w.volumes(ctx, p, c)
+	paths, err := resolveSubPaths(c, env)
+	if err != nil {
+		return nil, err
+	}
+	volumes, err := w.volumes(ctx, p, c, paths)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errMount, err)
 	}
@@ -359,5 +398,11 @@ func (w *worker) translate(ctx context.Context, p *v1.Pod, c v1.Container, attem
 			return nil, err
 		}
 	}
-	return &plan{config: cfg, volumes: volumes, policy: c.ImagePullPolicy, auth: auth}, nil
+	images := map[string]v1.Volume{}
+	for _, v := range p.Spec.Volumes {
+		if v.Image != nil {
+			images[v.Name] = v
+		}
+	}
+	return &plan{config: cfg, images: images, paths: paths, volumes: volumes, policy: c.ImagePullPolicy, auth: auth}, nil
 }

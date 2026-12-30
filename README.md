@@ -86,6 +86,7 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 | Task | Guide |
 |---|---|
 | Run a web server and forward a port | [Workloads](docs/workloads.md) |
+| Update mounted configuration in a running Pod | [Volume projections](docs/volumes.md) |
 | Share files and keep data when a Pod restarts | [Pods and storage](docs/pods.md) |
 | Test enrollment with a separate worker process | [Worker enrollment](docs/worker-enrollment.md) |
 | Move workloads between local nodes | [Node lifecycle](docs/nodes.md) |

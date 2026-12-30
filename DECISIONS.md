@@ -324,3 +324,15 @@ Bind Service routing and Pod connections separately from CRI. The worker plans S
 The runtime owns sandbox attachment and release. Kubernetes [assigns CNI management to the container runtime](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/). A second attachment can duplicate address allocation and leave resources behind on failure. Use the runtime's CRI status and sandbox lifecycle. Keep Docker relay configuration inside the bridge adapter and its helper.
 
 Save the network identity for local cleanup. Existing sessions retain their original defaults. Reject an incompatible selection before replacing an active worker.
+
+## 052 · Publish mounted files by volume and container attempt
+
+Resolve Kubernetes sources in the worker. Pass a complete set of relative file paths, contents and permissions to the provider. Use the pinned [AtomicWriter](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/volume/util/atomic_writer.go) inside the Linux helper. One helper can stage multiple independent volumes before the container starts. A running attempt receives updates to its own read-only directories. An open file or subpath keeps its original binding.
+
+Use the [upstream one-minute sync frequency](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/apis/config/v1beta1/defaults.go) as the normal refresh interval and the I/O budget for a pass. A Pod update can trigger an earlier check. Skip unchanged snapshots. Cancel and join an outstanding refresh before retiring the attempt. The helper accepts data on stdin without a network connection. Only explicit file ownership changes require the CHOWN capability.
+
+Follow Kubernetes [emptyDir sizing and directory permissions](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/volume/emptydir/empty_dir.go) and the [read-only group permission mask](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/volume/volume_linux.go). A disconnected holder keeps the memory volume mounted across member restarts. Require [Docker Engine API v1.48](https://docs.docker.com/reference/api/engine/version-history/) for read-only image mounts. Keep other operations on the existing API.
+
+## 053 · Serialize volume attachment with reclamation
+
+Docker can create a named volume when a mount source disappears. Keep ownership verification and attachment within a shared volume lock. Reclamation requires exclusive access. Pass ownership labels to the staging mount. Never treat a name prefix alone as authorization to delete a volume. Persistent claims retain a separate reclamation path.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/network"
+	"github.com/JoelShajan/winKube/internal/projection"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
@@ -149,6 +150,16 @@ func exposedPorts(config *cri.PodSandboxConfig, image imageInfo) (map[string]any
 func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContainerRequest) (*cri.CreateContainerResponse, error) {
 	cfg := r.Config
 	uid := r.PodSandboxId
+	// Register rollback before taking the lease so it runs after unlock.
+	// The engine may otherwise recreate a removed source at attach time.
+	var message string
+	defer func() {
+		if message != "" {
+			d.discardMessage(uid, message)
+		}
+	}()
+	d.volumeGate.RLock()
+	defer d.volumeGate.RUnlock()
 	d.mu.Lock()
 	known := d.sandboxes[uid] != nil
 	sandbox := r.SandboxConfig
@@ -202,6 +213,16 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	}
 	if sc := cfg.GetLinux().GetSecurityContext(); sc != nil {
 		host["ReadonlyRootfs"] = sc.ReadonlyRootfs
+		var groups []string
+		for _, group := range sc.SupplementalGroups {
+			if !contract.ValidLinuxID(&group) {
+				return nil, errors.New("invalid supplemental group")
+			}
+			groups = append(groups, fmt.Sprint(group))
+		}
+		if len(groups) > 0 {
+			host["GroupAdd"] = groups
+		}
 		if sc.Privileged {
 			return nil, errors.New("privileged mode unsupported")
 		}
@@ -222,26 +243,49 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		}
 	}
 	var mounts []any
+	hasImage := false
 	for _, m := range cfg.Mounts {
+		if m.Image != nil {
+			if !d.imageVolumes.Load() || !m.Readonly || m.HostPath != "" || m.Image.Image == "" || (m.ImageSubPath != "" && !projection.ValidPath(m.ImageSubPath)) {
+				return nil, errors.New("invalid image volume")
+			}
+			image, err := d.inspectImage(ctx, m.Image.Image)
+			if err != nil || image.ID != m.Image.Image || image.Os != "linux" || image.Architecture != "amd64" {
+				return nil, errors.New("invalid volume image identity")
+			}
+			mount := map[string]any{"Type": "image", "Source": image.ID, "Target": m.ContainerPath, "ReadOnly": true}
+			if m.ImageSubPath != "" {
+				mount["ImageOptions"] = map[string]string{"Subpath": m.ImageSubPath}
+			}
+			mounts = append(mounts, mount)
+			hasImage = true
+			continue
+		}
 		if !d.allowedMount(uid, cfg.Metadata.Name, m.HostPath, m.Readonly) {
 			return nil, errors.New("only owned volumes are allowed")
 		}
-		mounts = append(mounts, volumeMount(m.HostPath, m.ContainerPath, m.Readonly))
+		if claim, ok := strings.CutPrefix(m.HostPath, "winkube-pvc-"+d.owner+"-"); ok {
+			if _, err := d.persistent(ctx, claim, false); err != nil {
+				return nil, err
+			}
+		}
+		mount := volumeMount(m.HostPath, m.ContainerPath, m.Readonly)
+		d.mu.Lock()
+		rel := d.subPaths[mountKey{uid, cfg.Metadata.Name, m.HostPath}][m.ContainerPath]
+		d.mu.Unlock()
+		if rel != "" {
+			mount["VolumeOptions"].(map[string]any)["Subpath"] = rel
+		}
+		mounts = append(mounts, mount)
 	}
-	message := ""
 	if dest := cfg.Annotations[contract.TerminationPath]; dest != "" {
 		name, mount, err := d.messageMount(ctx, uid, dest)
+		message = name
 		if err != nil {
 			return nil, err
 		}
-		message = name
 		labels[messageVolume] = name
 		mounts = append(mounts, mount)
-		defer func() {
-			if message != "" {
-				d.discardMessage(uid, message)
-			}
-		}()
 	}
 	host["Mounts"] = mounts
 	d.guards.Lock()
@@ -269,7 +313,19 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	body["HostConfig"] = host
 	var created struct{ ID string }
 	path := "/containers/create?name=" + url.QueryEscape("winkube-"+d.owner+"-"+uid+"-"+cfg.Metadata.Name)
-	if err = d.call(ctx, "POST", path, body, &created); err != nil {
+	if hasImage {
+		// POST /containers/create first supports type=image in Engine API
+		// v1.48. Keep the existing API on hosts without image volumes.
+		rc, e := d.sendVersion(ctx, "v1.48", "POST", path, body, nil)
+		if e != nil {
+			return nil, e
+		}
+		defer rc.Close()
+		err = json.NewDecoder(rc).Decode(&created)
+	} else {
+		err = d.call(ctx, "POST", path, body, &created)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if len(created.ID) != 64 {

@@ -126,6 +126,10 @@ The [storage controller](upstream/cmd/winkube-worker/storage.go) runs in the Win
 
 The Docker adapter checks the volume owner, driver and options. It mounts only storage prepared for the selected container. The provider uses separate names for writable scratch storage and each read-only projection. Pod deletion removes scratch data and projections. Storage reclamation requires a separate decision from the PV controller.
 
+The [worker](upstream/cmd/winkube-worker/projection.go) resolves ConfigMaps, Secrets and Downward API fields into relative paths, bytes, modes and optional user IDs. The [refresh loop](upstream/cmd/winkube-worker/refresh.go) serializes updates per container attempt and joins pending work before removal. A provider can batch initial writes. Each volume publishes its own generation.
+
+The Docker adapter mounts the new volumes in a disconnected helper. The helper invokes the pinned [Kubernetes atomic writer](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/volume/util/atomic_writer.go) inside the Linux engine. A directory lock serializes writes across worker restarts. The provider rebuilds ownership from container mounts and volume labels. It excludes deletion during helper attachment and termination message reads.
+
 ## Logging and events
 
 The [log handler](upstream/cmd/winkube-worker/logs.go) authenticates requests through the same API proxy as exec. Providers supply timestamped stdout and stderr fragments. The worker formats the response and enforces byte limits. The [history store](upstream/cmd/winkube-worker/history.go) saves one previous attempt as CRI records under the private lab directory. Archive keys include Pod UID, container name and the prior runtime ID. The provider never receives a host archive path.

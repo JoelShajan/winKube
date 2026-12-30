@@ -3,10 +3,14 @@ package docker
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"github.com/JoelShajan/winKube/internal/projection"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,17 +30,21 @@ type volumeInfo struct {
 }
 
 func (d *dockerRuntime) volume(ctx context.Context, name string, labels map[string]string, create bool) error {
+	return d.localVolume(ctx, name, labels, nil, create)
+}
+
+func (d *dockerRuntime) localVolume(ctx context.Context, name string, labels, options map[string]string, create bool) error {
 	var info volumeInfo
 	var err error
 	if create {
-		err = d.call(ctx, "POST", "/volumes/create", map[string]any{"Name": name, "Labels": labels, "Driver": "local"}, &info)
+		err = d.call(ctx, "POST", "/volumes/create", map[string]any{"Name": name, "Labels": labels, "Driver": "local", "DriverOpts": options}, &info)
 	} else {
 		err = d.call(ctx, "GET", "/volumes/"+url.PathEscape(name), nil, &info)
 	}
 	if err != nil {
 		return err
 	}
-	if info.Name != name || info.Driver != "local" || len(info.Options) > 0 {
+	if info.Name != name || info.Driver != "local" || !maps.Equal(info.Options, options) {
 		return errors.New("invalid local volume")
 	}
 	for k, v := range labels {
@@ -63,6 +71,8 @@ func (d *dockerRuntime) Provision(ctx context.Context, uid string) error {
 
 // Reclaim removes a volume only after checking its claim and lab identity.
 func (d *dockerRuntime) Reclaim(ctx context.Context, uid string) error {
+	d.volumeGate.Lock()
+	defer d.volumeGate.Unlock()
 	name, err := d.persistent(ctx, uid, false)
 	if err == nil {
 		err = d.call(ctx, "DELETE", "/volumes/"+url.PathEscape(name), nil, nil)
@@ -88,30 +98,63 @@ func (d *dockerRuntime) Prepare(ctx context.Context, uid, _ string, v contract.V
 	if !safeID.MatchString(uid) || !safeID.MatchString(v.Name) || !safeID.MatchString(v.Container) {
 		return "", errors.New("invalid volume identity")
 	}
+	if v.ReadOnly && v.ClaimUID == "" {
+		names, err := d.PrepareFiles(ctx, uid, []contract.Volume{v})
+		return names[v.Name], err
+	}
 	var name string
+	d.volumeGate.RLock()
+	defer d.volumeGate.RUnlock()
+	d.mu.Lock()
+	known := d.sandboxes[uid] != nil
+	d.mu.Unlock()
+	if !known {
+		return "", errors.New("missing volume sandbox")
+	}
 	var err error
+	for _, rel := range v.SubPaths {
+		if !projection.ValidPath(rel) {
+			return "", errors.New("invalid volume subpath")
+		}
+	}
 	if v.ClaimUID != "" {
 		name, err = d.persistent(ctx, v.ClaimUID, false)
 	} else {
 		kind, key := ephemeralID(v)
 		name = d.volumePrefix(uid) + key
 		labels := map[string]string{ownerKey: d.owner, podKey: uid, kindKey: kind}
-		if v.ReadOnly {
-			labels[projectionMember] = v.Container
+		var options map[string]string
+		if v.MemoryBytes > 0 {
+			if v.ReadOnly {
+				return "", errors.New("invalid memory volume")
+			}
+			options = map[string]string{"type": "tmpfs", "device": "tmpfs", "o": "size=" + strconv.FormatInt(v.MemoryBytes, 10) + ",nosuid,nodev"}
 		}
-		err = d.volume(ctx, name, labels, true)
-		if err == nil && v.ReadOnly {
-			_, err = d.project(ctx, name, labels, v)
-			if err != nil {
-				d.discardProjections([]mountKey{{uid, v.Container, name}})
+		if err = d.localVolume(ctx, name, labels, options, true); err != nil {
+			return "", err
+		}
+		if v.MemoryBytes > 0 {
+			if err := d.holdMemory(ctx, uid, name); err != nil {
+				return "", err
 			}
 		}
+		dirs := slices.Sorted(maps.Values(v.SubPaths))
+		payload, encodeErr := json.Marshal(dirs)
+		if encodeErr != nil {
+			return "", encodeErr
+		}
+		err = d.writeVolumes(ctx, uid, "directories", []volumeWrite{{name, labels, v, payload}})
 	}
 	if err != nil {
 		return "", err
 	}
 	d.mu.Lock()
-	d.mounts[mountKey{uid, v.Container, name}] = v.ReadOnly
+	k := mountKey{uid, v.Container, name}
+	d.mounts[k] = v.ReadOnly
+	if d.subPaths == nil {
+		d.subPaths = map[mountKey]map[string]string{}
+	}
+	d.subPaths[k] = maps.Clone(v.SubPaths)
 	d.mu.Unlock()
 	return name, nil
 }
@@ -141,6 +184,8 @@ func (d *dockerRuntime) DiscardPrepared(uid, member string, sources []string) {
 }
 
 func (d *dockerRuntime) discardProjections(keys []mountKey) {
+	d.volumeGate.Lock()
+	defer d.volumeGate.Unlock()
 	if len(keys) == 0 {
 		return
 	}
@@ -152,6 +197,8 @@ func (d *dockerRuntime) discardProjections(keys []mountKey) {
 		}
 		d.mu.Lock()
 		delete(d.mounts, k)
+		delete(d.subPaths, k)
+		delete(d.published, k.source)
 		d.mu.Unlock()
 		labels := map[string]string{ownerKey: d.owner, podKey: k.pod, kindKey: "projection", projectionMember: k.container}
 		if d.volume(ctx, k.source, labels, false) != nil {

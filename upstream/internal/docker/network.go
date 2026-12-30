@@ -25,6 +25,7 @@ import (
 
 const helperKey = "io.winkube.relay"
 const protocolKey = "io.winkube.relay-protocol"
+const writerKey = "io.winkube.volume-writer"
 const protocolVersion = "2"
 
 // The existing 10.128.0.0/9 profile space must also contain the Service
@@ -174,7 +175,7 @@ func (d *dockerRuntime) loadHelper(ctx context.Context) (string, error) {
 		if existing.Config.Labels[ownerKey] != d.owner {
 			return "", errors.New("network image name is already in use")
 		}
-		if existing.Config.Labels[protocolKey] != protocolVersion {
+		if existing.Config.Labels[protocolKey] != protocolVersion || existing.Config.Labels[writerKey] != "atomic" {
 			return "", errors.New("incompatible network helper image. Run winkube down before restarting this lab")
 		}
 		return existing.ID, nil
@@ -182,7 +183,7 @@ func (d *dockerRuntime) loadHelper(ctx context.Context) (string, error) {
 	if !errors.Is(err, errMissing) {
 		return "", err
 	}
-	q := url.Values{"fromSrc": {"-"}, "repo": {strings.TrimSuffix(d.imageName(), ":local")}, "tag": {"local"}, "platform": {"linux/amd64"}, "changes": {"LABEL " + ownerKey + "=" + d.owner + " " + protocolKey + "=" + protocolVersion}}
+	q := url.Values{"fromSrc": {"-"}, "repo": {strings.TrimSuffix(d.imageName(), ":local")}, "tag": {"local"}, "platform": {"linux/amd64"}, "changes": {"LABEL " + ownerKey + "=" + d.owner + " " + protocolKey + "=" + protocolVersion + " " + writerKey + "=atomic"}}
 	rc, err := d.send(ctx, "POST", "/images/create?"+q.Encode(), payload, map[string]string{"Content-Type": "application/x-tar"})
 	if err != nil {
 		return "", err
@@ -203,7 +204,7 @@ func (d *dockerRuntime) loadHelper(ctx context.Context) (string, error) {
 	if err := d.call(ctx, "GET", "/images/"+d.imageName()+"/json", nil, &existing); err != nil {
 		return "", err
 	}
-	if existing.Config.Labels[ownerKey] != d.owner || existing.Config.Labels[protocolKey] != protocolVersion {
+	if existing.Config.Labels[ownerKey] != d.owner || existing.Config.Labels[protocolKey] != protocolVersion || existing.Config.Labels[writerKey] != "atomic" {
 		return "", errors.New("invalid network helper identity")
 	}
 	return existing.ID, nil

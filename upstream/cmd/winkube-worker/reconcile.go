@@ -8,6 +8,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/JoelShajan/winKube/internal/contract"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -25,6 +26,7 @@ type podSlot struct {
 }
 
 type slot struct {
+	refresh                   volumeRefresh
 	box                       *sandboxRef
 	pending                   <-chan *failure
 	stopping, failedPostStart string
@@ -59,6 +61,9 @@ func (s *podSlot) drainStarts(cancel bool, deletion *meta.Time) bool {
 	pending := false
 	for _, member := range s.members {
 		member.health.reset()
+		if !member.refresh.drain() {
+			pending = true
+		}
 		if member.archive != nil {
 			select {
 			case <-member.archive:
@@ -104,6 +109,7 @@ func (w *worker) refreshSandbox(ctx context.Context, s *podSlot, box *cri.PodSan
 		box = nil
 	}
 	s.members = map[string]*slot{}
+	s.box.images = nil
 	s.box.id = box.GetId()
 	return !unready, nil
 }
@@ -241,7 +247,11 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 		if budget != nil && !finished(p) {
 			s.admitted = true
 		}
-		invalid := validate(p, w.features())
+		features := w.features()
+		if _, ok := w.backend.Extensions.(contract.ProjectionUpdater); !ok {
+			features.LiveFiles = false
+		}
+		invalid := validate(p, features)
 		if view.unsupportedPolicy[uid] {
 			invalid = capability(false, "NetworkPolicy")
 		}

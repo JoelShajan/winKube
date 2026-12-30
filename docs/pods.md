@@ -56,4 +56,5 @@ The provisioner records the claim identity and finalizer in Kubernetes before re
 - A normal shutdown keeps persistent data. Delete unwanted claims before resetting the cluster. A reset archives the database and can leave volumes in Docker. A new claim with the same name gets a new volume.
 - To keep the backing volume after claim deletion, set the bound PV's reclaim policy to `Retain` before deleting the claim. The PV enters `Released`. You must manage retained data yourself.
 - Use ordinary init containers. With `restartPolicy: Never`, a failed step fails the Pod. Other Pod policies retry failed steps. Use a regular container for a long-running companion. Restartable init containers and ephemeral debug containers are unsupported.
+- Use [file projections](volumes.md) for configuration and `emptyDir` for scratch space. A memory-backed `emptyDir` uses tmpfs in the Docker engine.
 - The local class supports new empty claims. Volume expansion, snapshots, raw block devices and host directory mounts are outside its scope.

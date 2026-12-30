@@ -38,7 +38,7 @@ func TestProviderGates(t *testing.T) {
 		"TCP support": func(p *v1.Pod) {
 			p.Spec.Containers[0].Ports = []v1.ContainerPort{{Protocol: v1.ProtocolTCP, ContainerPort: 6000}}
 		},
-		"only emptyDir": func(p *v1.Pod) {
+		"unsupported volume source": func(p *v1.Pod) {
 			p.Spec.Volumes = []v1.Volume{{VolumeSource: v1.VolumeSource{HostPath: &v1.HostPathVolumeSource{Path: "/tmp"}}}}
 		},
 		"emptyDir support": func(p *v1.Pod) {

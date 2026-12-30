@@ -76,6 +76,12 @@ Run `./scripts/test-scheduling.ps1 -Bin <extracted-folder>` on Windows with the 
 
 Run `./scripts/test-logging.ps1 -Bin <extracted-folder>` on Windows with the local Linux engine. Keep ports 18870–18872 free. The test checks output from a failed container and its replacement. It verifies byte limits, time filters, event delivery, log rotation and cleanup. A disposable Secret checks that diagnostics and API audit metadata exclude its value.
 
+## Projection checks
+
+Run `./scripts/test-projections.ps1 -Bin <extracted-folder>` with Docker Desktop in Linux mode. Use ports 18851–18853 and run this separately from the Pod and storage check. The script tests live replacement, a missing required key source, optional deletion, a pinned subpath and memory storage across worker recovery. It also checks for leftover volumes without ownership labels.
+
+The upstream compatibility runner accepts the groups `volumes` and `volumeModes`. Run one group at a time. Follow [the runner setup](#upstream-network-checks). The Linux-only image test constructs file paths on the test runner. Use a Linux runner to check Linux path handling separately. Record the runner OS with each result. Preserve SELinux requirements during testing.
+
 ## Pod and storage release check
 
 Run `./scripts/test-pods.ps1 -Bin <extracted-folder>` with a local Linux x64 Docker engine. Keep ports 18851–18853 free. The test runs [the shared storage example](docs/pods.md). It checks node and provisioner permissions, init order and retries, per-container streams, Pod loopback, read-only mounts and recovery. It deletes its own test claims and verifies both reclaim policies.

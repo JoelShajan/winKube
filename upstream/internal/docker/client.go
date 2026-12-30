@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"k8s.io/apimachinery/pkg/util/version"
 	"net"
 	"net/http"
 	"os"
@@ -42,6 +43,7 @@ type Options struct {
 
 type dockerRuntime struct {
 	runtimeDefault atomic.Bool
+	imageVolumes   atomic.Bool
 	sharedOwner    string
 	sameHost       bool
 	guards         guardState
@@ -49,6 +51,12 @@ type dockerRuntime struct {
 	bridge         *bridge
 	cri.UnimplementedRuntimeServiceServer
 	cri.UnimplementedImageServiceServer
+	// A transient helper must not recreate a volume between ownership
+	// verification and attachment. Removal waits for active readers.
+	volumeGate   sync.RWMutex
+	holderMu     sync.Mutex
+	published    map[string]projectedState
+	subPaths     map[mountKey]map[string]string
 	mu           sync.Mutex
 	pauseMu      sync.Mutex
 	pauses       map[string]string
@@ -143,6 +151,10 @@ func (d *dockerRuntime) request(ctx context.Context, method, path string, body a
 	return d.send(ctx, method, path, body, nil)
 }
 func (d *dockerRuntime) send(ctx context.Context, method, path string, body any, headers map[string]string) (io.ReadCloser, error) {
+	return d.sendVersion(ctx, "v1.47", method, path, body, headers)
+}
+
+func (d *dockerRuntime) sendVersion(ctx context.Context, api, method, path string, body any, headers map[string]string) (io.ReadCloser, error) {
 	var reader io.Reader
 	if input, ok := body.(io.Reader); ok {
 		reader = input
@@ -153,7 +165,7 @@ func (d *dockerRuntime) send(ctx context.Context, method, path string, body any,
 		}
 		reader = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://docker/v1.47"+path, reader)
+	req, err := http.NewRequestWithContext(ctx, method, "http://docker/"+api+path, reader)
 	if err != nil {
 		return nil, err
 	}
@@ -197,10 +209,13 @@ func (d *dockerRuntime) call(ctx context.Context, method, path string, body, res
 
 // Check verifies that the configured daemon runs Linux containers.
 func (d *dockerRuntime) Check(ctx context.Context) error {
-	var info struct{ Os string }
+	var info struct{ Os, ApiVersion string }
 	if err := d.call(ctx, "GET", "/version", nil, &info); err != nil {
 		return err
 	}
+	// Docker Engine API history, v1.48: POST /containers/create accepts image mounts.
+	api, err := version.ParseGeneric(info.ApiVersion)
+	d.imageVolumes.Store(err == nil && api.AtLeast(version.MustParseGeneric("1.48")))
 	if info.Os != "linux" {
 		return errors.New("switch Docker to Linux containers")
 	}
@@ -211,6 +226,7 @@ func (d *dockerRuntime) Check(ctx context.Context) error {
 func (d *dockerRuntime) Capabilities() contract.Features {
 	f := Features()
 	f.RuntimeDefaultSeccomp = d.runtimeDefault.Load()
+	f.ImageVolume = d.imageVolumes.Load()
 	if d.sharedOwner != "" {
 		f.PersistentVolumes = false
 		f.MultiNode = false
@@ -229,7 +245,7 @@ func CombinedFeatures() contract.Features {
 
 // Features describes the runtime, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{ImageVolume: true, LiveFiles: true, SubPath: true, FileGroup: true, MemoryEmptyDir: true, TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 
 // Version reports the adapter's CRI contract and Docker API version.

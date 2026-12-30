@@ -196,7 +196,7 @@ Local Docker workers provide environment variables for existing Services in the 
 
 Use `envFrom` for a whole ConfigMap or Secret. A key reference selects one value. Use a namespace-local `kubernetes.io/dockerconfigjson` Secret under `imagePullSecrets` for a private registry. The worker selects the matching registry host. Keep credentials out of manifests and use only test data.
 
-Mount a ConfigMap or Secret as a read-only directory. Each container attempt gets a fresh snapshot. Docker reclaims the old snapshot after it removes that attempt. Replace the Pod to refresh the files of a running container. File selection and `subPath` mounts are unsupported. The worker omits the automatically injected service account credential.
+Mount a ConfigMap or Secret as a read-only directory. The worker [refreshes mounted files](volumes.md) while the container runs. Use `items` to select keys and file paths. Environment variables and `subPath` mounts keep their initial values until the container restarts. The worker omits the automatically injected ServiceAccount credential.
 
 An ordinary disk-backed `emptyDir` survives a container restart within a running lab. Pod deletion and cluster shutdown remove the volume. Use a [local persistent volume claim](pods.md) to keep files across Pod replacements and lab restarts.
 

@@ -88,6 +88,14 @@ The optional features `MultiContainer`, `InitContainers` and `PersistentVolumes`
 
 Implement `contract.PersistentStorage` to support local claims. Scope each claim UID to the cluster. Make provisioning and reclamation safe to repeat. Return an opaque mount source from `Prepare`. Refuse a missing backing volume during mount. A read-only claim must stay read-only. Only reclaim persistent storage on an explicit controller request. Sandbox cleanup removes ephemeral data.
 
+### Mounted files
+
+Advertise `Files` and `LiveFiles` together for file projections. Implement [ProjectionUpdater](../upstream/internal/contract/provider.go) to replace a volume on the specified sandbox and container attempt. Reject stale identities. Keep the previous generation on a source read failure. An optional `ProjectionBatcher` can prepare several independent volumes for one attempt. Return one opaque source per volume and discard unpublished mounts on failure.
+
+The worker sends relative subpaths by container destination. Enable `SubPath` only when the provider can confine the mount to its volume. The provider must keep the original subpath binding during file updates. `MemoryEmptyDir` requires a shared memory filesystem that survives individual container exits. `FileGroup` adds the requested group to the container and applies group ownership to supported ephemeral volumes.
+
+For `ImageVolume`, the worker resolves the reference with the CRI image service and supplies the resolved ID in the read-only CRI mount. Image volumes have no Windows host path. Check the installed engine and its image store before using this feature.
+
 ## Network policies
 
 The worker translates Kubernetes policies to [provider-neutral rules](../upstream/internal/network/policy.go). Each selected Pod has separate ingress and egress directions. An isolated direction allows new connections only if a rule matches. Ports refer to the final destination. The Service plan includes permitted destinations for each original source IP.

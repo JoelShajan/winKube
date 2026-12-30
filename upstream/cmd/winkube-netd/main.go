@@ -19,8 +19,15 @@ import (
 
 var current atomic.Pointer[relayconfig.Config]
 var applyFilter func(network.Policy) error
+var volumeTask func(string) error
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "project" || os.Args[1] == "directories") {
+		if volumeTask == nil || volumeTask(os.Args[1]) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "policy" {
 		if applyFilter == nil {
 			log.Fatal("unsupported network filter")
