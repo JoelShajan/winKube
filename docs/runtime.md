@@ -32,6 +32,16 @@ The worker calls Version and Status, ImageStatus and PullImage, sandbox run/list
 
 The external client reads the assigned CRI log file and uses `ExecSync` for commands without stdin or a terminal. It reads `PodSandboxStatus` for the Pod IP. Interactive sessions and volume staging require runtime extensions. TCP forwarding requires a network dialer. The Kubernetes API proxy authenticates to the worker with a separate client certificate.
 
+## Control-plane connections
+
+The network binding supplies [ClusterDialer](../upstream/internal/network/binding.go) independently of CRI. Advertise `ClusterEgress` when the network provider can reach both Pod addresses and TCP Service listeners. A runtime IP alone does not establish this capability.
+
+The worker accepts destinations from a successfully applied network plan. A Pod connection carries a UID and the observed sandbox attachment. The provider must verify that the attempt still owns that address. For a Service, verify the listener and use the provider's normal Service routing. Honor connection cancellation and keep the path private to the lab.
+
+A provider with `PodDomain` must honor the computed `io.winkube.pod-domain` sandbox annotation. Use the same hosts entry for all containers that share a Pod network namespace.
+
+The Docker bridge uses HTTP/2 streams over a private Docker exec session. The helper does not listen for these connections on a network port. Other providers can implement the same interface with their own transport.
+
 ## Node capacity
 
 Implement `contract.CapacityProvider` and advertise `NodeCapacity` before registering a worker. Return positive CPU millicores, memory bytes and a Pod slot ceiling. Use the total pool available to this provider. The scheduler tracks assigned requests separately. Honor cancellation and return an error when the figures are unavailable.

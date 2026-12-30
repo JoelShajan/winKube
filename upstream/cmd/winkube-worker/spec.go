@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/network"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
@@ -63,6 +64,9 @@ func validate(p *v1.Pod, f contract.Features) error {
 	}
 	if s.HostNetwork || s.HostPID || s.HostIPC || s.ShareProcessNamespace != nil || s.RuntimeClassName != nil || s.HostUsers != nil {
 		return errors.New("host namespaces and custom runtimes are unsupported")
+	}
+	if s.Subdomain != "" && !f.PodDomain {
+		return capability(false, "Pod subdomain")
 	}
 	if s.DNSConfig != nil || s.DNSPolicy == v1.DNSNone {
 		return errors.New("custom DNS settings are unsupported")
@@ -240,6 +244,12 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 	}
 	if len(p.Spec.Containers) > 1 || len(p.Spec.InitContainers) > 0 || (len(p.Spec.Containers) == 1 && needsPodIP(p.Spec.Containers[0])) {
 		cfg.Annotations = map[string]string{contract.SharedSandbox: "true"}
+	}
+	if p.Spec.Subdomain != "" {
+		if cfg.Annotations == nil {
+			cfg.Annotations = map[string]string{}
+		}
+		cfg.Annotations[contract.PodDomain] = p.Spec.Subdomain + "." + p.Namespace + ".svc." + network.Domain
 	}
 	seen := map[int32]bool{}
 	add := func(n int32) {

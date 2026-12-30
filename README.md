@@ -93,6 +93,7 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 | Move workloads between local nodes | [Node lifecycle](docs/nodes.md) |
 | Find out why a Pod stays Pending | [Scheduling](docs/scheduling.md) |
 | Check network support and connect Pods | [Services and DNS](docs/networking.md) |
+| Reach a Pod or Service through the API server | [API proxy](docs/networking.md#use-the-api-proxy) |
 | Restrict communication between Pods | [NetworkPolicy](docs/network-policy.md) |
 | Scale a Deployment under load | [Metrics and autoscaling](docs/metrics.md) |
 | Inspect a failed container | [Logs and events](docs/logging.md) |

@@ -29,6 +29,26 @@ kubectl get endpointslices -l kubernetes.io/service-name=web
 
 Compare the Pod IPs with the EndpointSlice addresses. Run `kubectl scale deployment/web --replicas=3` and check them again. The ClusterIP remains stable. The endpoints can change.
 
+## Use the API proxy
+
+With the example above running, send a request through the API server. This uses your kubectl credentials. You do not need a published port.
+
+```powershell
+$pod = kubectl get pods -l app=web -o jsonpath='{.items[0].metadata.name}'
+kubectl get --raw "/api/v1/namespaces/default/pods/${pod}:80/proxy/"
+kubectl get --raw "/api/v1/namespaces/default/services/web:8081/proxy/"
+```
+
+Both requests should return the Nginx page. The first targets one Pod. The second uses a ready Service endpoint. Access requires permission for the corresponding `pods/proxy` or `services/proxy` subresource. Restrict these permissions to trusted clients.
+
+Check `ClusterEgress` in `winkube capabilities --engine docker`. With this feature, the API server can also call Service-backed admission webhooks and CRD conversion webhooks. For a webhook, use a serving certificate valid for `<service>.<namespace>.svc`. Set the CA bundle in its Kubernetes configuration. For an extension API server, check `kubectl get apiservices`.
+
+If a request fails, check Pod readiness and the Service's EndpointSlices. A new route becomes available after the worker applies the network plan. The Docker worker withholds direct proxy access to Pods with isolated ingress. It does not open a route to an arbitrary Windows address.
+
+## Pod hostnames
+
+Set `spec.hostname` and `spec.subdomain` to give a Pod a short name and a fully qualified name in its own hosts file. For example, `member` in subdomain `store` in namespace `default` has the name `member.store.default.svc.cluster.local`. Use a matching headless Service to publish the address for other Pods.
+
 ## Choose an address
 
 | From | Address | Use |

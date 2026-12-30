@@ -344,3 +344,21 @@ Use the upstream [token manager](https://github.com/kubernetes/kubernetes/blob/v
 Use the pinned [kubelet managers](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/kubelet.go) for trust bundles and Pod certificates. Match the kubelet trust cache size of twice the node's Pod capacity. Scope certificate requests to the assigned node. Leave approval and signing to the configured signer. Keep private keys out of the control plane.
 
 Require memory-backed storage for the full volume if it contains a token or a private key. A temporary helper keeps the Docker mount alive until startup. The disconnected writer needs CHOWN for explicit file ownership. It also needs DAC_OVERRIDE during refresh to compare existing owner-only files. These permissions apply only to the writer. A provider without this storage capability must report the unsupported mount.
+
+## 055 · Route API server cluster traffic through the network provider
+
+Use the [upstream cluster egress selector](https://github.com/kubernetes/kubernetes/blob/v1.37.4/cmd/kube-apiserver/app/server.go) with the [HTTP CONNECT transport](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/apiserver/pkg/server/egressselector/egress_selector.go). Configure it only when a worker is enabled. Use a separate client and server issuer on an OS-assigned loopback port. Retain the worker's header and idle deadlines. The same selector carries node and metrics connections. Allow only the registered listener addresses on that path. Configure the existing aggregation client as the sole trusted request-header identity for [extension API servers](https://kubernetes.io/docs/tasks/extend-kubernetes/configure-aggregation-layer/).
+
+The worker resolves Pod IPs and TCP Service ports against the last successfully applied network plan. Apply the existing worker inventory freshness rule to new connections. Refuse expired or ambiguous routes. Check the Pod UID, sandbox and instance again when the connection completes. Keep direct connections to ingress-isolated Pods out of this path. Service relays apply their external endpoint selection.
+
+Docker uses a private HTTP/2 session on the network helper's standard streams. A process for every connection competes with probes for the helper's process budget. Share one transport across requests and keep the existing bridge connection deadlines. Close its streams on helper replacement. Provider implementations may use another transport behind the same [network interface](upstream/internal/network/binding.go).
+
+## 056 · Publish Pod startup and hostnames consistently
+
+Follow [kubelet phase selection](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/kubelet_pods.go). A Pod with an application container waiting for its first start stays Pending. A previous termination distinguishes a restart from an initial start.
+
+Carry the [Pod subdomain](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-hostname-and-subdomain-fields) as sandbox metadata. The provider owns the hosts file. Docker sets the domain on the container that owns the network namespace. A plain CRI connection cannot express this extra field. Require the provider capability before starting the Pod.
+
+## 057 · Reconcile metrics registration on startup conflicts
+
+The APIService controller can update status while the supervisor changes the worker port. On HTTP 409, use the next readiness pass to fetch the current object and verify ownership again. Keep the existing startup deadline. Preserve the resource version on updates and both deletion preconditions. Skip an update when the registration already has the requested specification.

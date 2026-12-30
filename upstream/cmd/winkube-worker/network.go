@@ -22,6 +22,7 @@ import (
 )
 
 type networking struct {
+	egress    atomic.Pointer[clusterRoutes]
 	services  atomic.Pointer[v1.ServiceList]
 	policies  policyclient.NetworkPolicyInterface
 	revision  uint64
@@ -87,6 +88,7 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	}
 	// Only publish links for a successfully applied snapshot. Member starts
 	// run concurrently with the next network reconciliation.
+	w.network.egress.Store(newClusterRoutes(plan))
 	w.network.services.Store(svcs)
 	return nil
 }

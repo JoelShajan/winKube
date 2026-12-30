@@ -192,7 +192,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	if d.options.PIDLimit > 0 {
 		host["PidsLimit"] = d.options.PIDLimit
 	}
-	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname}
+	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname, "Domainname": sandbox.Annotations[contract.PodDomain]}
 	if len(cfg.Command) > 0 {
 		body["Entrypoint"] = cfg.Command
 		body["Cmd"] = []string{}
@@ -306,6 +306,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		host["NetworkMode"] = "container:" + id
 		host["IpcMode"] = "container:" + id
 		delete(body, "Hostname")
+		delete(body, "Domainname")
 		delete(body, "ExposedPorts")
 	} else {
 		d.networkSettings(sandbox, host)

@@ -97,9 +97,34 @@ func (g *workerGroup) observe(ctx context.Context) ([]nodeView, map[string]*v1.P
 	return views, all, nil
 }
 
+// Pick a stable representative for each shared sandbox. A map iteration
+// order change must not invalidate a dial in progress. Never combine
+// addresses or handles from conflicting sandbox observations.
+func networkMember(items members) *cri.Container {
+	var selected *cri.Container
+	for _, c := range items {
+		if c.State != cri.ContainerState_CONTAINER_RUNNING {
+			continue
+		}
+		if selected != nil {
+			if c.PodSandboxId != selected.PodSandboxId || c.Annotations[network.PodAddress] != selected.Annotations[network.PodAddress] {
+				return nil
+			}
+			if c.Id >= selected.Id {
+				continue
+			}
+		}
+		selected = c
+	}
+	return selected
+}
+
 func (g *workerGroup) reconcile(ctx context.Context) error {
 	views, pods, err := g.observe(ctx)
 	if err != nil {
+		if n := g.nodes[0].network; n != nil {
+			n.egress.Store(nil)
+		}
 		// A failed snapshot cannot authorize any previously cached stream.
 		for _, w := range g.nodes {
 			w.mu.Lock()
@@ -128,12 +153,9 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 			if p == nil || finished(p) || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
 				continue
 			}
-			for _, i := range items {
-				if i.State == cri.ContainerState_CONTAINER_RUNNING {
-					owned[uid] = i.Annotations[network.PodAddress]
-					attachments[uid] = network.Attachment{Node: p.Spec.NodeName, Sandbox: i.PodSandboxId, Instance: i.Id}
-					break
-				}
+			if i := networkMember(items); i != nil {
+				owned[uid] = i.Annotations[network.PodAddress]
+				attachments[uid] = network.Attachment{Node: p.Spec.NodeName, Sandbox: i.PodSandboxId, Instance: i.Id}
 			}
 		}
 	}
@@ -162,6 +184,9 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	}
 	if networkErr == nil {
 		networkErr = primary.syncNetwork(ctx, owned, pods, attachments)
+	}
+	if networkErr != nil && primary.network != nil {
+		primary.network.egress.Store(nil)
 	}
 	if primary.peer != nil && primary.sharedDNS != "" {
 		primary.publishMembers(views[0], owned, networkErr)

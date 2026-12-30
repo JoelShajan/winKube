@@ -69,6 +69,7 @@ try {
     $plan = $groups[$Group]
     # Use the existing smoke-test concurrency for focused Service checks.
     if ($Group -in 'volumes','volumeModes') { $plan.Workers = $groups.state.Workers }
+    if ($Group -in 'apiExtensions','apiProxy') { $plan.Workers = $groups.traffic.Workers }
     $plan.Workers ??= $groups.smoke.Workers
     $cases = @(& $e --list-tests | ForEach-Object {
         if ($_ -match '^\s+\S+\.go:\d+: (.*\[Conformance\].*)$') { $Matches[1].Trim() }

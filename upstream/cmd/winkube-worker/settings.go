@@ -17,6 +17,7 @@ type workerSettings struct {
 	count, probeConcurrency int
 	apiQPS, apiBurst        int
 	dockerPIDs              int
+	egressPort              uint
 	networkName             string
 	adjacentService         string
 }
@@ -28,6 +29,7 @@ func defaultSettings() workerSettings {
 func (s *workerSettings) flags(f *flag.FlagSet) {
 	f.IntVar(&s.logMiB, "log-mib", s.logMiB, "log retention per file in MiB")
 	f.IntVar(&s.logFiles, "log-files", s.logFiles, "container log files including the active file")
+	f.UintVar(&s.egressPort, "egress-port", 0, "supervisor-assigned cluster egress listener")
 	f.StringVar(&s.networkName, "network", "", "network provider (docker or runtime)")
 	f.StringVar(&s.adjacentService, "adjacent-service", "", "nearest profile name and Service address")
 	f.IntVar(&s.dockerPIDs, "docker-pids-limit", 0, "optional PID limit per Docker workload container")
@@ -40,6 +42,9 @@ func (s *workerSettings) flags(f *flag.FlagSet) {
 func (s workerSettings) validate() error {
 	if s.count < 1 || s.count >= 1<<24-1 {
 		return errors.New("worker count must be positive and fit the loopback address space")
+	}
+	if s.egressPort > math.MaxUint16 {
+		return errors.New("invalid egress port")
 	}
 	if s.dockerPIDs < 0 {
 		return errors.New("invalid Docker PID limit")

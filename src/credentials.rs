@@ -196,8 +196,8 @@ fn provisioner(pki: &Path) -> Result<()> {
     Ok(())
 }
 
-// The aggregator has its own issuer. Neither certificate grants access
-// to the Kubernetes API, worker streams or etcd.
+// The aggregation client is trusted to forward user identity. Its issuer
+// stays out of ordinary API client, worker stream and etcd trust bundles.
 fn metrics(pki: &Path) -> Result<()> {
     let dir = pki.join("metrics");
     if dir.is_dir() {
@@ -220,6 +220,30 @@ fn metrics(pki: &Path) -> Result<()> {
     Ok(())
 }
 
+// This trust root is private to the API server and the cluster egress listener.
+// A proxy client cannot use this certificate to authenticate to the API or a node.
+fn egress(pki: &Path) -> Result<()> {
+    let dir = pki.join("egress");
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let tmp = pki.join(format!("issuing-egress-{}", std::process::id()));
+    fs::create_dir(&tmp)?;
+    let ca = Authority::new(&tmp, "ca")?;
+    ca.issue(
+        "server",
+        subject("winkube-egress", &["127.0.0.1"])?,
+        &[Usage::ServerAuth],
+    )?;
+    ca.issue(
+        "client",
+        subject("winkube-egress-client", &[])?,
+        &[Usage::ClientAuth],
+    )?;
+    fs::rename(tmp, dir)?;
+    Ok(())
+}
+
 /// Each extra worker has a distinct node identity and serving key. Rebuild
 /// trust bundles from configured nodes without persisting a signing key.
 pub fn worker_group(pki: &Path, count: u32) -> Result<()> {
@@ -229,6 +253,7 @@ pub fn worker_group(pki: &Path, count: u32) -> Result<()> {
     );
     worker(pki)?;
     metrics(pki)?;
+    egress(pki)?;
     let mut clients = fs::read_to_string(pki.join("provisioner/clients.crt"))?;
     let mut servers = fs::read_to_string(pki.join("worker/ca.crt"))?;
     for index in 2..=count {
@@ -322,6 +347,28 @@ mod network_tests {
         super::worker_group(pki, 2)?;
         assert_eq!(key, fs::read(pki.join("worker-2/node.key"))?);
         assert!(!fs::read_to_string(pki.join("node-clients.crt"))?.contains(&ca));
+        Ok(())
+    }
+
+    #[test]
+    fn egress_ca_is_private_to_the_lab_connection() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let pki = temp.path();
+        super::generate(pki, crate::components::API)?;
+        assert!(!pki.join("egress").exists());
+        super::worker_group(pki, 1)?;
+        let ca = std::fs::read_to_string(pki.join("egress/ca.crt"))?;
+        assert!(!pki.join("egress/ca.key").exists());
+        for path in [
+            "node-clients.crt",
+            "node-servers.crt",
+            "ca.crt",
+            "metrics/ca.crt",
+        ] {
+            assert!(!std::fs::read_to_string(pki.join(path))?.contains(&ca));
+        }
+        super::worker_group(pki, 1)?;
+        assert_eq!(ca, std::fs::read_to_string(pki.join("egress/ca.crt"))?);
         Ok(())
     }
 

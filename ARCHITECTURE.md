@@ -167,6 +167,28 @@ The Docker provider imports the packaged [network helper](upstream/cmd/winkube-n
 
 Application ports stay unpublished. Port forwarding and probes enter the bridge through a Docker exec stream in the network helper. This prevents Docker's host publication rules from exposing Pod ports to other bridge networks. The bridge is intended for trusted local workloads. The worker enforces [NetworkPolicy](docs/network-policy.md) for supported traffic.
 
+## Control-plane connections
+
+When a worker is enabled, the [supervisor](src/supervisor.rs) reserves a loopback port before starting the API server. It supplies the upstream [egress selector](src/egress.yaml) with a path for cluster traffic. The worker binds that port when it starts. The API server and the [worker listener](upstream/cmd/winkube-worker/egress.go) authenticate each other with certificates from a separate lab issuer. The control plane can still start alone.
+
+```text
+kube-apiserver
+    │  cluster selector, HTTP CONNECT over mutual TLS
+    ▼
+Windows worker
+    ├── registered node listeners and local metrics
+    └── verified Pod and Service routes
+                │  ClusterDialer
+                ▼
+        Network provider
+                ├── current Pod attachment
+                └── Service listener
+```
+
+The [route table](upstream/cmd/winkube-worker/cluster_routes.go) changes after network publication. The worker withdraws it on inventory or network failure. A second lookup checks the destination after the dial completes. The provider carries the original connection, including the webhook TLS handshake. No provider needs a Kubernetes administrator credential.
+
+The Docker implementation uses a private HTTP/2 session over the existing network helper's standard streams. It reuses the session across requests and replaces it when the helper changes. The API server publishes the aggregation client CA and allowed name in the standard extension authentication ConfigMap. Extension servers can authenticate forwarded identity separately from workload and node credentials.
+
 ## Network isolation
 
 The worker reads NetworkPolicies and namespace labels with the coordinator identity. It compiles selectors and ports to a [runtime-neutral policy](upstream/internal/network/policy.go) for each selected Pod UID. The worker sends the plan before launching new containers. Failed discovery suspends new starts. Cleanup can continue.

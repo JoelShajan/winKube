@@ -73,7 +73,7 @@ try {
     }
     $caps=Invoke-Lab capabilities --engine cri | ConvertFrom-Json
     $f=$caps.features
-    if($caps.network -ne 'runtime' -or $caps.runtime -ne 'pipe-lab' -or !$f.CRILogFiles -or !$f.ResourceMetrics -or !$f.Exec -or $f.TCP -or $f.InteractiveExec -or $f.Volume -or $f.IdentityFiles -or $f.Services -or $f.NetworkPolicy -or $f.MultiNode){throw 'Wrong capabilities'}
+    if($caps.network -ne 'runtime' -or $caps.runtime -ne 'pipe-lab' -or !$f.CRILogFiles -or !$f.ResourceMetrics -or !$f.Exec -or $f.TCP -or $f.InteractiveExec -or $f.Volume -or $f.IdentityFiles -or $f.ClusterEgress -or $f.Services -or $f.NetworkPolicy -or $f.MultiNode){throw 'Wrong capabilities'}
     Invoke-Lab up --engine cri
     if(Invoke-Kube get storageclass winkube-local --ignore-not-found -o name){throw 'Unexpected local provisioner'}
     $node=(Invoke-Kube get node winkube-local -o json | ConvertFrom-Json).status

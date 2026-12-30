@@ -25,12 +25,16 @@ const Node = "io.winkube.node"
 // PodUID identifies one Pod lifetime, even when a name is reused.
 const PodUID = "io.kubernetes.pod.uid"
 
+// PodDomain carries the Kubernetes DNS suffix for a sandbox hosts entry.
+const PodDomain = "io.winkube.pod-domain"
+
 // SharedSandbox requests a namespace that survives individual member exits.
 const SharedSandbox = "io.winkube.shared-sandbox"
 
 // Features describes operations available to the worker. A zero value leaves
 // all optional operations disabled. Check support before starting a Pod.
 type Features struct {
+	ClusterEgress, PodDomain                                           bool
 	IdentityFiles                                                      bool
 	LiveFiles, SubPath, FileGroup, MemoryEmptyDir, ImageVolume         bool
 	TerminationFile                                                    bool
