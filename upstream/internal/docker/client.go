@@ -35,6 +35,7 @@ const (
 type Options struct {
 	PIDLimit              int
 	LocalSlots, PeerSlots int64
+	fixedIPs              []string
 	LogMiB, LogFiles      int
 }
 
@@ -47,11 +48,12 @@ type dockerRuntime struct {
 	bridge         *bridge
 	cri.UnimplementedRuntimeServiceServer
 	cri.UnimplementedImageServiceServer
-	mu        sync.Mutex
-	pauseMu   sync.Mutex
-	pauses    map[string]string
-	mounts    map[mountKey]bool
-	sandboxes map[string]*cri.PodSandboxConfig
+	mu           sync.Mutex
+	pauseMu      sync.Mutex
+	pauses       map[string]string
+	fixedHolders map[string]string // IP to verified namespace holder ID, protected by pauseMu
+	mounts       map[mountKey]bool
+	sandboxes    map[string]*cri.PodSandboxConfig
 	// Only container IDs discovered through the ownership filter or
 	// returned by a successful CreateContainer can be addressed.
 	owned       map[string]string
@@ -144,6 +146,10 @@ func (d *dockerRuntime) send(ctx context.Context, method, path string, body any,
 	}
 	if resp.StatusCode/100 != 2 {
 		defer resp.Body.Close()
+		// Docker returns 304 when the container has already stopped.
+		if resp.StatusCode == http.StatusNotModified && method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/stop") {
+			return http.NoBody, nil
+		}
 		if resp.StatusCode == 404 {
 			return nil, errMissing
 		}

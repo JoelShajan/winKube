@@ -174,6 +174,11 @@ impl Lab {
         if let Some(limit) = self.profile.probe_concurrency {
             args.push(format!("--probe-concurrency={limit}"));
         }
+        if engine == Backend::Docker
+            && let Some((name, address)) = crate::profile::nearest_service(&self.dir)?
+        {
+            args.push(format!("--adjacent-service={name}={address}"));
+        }
         if engine == Backend::Cri {
             ensure!(
                 self.profile.node.count() == 1,

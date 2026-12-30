@@ -34,7 +34,9 @@ For a portable installation, extract the ZIP. Keep all executables and the exten
 4. Stop any enrolled workers before the control plane. Use the previous build to finish cleanup. Older workers do not record the endpoint needed for offline cleanup.
 5. Stop the old lab with `winkube --cluster default down`. Stop any other running labs before installing the new version.
 
-Version 0.9.9 keeps existing Service addresses and saved log sizes. Each Docker node defaults to 110 Pod slots. A larger bridge may overlap another network. Stop the cluster before changing [scheduling limits](scheduling.md#set-limits). Before a rollback to v0.9.8, remove the new `[worker]` section and `pods_per_core` key from all profiles that use them. The older CLI rejects unknown settings when it lists profiles.
+Upgrades preserve Service addresses and saved log sizes. Each Docker node defaults to 110 Pod slots. Starting with v0.9.10, winKube checks the [Pod address pool](networking.md#pod-address-pools) against other profiles before it starts the control plane. If the request cannot fit, stop the cluster before changing [scheduling limits](scheduling.md#set-limits). Set `max_pods` under `[node]` in `cluster.toml` to the reported limit or lower.
+
+Before a rollback to v0.9.8, remove the `[worker]` section and `pods_per_core` key from all profiles that use them. The older CLI rejects unknown settings when it lists profiles.
 
 Clusters created with v0.6.0 retain their original Service range and fixed Pod pool. Start only one of those clusters with Docker at a time. Create a new profile for larger pools or concurrent networked clusters.
 

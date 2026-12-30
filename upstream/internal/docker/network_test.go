@@ -42,6 +42,39 @@ func TestPoolGrowthKeepsServiceAndHelperAddresses(t *testing.T) {
 	}
 }
 
+func TestAdjacentProfileCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		other string
+		want  int64
+	}{
+		{"10.132.210.0", 127},
+		{"10.132.214.0", 511},
+		{"10.132.216.0", 1023},
+		{"10.255.254.0", maxPoolSlots >> 1},
+	} {
+		left := netip.MustParseAddr("10.132.208.0")
+		right := netip.MustParseAddr(tc.other)
+		for _, pair := range [][2]netip.Addr{{left, right}, {right, left}} {
+			cidr := netip.PrefixFrom(pair[0], 24).String()
+			got, err := automaticCapacity(cidr, pair[1])
+			if err != nil || got != tc.want {
+				t.Fatal(tc, got, err)
+			}
+			subnet, _, _, _, err := layout(cidr, got)
+			if err != nil || netip.MustParsePrefix(subnet).Contains(pair[1]) {
+				t.Fatal("overlap", subnet, err)
+			}
+			larger, _, _, _, err := layout(cidr, got+1)
+			if err == nil && !netip.MustParsePrefix(larger).Contains(pair[1]) {
+				t.Fatal("unused space", larger)
+			}
+		}
+	}
+	if _, err := automaticCapacity("10.132.208.0/24", netip.MustParseAddr("10.132.208.0")); err == nil {
+		t.Fatal("duplicate slot accepted")
+	}
+}
+
 func TestBridgeLayout(t *testing.T) {
 	subnet, gateway, pool, dns, err := layout("10.146.64.0/24", 110)
 	if err != nil || subnet != "10.146.64.0/23" || gateway != "10.146.65.1" || dns != "10.146.65.2" || pool != "10.146.65.128/25" {

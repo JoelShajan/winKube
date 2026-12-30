@@ -52,16 +52,46 @@ func (w *worker) admission(pods map[string]*v1.Pod, live map[string]members, all
 	return rejected
 }
 
+// The last API snapshot can predate a shutdown. Retain observed exit
+// details, but do not infer an exit code for a missing container.
+func failedPod(p *v1.Pod, reason, message string) *v1.Pod {
+	terminal := p.DeepCopy()
+	s := &terminal.Status
+	s.Phase, s.ObservedGeneration = v1.PodFailed, p.Generation
+	s.Reason, s.Message = reason, message
+	s.PodIP, s.PodIPs = "", nil
+	s.HostIP, s.HostIPs = "", nil
+	for i := range s.Conditions {
+		c := &s.Conditions[i]
+		switch c.Type {
+		case v1.PodReady, v1.ContainersReady, v1.PodReadyToStartContainers:
+			if c.Status != v1.ConditionFalse {
+				c.LastTransitionTime = meta.Now()
+			}
+			c.Status, c.Reason, c.Message = v1.ConditionFalse, "PodFailed", ""
+			c.ObservedGeneration = p.Generation
+		}
+	}
+	for _, group := range [][]v1.ContainerStatus{s.InitContainerStatuses, s.ContainerStatuses, s.EphemeralContainerStatuses} {
+		for i := range group {
+			c := &group[i]
+			c.Ready, c.Started = false, nil
+			if c.State.Terminated == nil {
+				c.ContainerID = ""
+				c.State = v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: reason, Message: message}}
+			}
+		}
+	}
+	return terminal
+}
+
 // Fail an overcommitted binding so the owning controller can create a replacement.
 // The worker cannot move a bound Pod to another node.
 func (w *worker) rejectPlacement(ctx context.Context, p *v1.Pod, k v1.ResourceName) error {
 	reason := "OutOf" + string(k)
 	message := "Insufficient " + string(k) + " on the assigned node"
-	p.Status.Phase = v1.PodFailed
-	p.Status.ObservedGeneration = p.Generation
-	p.Status.Reason = reason
-	p.Status.Message = message
-	if _, err := w.client.Pods(p.Namespace).UpdateStatus(ctx, p, meta.UpdateOptions{}); err != nil {
+	terminal := failedPod(p, reason, message)
+	if _, err := w.client.Pods(p.Namespace).UpdateStatus(ctx, terminal, meta.UpdateOptions{}); err != nil {
 		return err
 	}
 	w.event(p, v1.Container{}, 0, v1.EventTypeWarning, "FailedAdmission", message)

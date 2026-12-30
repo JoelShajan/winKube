@@ -42,6 +42,7 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 	}
 	addresses := map[string]string{}
 	pauses := map[string]string{}
+	fixed := map[string]string{}
 	for _, row := range rows {
 		uid := row.Labels[pauseKey]
 		if uid == "" || row.Labels[podKey] != "" || row.Labels[ownerKey] != d.owner || !safeID.MatchString(uid) || len(row.ID) != 64 || len(row.Names) == 0 || row.Names[0] != "/"+d.pauseName(uid) {
@@ -55,6 +56,13 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 				return nil, err
 			}
 		}
+		if ip := row.Labels[fixedAddressKey]; ip != "" {
+			actual := row.NetworkSettings.Networks[d.netName()].IPAddress
+			if fixed[ip] != "" || (actual != "" && actual != ip) {
+				return nil, errors.New("inconsistent sandbox address reservation")
+			}
+			fixed[ip] = row.ID
+		}
 		pauses[uid] = row.ID
 		addresses[uid] = row.NetworkSettings.Networks[d.netName()].IPAddress
 		d.mu.Lock()
@@ -64,6 +72,7 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 		d.mu.Unlock()
 	}
 	d.pauses = pauses
+	d.fixedHolders = fixed
 	res := &cri.ListContainersResponse{}
 	for _, c := range rows {
 		uid := c.Labels[podKey]
@@ -240,7 +249,7 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	if d.bridge == nil {
 		return nil, errors.New("Pod network not initialized")
 	} else if sandbox.Annotations[contract.SharedSandbox] == "true" || d.guards.desired[uid].Isolated() || d.pauseID(uid) != "" {
-		if err := d.ensurePause(ctx, uid, sandbox); err != nil {
+		if err := d.ensurePause(ctx, uid, sandbox, true); err != nil {
 			return nil, err
 		}
 		id := d.pauseID(uid)

@@ -124,7 +124,7 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	owned, targets := map[string]string{}, map[string]string{}
 	for _, view := range views {
 		for uid, items := range view.live {
-			if p := pods[uid]; p == nil || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
+			if p := pods[uid]; p == nil || finished(p) || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
 				continue
 			}
 			for _, i := range items {
@@ -162,6 +162,14 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	var failures []error
 	if networkErr != nil {
 		failures = append(failures, networkErr)
+	}
+	// Withdraw routes to the old addresses before releasing them for reuse.
+	if networkErr == nil {
+		for i, w := range g.nodes {
+			if err := w.stopCompleted(ctx, &views[i]); err != nil {
+				failures = append(failures, err)
+			}
+		}
 	}
 	for i, w := range g.nodes {
 		if err := w.reconcile(ctx, &views[i], g.claims, networkErr == nil); err != nil {

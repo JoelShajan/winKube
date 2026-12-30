@@ -24,13 +24,17 @@ func (d *dockerRuntime) networkSettings(sandbox *cri.PodSandboxConfig, host map[
 
 // Serialize first creation across concurrent container starts. Discovery
 // uses the same lock so it cannot adopt a partially initialized sandbox.
-func (d *dockerRuntime) ensurePause(ctx context.Context, uid string, cfg *cri.PodSandboxConfig) error {
+func (d *dockerRuntime) ensurePause(ctx context.Context, uid string, cfg *cri.PodSandboxConfig, required bool) error {
 	d.pauseMu.Lock()
 	defer d.pauseMu.Unlock()
 	if d.bridge == nil {
 		return errors.New("Pod network not initialized")
 	}
 	if d.pauses[uid] != "" {
+		return nil
+	}
+	ip := d.freeAddress()
+	if ip == "" && !required {
 		return nil
 	}
 	ports, err := exposedPorts(cfg, imageInfo{})
@@ -41,6 +45,10 @@ func (d *dockerRuntime) ensurePause(ctx context.Context, uid string, cfg *cri.Po
 	d.networkSettings(cfg, host)
 	body := map[string]any{"Image": d.bridge.image, "Cmd": []string{"/netd", "pause"}, "User": "65534:65534",
 		"Labels": map[string]string{ownerKey: d.owner, pauseKey: uid, contract.Node: cfg.Labels[contract.Node]}, "Hostname": cfg.Hostname, "ExposedPorts": ports, "HostConfig": host}
+	if ip != "" {
+		body["Labels"].(map[string]string)[fixedAddressKey] = ip
+		body["NetworkingConfig"] = map[string]any{"EndpointsConfig": map[string]any{d.netName(): map[string]any{"IPAMConfig": map[string]string{"IPv4Address": ip}}}}
+	}
 	var created struct{ ID string }
 	if err := d.call(ctx, "POST", "/containers/create?name="+url.QueryEscape(d.pauseName(uid)), body, &created); err != nil {
 		return err
@@ -51,6 +59,12 @@ func (d *dockerRuntime) ensurePause(ctx context.Context, uid string, cfg *cri.Po
 	if err := d.call(ctx, "POST", "/containers/"+created.ID+"/start", nil, nil); err != nil {
 		_ = d.removeHelper(ctx, helper{ID: created.ID})
 		return err
+	}
+	if ip != "" {
+		if d.fixedHolders == nil {
+			d.fixedHolders = map[string]string{}
+		}
+		d.fixedHolders[ip] = created.ID
 	}
 	d.pauses[uid] = created.ID
 	return nil
@@ -67,6 +81,11 @@ func (d *dockerRuntime) removePause(ctx context.Context, uid string) error {
 	if id := d.pauses[uid]; id != "" {
 		if err := d.removeHelper(ctx, helper{ID: id}); err != nil {
 			return err
+		}
+		for ip, holder := range d.fixedHolders {
+			if holder == id {
+				delete(d.fixedHolders, ip)
+			}
 		}
 		delete(d.pauses, uid)
 	}
