@@ -20,6 +20,25 @@ import (
 	"k8s.io/utils/ptr"
 )
 
+func TestPodDomainOnSharedSandbox(t *testing.T) {
+	p := sample()
+	p.Spec.Hostname = "member"
+	p.Spec.Subdomain = "store"
+	p.Spec.Containers = append(p.Spec.Containers, v1.Container{Name: "side", Image: "example.invalid/side"})
+	f := contract.Features{MultiContainer: true}
+	if validate(p, f) == nil {
+		t.Fatal("provider silently ignored the Pod domain")
+	}
+	f.PodDomain = true
+	if err := validate(p, f); err != nil {
+		t.Fatal(err)
+	}
+	sb := sandbox(p)
+	if sb.Hostname != "member" || sb.Annotations[contract.PodDomain] != "store.lab.svc.cluster.local" || sb.Annotations[contract.SharedSandbox] != "true" {
+		t.Fatal("incorrect sandbox identity")
+	}
+}
+
 func TestNetworkPairSelection(t *testing.T) {
 	for engine, name := range map[string]string{"docker": "docker", "cri": "runtime"} {
 		for _, requested := range []string{"", "docker", "runtime", "other"} {

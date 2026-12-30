@@ -21,6 +21,11 @@ import (
 	utilexec "k8s.io/utils/exec"
 )
 
+const (
+	workerHeaderTimeout = 10 * time.Second
+	workerIdleTimeout   = 90 * time.Second
+)
+
 // Require the API proxy identity on every worker connection. The API server
 // has already authorized the initiating user for the requested subresource.
 func (w *worker) server() (*http.Server, error) {
@@ -56,7 +61,7 @@ func (w *worker) server() (*http.Server, error) {
 	mux.HandleFunc("GET /containerLogs/{namespace}/{pod}/{container}", w.logs)
 	mux.HandleFunc("/portForward/{namespace}/{pod}", w.forward)
 	mux.HandleFunc("/exec/{namespace}/{pod}/{container}", w.exec)
-	return &http.Server{Handler: mux, TLSConfig: cfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}, nil
+	return &http.Server{Handler: mux, TLSConfig: cfg, ReadHeaderTimeout: workerHeaderTimeout, IdleTimeout: workerIdleTimeout}, nil
 }
 
 // Replace one Pod's routes together. These are hints only. A failed status

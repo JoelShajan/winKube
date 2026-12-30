@@ -31,6 +31,7 @@ func selectNetwork(engine, requested string) (string, error) {
 // Derive cluster features from the bound network. A runtime reporting a
 // Pod IP does not imply that a worker can route a Service or dial a Pod.
 func effectiveFeatures(runtime contract.Features, binding network.Binding) contract.Features {
+	runtime.ClusterEgress = binding.Cluster != nil && binding.Plane != nil
 	runtime.TCP = binding.Connections != nil
 	runtime.Services = binding.Plane != nil
 	runtime.DNS = binding.Plane != nil

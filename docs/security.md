@@ -27,8 +27,10 @@ The review covered the new Pod lifecycle, API permissions and storage boundary. 
 | Node identity | The API uses [Node authorization and NodeRestriction](https://kubernetes.io/docs/reference/access-authn-authz/node/). The node cannot create or delete PVs. | API flag test and live authorization checks |
 | Storage identity | A separate client can list claims, read the local class and manage PVs. It has no Secret or RBAC write permissions. | Binding tests and live authorization checks |
 | Pod privileges | The worker validates every member before startup. Docker applies no-new-privileges and drops NET_RAW. The namespace holder runs as a non-root user with all capabilities dropped. | Worker tests, rejected Pods and Docker inspection |
-| File projections | Every read-only snapshot has a fresh provider name. An emptyDir cannot select a Secret volume by name. | Adapter identity and mount tests |
-| Volume lifecycle | The worker checks the claim namespace and UID against the bound PV. The provider accepts only owned local volumes without driver options. | Binding tests, failed write, replacement, Delete and Retain checks |
+| File projections | Each container attempt gets a private read-only projection. The writer receives data over stdin. It has no network or host bind mount. | Adapter identity and mount tests |
+| Volume lifecycle | The worker checks the claim namespace and UID against the bound PV. The provider checks the owner and local driver. Disk volumes require empty driver options. A memory volume must match the generated tmpfs options. | Binding tests, failed write, replacement, Delete and Retain checks |
+| API server connections | The worker authenticates the cluster egress client with a separate issuer. It accepts only registered listeners or verified cluster routes. | [Route tests](../upstream/cmd/winkube-worker/egress_test.go) |
+| Workload identity | The API binds tokens to a Pod UID. Docker uses read-only memory-backed mounts for tokens and private keys. A user with engine access can read these files. | [Identity checks](../scripts/test-identity.ps1) |
 | Registry credentials | The worker selects credentials for each image and respects repository path boundaries. | Registry and path selection tests |
 | Installation | Setup keeps the ZIP open for reading from checksum verification through extraction. | Offline upgrade, rollback and removal test |
 
@@ -75,8 +77,9 @@ The API server authorizes reads of `pods` and `nodes` in `metrics.k8s.io`. The m
 
 ## Protect data
 
-- Keep administrator keys and runtime sockets out of Pods. The worker omits automatically projected service account tokens.
-- Use test credentials. The local database and mounted files can contain plaintext values. A Secret projection is a snapshot. Replace the Pod when you rotate a Secret.
+- Restrict access to `pods/proxy` and `services/proxy`. Protect the aggregation client key in `pki/metrics`. The API server trusts that client to forward user identities.
+- Keep administrator keys and runtime sockets out of Pods. Give each [ServiceAccount](identity.md) only the permissions its workload needs. Disable automatic token mounting when the Pod does not need API access.
+- Use test credentials. The local database and mounted files can contain plaintext values. A mounted Secret can change while the Pod runs. Reopen the file to read the new value. Restart the workload if it consumes the Secret through an environment variable or `subPath`. A failed refresh retains the last published contents.
 - Check the [storage lifecycle](pods.md#storage-limits) before deleting claims or resetting a lab. Back up application data separately.
 - Application logs can contain secrets. Treat the private `pod-logs` directory and optional `audit.log` as sensitive. Review [diagnostics and retention](logging.md) before sharing a report.
 - Verify downloads against the release checksums. The Windows preview packages are unsigned.

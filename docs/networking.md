@@ -29,6 +29,26 @@ kubectl get endpointslices -l kubernetes.io/service-name=web
 
 Compare the Pod IPs with the EndpointSlice addresses. Run `kubectl scale deployment/web --replicas=3` and check them again. The ClusterIP remains stable. The endpoints can change.
 
+## Use the API proxy
+
+With the example above running, send a request through the API server. This uses your kubectl credentials. You do not need a published port.
+
+```powershell
+$pod = kubectl get pods -l app=web -o jsonpath='{.items[0].metadata.name}'
+kubectl get --raw "/api/v1/namespaces/default/pods/${pod}:80/proxy/"
+kubectl get --raw "/api/v1/namespaces/default/services/web:8081/proxy/"
+```
+
+Both requests should return the Nginx page. The first targets one Pod. The second uses a ready Service endpoint. Access requires permission for the corresponding `pods/proxy` or `services/proxy` subresource. Restrict these permissions to trusted clients.
+
+Check `ClusterEgress` in `winkube capabilities --engine docker`. With this feature, the API server can also call Service-backed admission webhooks and CRD conversion webhooks. For a webhook, use a serving certificate valid for `<service>.<namespace>.svc`. Set the CA bundle in its Kubernetes configuration. For an extension API server, check `kubectl get apiservices`.
+
+If a request fails, check Pod readiness and the Service's EndpointSlices. A new route becomes available after the worker applies the network plan. The Docker worker withholds direct proxy access to Pods with isolated ingress. It does not open a route to an arbitrary Windows address.
+
+## Pod hostnames
+
+Set `spec.hostname` and `spec.subdomain` to give a Pod a short name and a fully qualified name in its own hosts file. For example, `member` in subdomain `store` in namespace `default` has the name `member.store.default.svc.cluster.local`. Use a matching headless Service to publish the address for other Pods.
+
 ## Choose an address
 
 | From | Address | Use |
@@ -68,7 +88,7 @@ Run `winkube --cluster default down` to stop the default lab. This removes the m
 - A Service relay terminates the client connection. Backends see the relay's source address. ClientIP affinity uses a stable hash while the endpoint set is unchanged.
 - By default, Pods can contact each other across namespaces. Use [NetworkPolicy](network-policy.md) for IPv4 ingress and egress restrictions. Use separate labs for network separation. Do not run hostile code.
 - The Docker worker imports the bundled Linux x64 `winkube-netd` helper. Expect a DNS container, a small relay per ClusterIP and one additional frontend if you use NodePorts. Pods with init containers or several application containers also use a small process to hold the Pod network open. The control plane remains on Windows.
-- The API Service requires valid client credentials. winKube omits the automatic projected service account volume. Do not put your administrator kubeconfig into a workload.
+- The API Service requires valid client credentials. Use the Pod's [ServiceAccount](identity.md) for in-cluster requests. Do not put your administrator kubeconfig into a workload.
 
 ## Cluster address ranges
 

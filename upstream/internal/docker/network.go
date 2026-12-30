@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/bits"
 	"net/netip"
 	"net/url"
@@ -25,13 +26,15 @@ import (
 
 const helperKey = "io.winkube.relay"
 const protocolKey = "io.winkube.relay-protocol"
-const protocolVersion = "2"
+const writerKey = "io.winkube.volume-writer"
+const protocolVersion = "http2"
 
 // The existing 10.128.0.0/9 profile space must also contain the Service
 // block. At most one half can be the Pod pool, excluding broadcast.
 const maxPoolSlots = (1 << (32 - 9 - 1)) - 1
 
 type bridge struct {
+	tunnel           bridgeTunnel
 	name, image, dns string
 	pool             netip.Prefix
 	configs          map[string]publishedConfig
@@ -174,7 +177,7 @@ func (d *dockerRuntime) loadHelper(ctx context.Context) (string, error) {
 		if existing.Config.Labels[ownerKey] != d.owner {
 			return "", errors.New("network image name is already in use")
 		}
-		if existing.Config.Labels[protocolKey] != protocolVersion {
+		if existing.Config.Labels[protocolKey] != protocolVersion || existing.Config.Labels[writerKey] != "atomic" {
 			return "", errors.New("incompatible network helper image. Run winkube down before restarting this lab")
 		}
 		return existing.ID, nil
@@ -182,7 +185,7 @@ func (d *dockerRuntime) loadHelper(ctx context.Context) (string, error) {
 	if !errors.Is(err, errMissing) {
 		return "", err
 	}
-	q := url.Values{"fromSrc": {"-"}, "repo": {strings.TrimSuffix(d.imageName(), ":local")}, "tag": {"local"}, "platform": {"linux/amd64"}, "changes": {"LABEL " + ownerKey + "=" + d.owner + " " + protocolKey + "=" + protocolVersion}}
+	q := url.Values{"fromSrc": {"-"}, "repo": {strings.TrimSuffix(d.imageName(), ":local")}, "tag": {"local"}, "platform": {"linux/amd64"}, "changes": {"LABEL " + ownerKey + "=" + d.owner + " " + protocolKey + "=" + protocolVersion + " " + writerKey + "=atomic"}}
 	rc, err := d.send(ctx, "POST", "/images/create?"+q.Encode(), payload, map[string]string{"Content-Type": "application/x-tar"})
 	if err != nil {
 		return "", err
@@ -203,7 +206,7 @@ func (d *dockerRuntime) loadHelper(ctx context.Context) (string, error) {
 	if err := d.call(ctx, "GET", "/images/"+d.imageName()+"/json", nil, &existing); err != nil {
 		return "", err
 	}
-	if existing.Config.Labels[ownerKey] != d.owner || existing.Config.Labels[protocolKey] != protocolVersion {
+	if existing.Config.Labels[ownerKey] != d.owner || existing.Config.Labels[protocolKey] != protocolVersion || existing.Config.Labels[writerKey] != "atomic" {
 		return "", errors.New("invalid network helper identity")
 	}
 	return existing.ID, nil
@@ -408,6 +411,12 @@ func frontends(dns string, services map[string][]network.Listener) map[string][]
 				node = append(node, local)
 				l.NodePort = 0
 			}
+			if l.BySource != nil && l.Protocol == "tcp" {
+				// Only the trusted helper originates cluster egress. Use the
+				// same eligible backends as other clients outside the Pod set.
+				l.BySource = maps.Clone(l.BySource)
+				l.BySource[dns] = l.External
+			}
 			out[ip] = append(out[ip], l)
 		}
 	}
@@ -502,6 +511,9 @@ func (d *dockerRuntime) withdrawRelays(helpers map[string]helper) error {
 // CloseNetwork releases the network resources owned by this lab.
 func (b *bridgeProvider) CloseNetwork(ctx context.Context) error {
 	d := b.engine
+	if d.bridge != nil {
+		d.bridge.tunnel.close()
+	}
 	if err := d.clearFilterHelpers(ctx); err != nil {
 		return err
 	}

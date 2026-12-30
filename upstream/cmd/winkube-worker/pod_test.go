@@ -58,12 +58,22 @@ func TestMemberOutcomes(t *testing.T) {
 	waiting := waitingStatus(v1.Container{}, "ContainerCreating", "")
 	ok := v1.ContainerStatus{State: v1.ContainerState{Terminated: &v1.ContainerStateTerminated{}}}
 	fail := v1.ContainerStatus{State: v1.ContainerState{Terminated: &v1.ContainerStateTerminated{ExitCode: 2}}}
+	restarting := waiting
+	restarting.LastTerminationState = fail.State
 	for _, tc := range []struct {
 		a, b  v1.ContainerStatus
 		phase v1.PodPhase
 		ready bool
 	}{
-		{up, up, v1.PodRunning, true}, {up, waiting, v1.PodRunning, false}, {fail, up, v1.PodRunning, false}, {ok, fail, v1.PodFailed, false}, {ok, ok, v1.PodSucceeded, false}, {waiting, waiting, v1.PodPending, false},
+		{up, up, v1.PodRunning, true},
+		{up, waiting, v1.PodPending, false},
+		{waiting, up, v1.PodPending, false},
+		{up, restarting, v1.PodRunning, false},
+		{restarting, restarting, v1.PodRunning, false},
+		{fail, up, v1.PodRunning, false},
+		{ok, fail, v1.PodFailed, false},
+		{ok, ok, v1.PodSucceeded, false},
+		{waiting, waiting, v1.PodPending, false},
 	} {
 		if phase, ready := outcome([]v1.ContainerStatus{tc.a, tc.b}); phase != tc.phase || ready != tc.ready {
 			t.Fatal(phase, ready)

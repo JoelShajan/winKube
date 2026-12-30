@@ -21,6 +21,15 @@ func (w *worker) connectNode(ctx context.Context, config *rest.Config) error {
 		return err
 	}
 	w.client = client.CoreV1()
+	// Long-lived watches are canceled with the worker, independent of the
+	// short request deadline used for ordinary API calls.
+	watchConfig := rest.CopyConfig(config)
+	watchConfig.Timeout = 0
+	watches, err := kubernetes.NewForConfig(watchConfig)
+	if err != nil {
+		return err
+	}
+	w.identity = &nodeIdentity{client: client, watches: watches, lifetime: ctx, node: w.name()}
 	const duration = 40
 	name := w.name()
 	w.lease = lease.NewController(

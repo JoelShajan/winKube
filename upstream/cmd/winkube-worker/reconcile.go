@@ -8,9 +8,11 @@ import (
 	"maps"
 	"time"
 
+	"github.com/JoelShajan/winKube/internal/contract"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -25,6 +27,7 @@ type podSlot struct {
 }
 
 type slot struct {
+	refresh                   volumeRefresh
 	box                       *sandboxRef
 	pending                   <-chan *failure
 	stopping, failedPostStart string
@@ -59,6 +62,9 @@ func (s *podSlot) drainStarts(cancel bool, deletion *meta.Time) bool {
 	pending := false
 	for _, member := range s.members {
 		member.health.reset()
+		if !member.refresh.drain() {
+			pending = true
+		}
 		if member.archive != nil {
 			select {
 			case <-member.archive:
@@ -104,6 +110,7 @@ func (w *worker) refreshSandbox(ctx context.Context, s *podSlot, box *cri.PodSan
 		box = nil
 	}
 	s.members = map[string]*slot{}
+	s.box.images = nil
 	s.box.id = box.GetId()
 	return !unready, nil
 }
@@ -199,6 +206,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			delete(pods, uid)
 			continue
 		}
+		w.identity.forget(types.UID(uid))
 		if pods[uid] == nil {
 			delete(w.slots, uid)
 			w.forgetLogs(uid)
@@ -241,7 +249,11 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 		if budget != nil && !finished(p) {
 			s.admitted = true
 		}
-		invalid := validate(p, w.features())
+		features := w.features()
+		if _, ok := w.backend.Extensions.(contract.ProjectionUpdater); !ok {
+			features.LiveFiles = false
+		}
+		invalid := validate(p, features)
 		if view.unsupportedPolicy[uid] {
 			invalid = capability(false, "NetworkPolicy")
 		}
@@ -251,11 +263,14 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 				s.rejected = true
 			}
 			delete(live, uid)
-			if !s.drainStarts(true, nil) && boxes[uid] != nil {
-				if err := w.release(ctx, i, boxes[uid].Id, 0); err != nil {
-					return err
+			if !s.drainStarts(true, nil) {
+				w.identity.forget(p.UID)
+				if boxes[uid] != nil {
+					if err := w.release(ctx, i, boxes[uid].Id, 0); err != nil {
+						return err
+					}
+					delete(w.slots, uid)
 				}
-				delete(w.slots, uid)
 			}
 			if err := statusError(p, w.syncPod(ctx, p, s, nil, err)); err != nil {
 				return err
@@ -280,6 +295,10 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 				}
 			}
 			s.mountBlocked = block != nil
+			if block == nil && w.identity != nil && w.events != nil {
+				slots := (*budget)[v1.ResourcePods]
+				w.identity.track(p, w.events.recorder, slots.Value())
+			}
 			if err := statusError(p, w.syncPod(ctx, p, s, i, block)); err != nil {
 				return err
 			}
@@ -287,6 +306,9 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 				continue
 			}
 		} else {
+			if finished(p) && !s.drainStarts(true, nil) {
+				w.identity.forget(p.UID)
+			}
 			// Restore routes for completed Pods after a worker restart.
 			w.publishPodRoutes(p, &p.Status, i)
 		}

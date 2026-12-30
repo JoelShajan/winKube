@@ -42,6 +42,7 @@ func (id nodeID) config(api string, settings workerSettings) *rest.Config {
 }
 
 type workerGroup struct {
+	egress     *clusterGateway
 	unmanaged  policyclient.NetworkPolicyInterface
 	metrics    *metrics.Collector
 	nodes      []*worker
@@ -82,7 +83,12 @@ func (g *workerGroup) heartbeat(ctx context.Context) error {
 const defaultProbeConcurrency = 16
 
 func (g *workerGroup) serve(ctx context.Context, probeConcurrency int) error {
-	fail := make(chan error, len(g.nodes)+1)
+	// Each listener can send one final error, including metrics and egress.
+	listeners := len(g.nodes) + 1
+	if g.egress != nil {
+		listeners++
+	}
+	fail := make(chan error, listeners)
 	checks := &probePool{capacity: make(chan struct{}, probeConcurrency)}
 	for _, w := range g.nodes {
 		w.checks = checks
@@ -112,6 +118,11 @@ func (g *workerGroup) serve(ctx context.Context, probeConcurrency int) error {
 	port, err := g.startMetrics(ctx, fail)
 	if err != nil {
 		return err
+	}
+	if g.egress != nil {
+		if err := g.startEgress(ctx, port, fail); err != nil {
+			return err
+		}
 	}
 	g.heartbeats = make(chan struct{})
 	go func() {

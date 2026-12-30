@@ -126,6 +126,14 @@ The [storage controller](upstream/cmd/winkube-worker/storage.go) runs in the Win
 
 The Docker adapter checks the volume owner, driver and options. It mounts only storage prepared for the selected container. The provider uses separate names for writable scratch storage and each read-only projection. Pod deletion removes scratch data and projections. Storage reclamation requires a separate decision from the PV controller.
 
+The [worker](upstream/cmd/winkube-worker/projection.go) resolves ConfigMaps, Secrets and Downward API fields into relative paths, bytes, modes and optional user IDs. The [refresh loop](upstream/cmd/winkube-worker/refresh.go) serializes updates per container attempt and joins pending work before removal. A provider can batch initial writes. Each volume publishes its own generation.
+
+The [node identity manager](upstream/cmd/winkube-worker/identity.go) uses the assigned node's API client. It requests Pod-bound ServiceAccount tokens. It watches ClusterTrustBundles and limits PodCertificateRequest watches to that node. The upstream issuing manager generates the private key and sends a request to the API. The selected signer runs separately. The worker drops cached credentials when the Pod retires.
+
+A token or private key marks the complete volume as sensitive. The Docker adapter creates a private tmpfs volume for each such mount. A temporary helper keeps the filesystem mounted until the container starts. The control plane has no dependency on the storage provider.
+
+The Docker adapter mounts the new volumes in a disconnected helper. The helper invokes the pinned [Kubernetes atomic writer](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/volume/util/atomic_writer.go) inside the Linux engine. A directory lock serializes writes across worker restarts. The provider rebuilds ownership from container mounts and volume labels. It excludes deletion during helper attachment and termination message reads.
+
 ## Logging and events
 
 The [log handler](upstream/cmd/winkube-worker/logs.go) authenticates requests through the same API proxy as exec. Providers supply timestamped stdout and stderr fragments. The worker formats the response and enforces byte limits. The [history store](upstream/cmd/winkube-worker/history.go) saves one previous attempt as CRI records under the private lab directory. Archive keys include Pod UID, container name and the prior runtime ID. The provider never receives a host archive path.
@@ -158,6 +166,28 @@ The [Docker provider](upstream/internal/docker/network.go) derives a bridge from
 The Docker provider imports the packaged [network helper](upstream/cmd/winkube-netd) into its Linux engine. DNS and Service helpers run as non-root users with all capabilities dropped. Each reads only a route snapshot. It has no Docker socket or Kubernetes credentials. The DNS helper handles the lab domain and forwards other queries to the Docker resolver. A Service helper owns each virtual address. Connections use round robin, or source-IP hashing for ClientIP affinity. A separate frontend maps NodePorts to Windows loopback.
 
 Application ports stay unpublished. Port forwarding and probes enter the bridge through a Docker exec stream in the network helper. This prevents Docker's host publication rules from exposing Pod ports to other bridge networks. The bridge is intended for trusted local workloads. The worker enforces [NetworkPolicy](docs/network-policy.md) for supported traffic.
+
+## Control-plane connections
+
+When a worker is enabled, the [supervisor](src/supervisor.rs) reserves a loopback port before starting the API server. It supplies the upstream [egress selector](src/egress.yaml) with a path for cluster traffic. The worker binds that port when it starts. The API server and the [worker listener](upstream/cmd/winkube-worker/egress.go) authenticate each other with certificates from a separate lab issuer. The control plane can still start alone.
+
+```text
+kube-apiserver
+    │  cluster selector, HTTP CONNECT over mutual TLS
+    ▼
+Windows worker
+    ├── registered node listeners and local metrics
+    └── verified Pod and Service routes
+                │  ClusterDialer
+                ▼
+        Network provider
+                ├── current Pod attachment
+                └── Service listener
+```
+
+The [route table](upstream/cmd/winkube-worker/cluster_routes.go) changes after network publication. The worker withdraws it on inventory or network failure. A second lookup checks the destination after the dial completes. The provider carries the original connection, including the webhook TLS handshake. No provider needs a Kubernetes administrator credential.
+
+The Docker implementation uses a private HTTP/2 session over the existing network helper's standard streams. It reuses the session across requests and replaces it when the helper changes. The API server publishes the aggregation client CA and allowed name in the standard extension authentication ConfigMap. Extension servers can authenticate forwarded identity separately from workload and node credentials.
 
 ## Network isolation
 

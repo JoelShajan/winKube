@@ -10,6 +10,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+	nodestatus "k8s.io/kubernetes/pkg/kubelet/status"
 )
 
 func waitingStatus(c v1.Container, reason, message string) v1.ContainerStatus {
@@ -17,14 +18,20 @@ func waitingStatus(c v1.Container, reason, message string) v1.ContainerStatus {
 }
 
 func outcome(statuses []v1.ContainerStatus) (v1.PodPhase, bool) {
-	ready, done, failed, running := true, true, false, false
+	ready, done, failed := true, true, false
 	for _, s := range statuses {
 		ready = ready && s.Ready
-		running = running || s.State.Running != nil
-		if t := s.State.Terminated; t == nil {
+		// Match kubelet getPhase. A first start is pending even when a
+		// sibling runs. A restart has a recorded termination instead.
+		switch {
+		case s.State.Running != nil:
 			done = false
-		} else if t.ExitCode != 0 {
-			failed = true
+		case s.State.Terminated != nil:
+			failed = failed || s.State.Terminated.ExitCode != 0
+		case s.State.Waiting != nil && s.LastTerminationState.Terminated != nil:
+			done, ready = false, false
+		default:
+			return v1.PodPending, false
 		}
 	}
 	switch {
@@ -32,10 +39,8 @@ func outcome(statuses []v1.ContainerStatus) (v1.PodPhase, bool) {
 		return v1.PodFailed, false
 	case done:
 		return v1.PodSucceeded, false
-	case running:
-		return v1.PodRunning, ready
 	default:
-		return v1.PodPending, false
+		return v1.PodRunning, ready
 	}
 }
 
@@ -191,9 +196,13 @@ func (w *worker) setConditions(p *v1.Pod, next *v1.PodStatus, initialized, ready
 		if !initialized && reason == "PodInitializing" {
 			if kind == v1.PodInitialized {
 				v.Reason = "ContainersNotInitialized"
+				v.Message = nodestatus.GeneratePodInitializedCondition(p, &p.Status, next.InitContainerStatuses, next.Phase).Message
 			} else {
 				v.Reason = "ContainersNotReady"
 			}
+		}
+		if !ready && v.Reason == "ContainersNotReady" {
+			v.Message = nodestatus.GenerateContainersReadyCondition(p, &p.Status, next.ContainerStatuses, next.Phase).Message
 		}
 		if ready {
 			v.Status = v1.ConditionTrue

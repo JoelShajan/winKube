@@ -382,6 +382,12 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 		}
 	}
 	group := &workerGroup{nodes: []*worker{&w}}
+	if settings.egressPort != 0 {
+		if peer != nil {
+			return errors.New("joined workers cannot serve API egress")
+		}
+		group.egress = &clusterGateway{port: uint16(settings.egressPort), peers: peers}
+	}
 	defer func() {
 		stop()
 		stopCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)

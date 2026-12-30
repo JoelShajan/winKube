@@ -111,47 +111,35 @@ func (w *worker) environment(ctx context.Context, p *v1.Pod, c v1.Container, pod
 	return env, nil
 }
 
-func (w *worker) volumes(ctx context.Context, p *v1.Pod, c v1.Container) (map[string]contract.Volume, error) {
+func (w *worker) volumes(ctx context.Context, p *v1.Pod, c v1.Container, paths map[string]map[string]string) (map[string]contract.Volume, error) {
 	result := map[string]contract.Volume{}
 	mounted := map[string]bool{}
 	for _, m := range c.VolumeMounts {
 		mounted[m.Name] = true
 	}
 	for _, v := range p.Spec.Volumes {
-		if !mounted[v.Name] || v.Projected != nil {
+		if !mounted[v.Name] || v.Image != nil {
 			continue
 		}
-		spec := contract.Volume{Name: v.Name}
-		if pvc := v.PersistentVolumeClaim; pvc != nil {
-			uid, err := w.claim(ctx, p.Namespace, pvc.ClaimName)
-			if err != nil {
-				return nil, err
+		spec := contract.Volume{Name: v.Name, Container: c.Name, SubPaths: paths[v.Name], FSGroup: groupFor(p)}
+		var err error
+		switch {
+		case v.PersistentVolumeClaim != nil:
+			spec.ClaimUID, err = w.claim(ctx, p.Namespace, v.PersistentVolumeClaim.ClaimName)
+			spec.ReadOnly = v.PersistentVolumeClaim.ReadOnly
+		case v.EmptyDir != nil:
+			if v.EmptyDir.Medium == v1.StorageMediumMemory {
+				spec.MemoryBytes, err = w.memoryVolumeBytes(p, v.EmptyDir)
 			}
-			spec.ClaimUID = uid
-			spec.ReadOnly = pvc.ReadOnly
-		} else if v.EmptyDir == nil {
+		case fileVolume(v):
 			spec.ReadOnly = true
-			var name string
-			var opt *bool
-			var mode *int32
-			if a := v.ConfigMap; a != nil {
-				name, opt, mode = a.Name, a.Optional, a.DefaultMode
-			} else if a := v.Secret; a != nil {
-				name, opt, mode = a.SecretName, a.Optional, a.DefaultMode
-			} else {
-				return nil, errors.New("unsupported volume")
-			}
-			data, err := w.values(ctx, p.Namespace, name, v.Secret != nil, enabled(opt))
-			if err != nil {
-				return nil, err
-			}
-			perm := int64(0644)
-			if mode != nil {
-				perm = int64(*mode)
-			}
-			for k, b := range data {
-				spec.Files = append(spec.Files, contract.File{Path: k, Mode: perm, Data: b})
-			}
+			spec.Sensitive = privateVolume(v)
+			spec.Files, err = w.projectFiles(ctx, p, v)
+		default:
+			return nil, errors.New("unsupported volume")
+		}
+		if err != nil {
+			return nil, err
 		}
 		result[v.Name] = spec
 	}

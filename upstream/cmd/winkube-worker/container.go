@@ -52,6 +52,9 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 			return prev, nil
 		}
 	}
+	if (i == nil || i.State != cri.ContainerState_CONTAINER_RUNNING || i.Id != s.refresh.instance || prev.Image != c.Image) && !s.refresh.drain() {
+		return prev, nil
+	}
 	if i != nil {
 		status.ContainerID = w.engine + "://" + i.Id
 		status.ImageID = i.ImageRef
@@ -78,6 +81,7 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 			return prev, nil
 		}
 		if i.State == cri.ContainerState_CONTAINER_RUNNING {
+			w.refreshFiles(p, c, i, &s.refresh)
 			started := time.Unix(0, i.CreatedAt)
 			status.State.Running = &v1.ContainerStateRunning{StartedAt: meta.NewTime(started)}
 			verdict := w.probes(&s.health, c, i.Id, started)

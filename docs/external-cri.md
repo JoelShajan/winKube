@@ -15,12 +15,12 @@ winkube --cluster lab capabilities --engine cri
 
 If the image service has a separate pipe, add `--cri-image-endpoint npipe://./pipe/my-images` to the create command. To select a runtime handler, add `--cri-handler NAME`. Otherwise the runtime uses its default handler.
 
-4. Check the returned runtime name and the `network` field. The value `runtime` means the CRI service owns Pod networking. Start the worker and run a Pod.
+4. Check the returned runtime name and the `network` field. The value `runtime` means the CRI service owns Pod networking. Start the worker and run a Pod. This example disables automatic ServiceAccount token mounting because the external CRI adapter cannot stage projected files.
 
 ```powershell
 winkube --cluster lab up --engine cri
 winkube --cluster lab kubectl get nodes -o wide
-winkube --cluster lab kubectl run demo --image=alpine:3.22 --restart=Never --command -- sleep 600
+winkube --cluster lab kubectl run demo --image=alpine:3.22 --restart=Never --overrides='{"spec":{"automountServiceAccountToken":false}}' --command -- sleep 600
 winkube --cluster lab kubectl wait pod/demo --for=condition=Ready --timeout=120s
 winkube --cluster lab kubectl exec demo -- uname -m
 winkube --cluster lab kubectl delete pod demo
@@ -39,7 +39,8 @@ Keep the runtime available until `down` completes. winKube saves the original en
 | Logs | The runtime writes CRI records under the profile's `cri-logs` directory. Configure rotation in the runtime. winKube retains the previous attempt separately. |
 | Metrics | Check `ResourceMetrics`. The worker probes `ContainerStats` for a missing ID. It enables metrics on a `NotFound` response. Usage needs two valid samples. |
 | Lifecycle | Exec and sleep hooks are available. Log fallback uses CRI logs. The external client does not mount a termination file. A custom termination file path is unsupported. |
-| Networking | The runtime manages connectivity. Service routing, cluster DNS, port forwarding, network probes and HTTP hooks are unavailable on this path. A declared container port stays private to the runtime network. |
+| Networking | The runtime manages connectivity. Service routing, cluster DNS, port forwarding, network probes and HTTP hooks are unavailable on this path. A declared container port stays private to the runtime network. The adapter does not provide `ClusterEgress` for API proxy or Service-backed webhook requests. It rejects `spec.subdomain` because it cannot set the sandbox domain. |
+| Workload identity | Set `spec.automountServiceAccountToken: false` for Pods that need no API token. An automatic or explicit projection produces `UnsupportedSpec`. |
 | Policy and storage | Pods that require volumes or match a NetworkPolicy report `UnsupportedSpec`. The worker stops selected containers on reconciliation. Use Docker for policy enforcement. |
 
 The API can store a Service even when the provider cannot route it. Check the features before applying manifests. A policy change can take time to reach the worker. Use a runtime with the isolation you require before you start Pods.

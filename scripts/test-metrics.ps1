@@ -28,7 +28,15 @@ try{
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
     $label="label=io.winkube.cluster=$owner"
     Invoke-Lab up --engine docker
-
+    # Aggregated servers consume these standard request-header settings.
+    $auth=(Invoke-Kube get configmap extension-apiserver-authentication -n kube-system -o json|ConvertFrom-Json).data
+    $names=@($auth.'requestheader-allowed-names'|ConvertFrom-Json)
+    # Kubernetes serializes the PEM bundle with LF, including on Windows.
+    $published=$auth.'requestheader-client-ca-file'.Trim() -replace '\r\n',"`n"
+    $expected=(Get-Content "$state/pki/metrics/ca.crt" -Raw).Trim() -replace '\r\n',"`n"
+    if($names.Count -ne 1 -or $names[0] -cne 'winkube-metrics-proxy' -or $published -cne $expected){
+        throw 'Unexpected aggregation trust configuration'
+    }
 
     Invoke-Kube wait apiservice/v1.metrics.k8s.io apiservice/v1beta1.metrics.k8s.io --for=condition=Available --timeout=45s
     $deadline=[DateTime]::UtcNow.AddSeconds(45)

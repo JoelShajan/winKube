@@ -68,6 +68,8 @@ try {
     }
     $plan = $groups[$Group]
     # Use the existing smoke-test concurrency for focused Service checks.
+    if ($Group -in 'volumes','volumeModes') { $plan.Workers = $groups.state.Workers }
+    if ($Group -in 'apiExtensions','apiProxy') { $plan.Workers = $groups.traffic.Workers }
     $plan.Workers ??= $groups.smoke.Workers
     $cases = @(& $e --list-tests | ForEach-Object {
         if ($_ -match '^\s+\S+\.go:\d+: (.*\[Conformance\].*)$') { $Matches[1].Trim() }
@@ -109,6 +111,10 @@ try {
     if ($owner) {
         & $w --state $state down
         if ($LASTEXITCODE) { throw "Cleanup failed. Retained $root" }
+        # A missing ownership label must not hide a leaked attempt volume.
+        # Report the leftover without authorizing removal from its name.
+        $volumes = docker volume ls --format '{{.Name}}' | Where-Object { $_ -like "winkube-$owner-*" }
+        if ($LASTEXITCODE -or $volumes) { throw "Check private volume cleanup in $root" }
         foreach ($resource in 'container','volume','network','image') {
             $options = if ($resource -eq 'container') { '-aq' } else { '-q' }
             $remaining = docker $resource ls $options --filter "label=io.winkube.cluster=$owner"

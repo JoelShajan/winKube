@@ -30,13 +30,14 @@ func (d *dockerRuntime) messageMount(ctx context.Context, uid, dest string) (str
 		return "", nil, err
 	}
 	label := map[string]string{ownerKey: d.owner, podKey: uid, kindKey: "projection"}
-	_, err := d.project(ctx, name, label, contract.Volume{Files: []contract.File{{Path: "message", Mode: 0666}}})
+	_, err := d.stageMessage(ctx, name, label, contract.Volume{Files: []contract.File{{Path: "message", Mode: 0666}}})
 	if err != nil {
-		d.discardMessage(uid, name)
-		return "", nil, err
+		// The creator owns rollback after releasing its volume read lock.
+		return name, nil, err
 	}
 	mount := volumeMount(name, dest, false)
 	mount["VolumeOptions"].(map[string]any)["Subpath"] = "message"
+	mount["VolumeOptions"].(map[string]any)["Labels"] = d.messageLabels(uid)
 	return name, mount, nil
 }
 
@@ -49,6 +50,8 @@ func (d *dockerRuntime) discardMessage(uid, name string) {
 	if name == "" {
 		return
 	}
+	d.volumeGate.Lock()
+	defer d.volumeGate.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if d.ownedMessage(ctx, uid, name) {
@@ -58,6 +61,8 @@ func (d *dockerRuntime) discardMessage(uid, name string) {
 
 // ReadTerminationMessage reads only the attempt’s provider-owned file.
 func (d *dockerRuntime) ReadTerminationMessage(ctx context.Context, id string) string {
+	d.volumeGate.RLock()
+	defer d.volumeGate.RUnlock()
 	d.mu.Lock()
 	uid, name := d.owned[id], d.messages[id]
 	d.mu.Unlock()

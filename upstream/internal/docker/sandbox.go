@@ -134,6 +134,8 @@ func (d *dockerRuntime) stopMembers(ctx context.Context, pod string) error {
 // RemovePodSandbox releases namespace and scratch resources. Persistent
 // storage follows the claim's separate reclamation policy.
 func (d *dockerRuntime) RemovePodSandbox(ctx context.Context, r *cri.RemovePodSandboxRequest) (*cri.RemovePodSandboxResponse, error) {
+	d.volumeGate.Lock()
+	defer d.volumeGate.Unlock()
 	if err := d.clearStaging(ctx, r.PodSandboxId); err != nil {
 		return nil, err
 	}
@@ -160,6 +162,8 @@ func (d *dockerRuntime) RemovePodSandbox(ctx context.Context, r *cri.RemovePodSa
 	for k := range d.mounts {
 		if k.pod == r.PodSandboxId {
 			delete(d.mounts, k)
+			delete(d.subPaths, k)
+			delete(d.published, k.source)
 		}
 	}
 	d.mu.Unlock()
@@ -171,7 +175,7 @@ func (d *dockerRuntime) volumePrefix(uid string) string {
 func volumeMount(src, dest string, ro bool) map[string]any {
 	return map[string]any{"Type": "volume", "Source": src, "Target": dest, "ReadOnly": ro, "VolumeOptions": map[string]any{"NoCopy": true}}
 }
-func (d *dockerRuntime) project(ctx context.Context, name string, labels map[string]string, v contract.Volume) (string, error) {
+func (d *dockerRuntime) stageMessage(ctx context.Context, name string, labels map[string]string, v contract.Volume) (string, error) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	for _, f := range v.Files {
@@ -202,7 +206,9 @@ func (d *dockerRuntime) project(ctx context.Context, name string, labels map[str
 // No workload controls the image or the archive directory.
 func (d *dockerRuntime) stageVolume(ctx context.Context, name string, labels map[string]string, readonly bool, transfer func(string) error) error {
 	var staging struct{ ID string }
-	request := map[string]any{"Image": d.bridge.image, "Labels": labels, "Entrypoint": []string{"/unused"}, "HostConfig": map[string]any{"NetworkMode": "none", "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges"}, "Mounts": []any{volumeMount(name, "/wk-data", readonly)}}}
+	mount := volumeMount(name, "/wk-data", readonly)
+	mount["VolumeOptions"].(map[string]any)["Labels"] = d.messageLabels(labels[podKey])
+	request := map[string]any{"Image": d.bridge.image, "Labels": labels, "Entrypoint": []string{"/unused"}, "HostConfig": map[string]any{"NetworkMode": "none", "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges"}, "Mounts": []any{mount}}}
 	if err := d.call(ctx, "POST", "/containers/create", request, &staging); err != nil {
 		return err
 	}
@@ -215,14 +221,14 @@ func (d *dockerRuntime) stageVolume(ctx context.Context, name string, labels map
 }
 
 // A worker can exit after creating the archive container. Only remove
-// stopped staging objects for this Pod after all starts have ended.
+// staging and memory holders for this Pod after all starts have ended.
 func (d *dockerRuntime) clearStaging(ctx context.Context, uid string) error {
 	var rows []helper
 	if err := d.call(ctx, "GET", "/containers/json?all=1&filters="+d.filter(), nil, &rows); err != nil {
 		return err
 	}
 	for _, r := range rows {
-		if r.Labels[ownerKey] == d.owner && r.Labels[podKey] == uid && r.Labels[kindKey] == "projection" && r.Labels[restartKey] == "" && r.State == "created" && len(r.ID) == 64 {
+		if r.Labels[ownerKey] == d.owner && r.Labels[podKey] == uid && (r.Labels[kindKey] == "projection" || r.Labels[kindKey] == "memory-holder") && r.Labels[restartKey] == "" && len(r.ID) == 64 {
 			if err := d.removeHelper(ctx, r); err != nil {
 				return err
 			}

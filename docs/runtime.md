@@ -32,6 +32,16 @@ The worker calls Version and Status, ImageStatus and PullImage, sandbox run/list
 
 The external client reads the assigned CRI log file and uses `ExecSync` for commands without stdin or a terminal. It reads `PodSandboxStatus` for the Pod IP. Interactive sessions and volume staging require runtime extensions. TCP forwarding requires a network dialer. The Kubernetes API proxy authenticates to the worker with a separate client certificate.
 
+## Control-plane connections
+
+The network binding supplies [ClusterDialer](../upstream/internal/network/binding.go) independently of CRI. Advertise `ClusterEgress` when the network provider can reach both Pod addresses and TCP Service listeners. A runtime IP alone does not establish this capability.
+
+The worker accepts destinations from a successfully applied network plan. A Pod connection carries a UID and the observed sandbox attachment. The provider must verify that the attempt still owns that address. For a Service, verify the listener and use the provider's normal Service routing. Honor connection cancellation and keep the path private to the lab.
+
+A provider with `PodDomain` must honor the computed `io.winkube.pod-domain` sandbox annotation. Use the same hosts entry for all containers that share a Pod network namespace.
+
+The Docker bridge uses HTTP/2 streams over a private Docker exec session. The helper does not listen for these connections on a network port. Other providers can implement the same interface with their own transport.
+
 ## Node capacity
 
 Implement `contract.CapacityProvider` and advertise `NodeCapacity` before registering a worker. Return positive CPU millicores, memory bytes and a Pod slot ceiling. Use the total pool available to this provider. The scheduler tracks assigned requests separately. Honor cancellation and return an error when the figures are unavailable.
@@ -87,6 +97,16 @@ The dialer connects a verified container attempt to a Pod port for TCP forwardin
 The optional features `MultiContainer`, `InitContainers` and `PersistentVolumes` are independent. With multiple members, preserve the sandbox address and loopback across individual container exits. The worker sets the `contract.SharedSandbox` annotation when several members need the same namespaces. Report every member with its CRI metadata name, attempt and Pod UID. Include stopped init containers until sandbox removal so their logs remain available.
 
 Implement `contract.PersistentStorage` to support local claims. Scope each claim UID to the cluster. Make provisioning and reclamation safe to repeat. Return an opaque mount source from `Prepare`. Refuse a missing backing volume during mount. A read-only claim must stay read-only. Only reclaim persistent storage on an explicit controller request. Sandbox cleanup removes ephemeral data.
+
+### Mounted files
+
+Advertise `Files` and `LiveFiles` together for file projections. Implement [ProjectionUpdater](../upstream/internal/contract/provider.go) to replace a volume on the specified sandbox and container attempt. Reject stale identities. Keep the previous generation on a source read failure. An optional `ProjectionBatcher` can prepare several independent volumes for one attempt. Return one opaque source per volume and discard unpublished mounts on failure.
+
+Enable `IdentityFiles` only with live file support. Keep each `Sensitive` volume in memory from staging through removal. Mount it read-only in the workload. Accept the entire generation, including other sources in the same volume. Never write the payload to a host file or a container layer. The worker requests credentials with the assigned node identity. The provider receives only the files for that mount.
+
+The worker sends relative subpaths by container destination. Enable `SubPath` only when the provider can confine the mount to its volume. The provider must keep the original subpath binding during file updates. `MemoryEmptyDir` requires a shared memory filesystem that survives individual container exits. `FileGroup` adds the requested group to the container and applies group ownership to supported ephemeral volumes.
+
+For `ImageVolume`, the worker resolves the reference with the CRI image service and supplies the resolved ID in the read-only CRI mount. Image volumes have no Windows host path. Check the installed engine and its image store before using this feature.
 
 ## Network policies
 

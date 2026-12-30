@@ -7,9 +7,7 @@ import (
 	"encoding/json"
 	"github.com/JoelShajan/winKube/internal/network"
 	relayconfig "github.com/JoelShajan/winKube/internal/relay"
-	"io"
 	"log"
-	"net"
 	"os"
 	"os/signal"
 	"sync/atomic"
@@ -19,8 +17,15 @@ import (
 
 var current atomic.Pointer[relayconfig.Config]
 var applyFilter func(network.Policy) error
+var volumeTask func(string) error
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "project" || os.Args[1] == "directories") {
+		if volumeTask == nil || volumeTask(os.Args[1]) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "policy" {
 		if applyFilter == nil {
 			log.Fatal("unsupported network filter")
@@ -40,17 +45,8 @@ func main() {
 		<-done
 		return
 	}
-	if len(os.Args) == 3 && os.Args[1] == "dial" {
-		c, err := net.DialTimeout("tcp4", os.Args[2], 3*time.Second)
-		if err != nil {
-			os.Exit(1)
-		}
-		defer c.Close()
-		if _, err = os.Stdout.Write([]byte{1}); err != nil {
-			return
-		}
-		go func() { _, _ = io.Copy(c, os.Stdin); _ = c.(*net.TCPConn).CloseWrite() }()
-		_, _ = io.Copy(os.Stdout, c)
+	if len(os.Args) == 2 && os.Args[1] == "tunnel" {
+		relayconfig.ServeTunnel(os.Stdin, os.Stdout)
 		return
 	}
 	var previous []byte

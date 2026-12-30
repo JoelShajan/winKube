@@ -58,8 +58,12 @@ pub const SERVER: Component = Component {
         "--tls-cert-file=pki/api.crt",
         "--tls-private-key-file=pki/api.key",
         "--service-account-issuer=https://kubernetes.default.svc.cluster.local",
+        // Pods reach the public keys through the Service, never host loopback.
+        "--service-account-jwks-uri=https://kubernetes.default.svc.cluster.local/openid/v1/jwks",
         "--service-account-key-file=pki/sa.pub",
         "--service-account-signing-key-file=pki/sa.key",
+        // Issue short-lived bound credentials without the migration grace period.
+        "--service-account-extend-token-expiration=false",
         "--etcd-servers=https://127.0.0.1:{etcd}",
         "--etcd-cafile=pki/etcd-ca.crt",
         "--etcd-certfile=pki/storage.crt",
@@ -98,6 +102,23 @@ pub const ALL: [&Component; 4] = [&ETCD, &SERVER, &CONTROLLER, &SCHEDULER];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pod_discovery_uses_the_issuer_service() {
+        let issuer = SERVER
+            .args
+            .iter()
+            .find_map(|arg| arg.strip_prefix("--service-account-issuer="))
+            .unwrap();
+        assert_eq!(issuer, "https://kubernetes.default.svc.cluster.local");
+        let keys = format!("--service-account-jwks-uri={issuer}/openid/v1/jwks");
+        assert!(SERVER.args.contains(&keys.as_str()));
+        assert!(
+            SERVER
+                .args
+                .contains(&"--service-account-extend-token-expiration=false")
+        );
+    }
 
     #[test]
     fn local_bindings_match_preflight() {

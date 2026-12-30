@@ -20,6 +20,7 @@ struct Supervisor {
     children: Vec<(&'static Component, Child)>,
     stop: Receiver<()>,
     failures: VecDeque<Instant>,
+    egress: Option<std::net::TcpListener>,
 }
 
 fn clear_worker_ready(dir: &Path) -> Result<()> {
@@ -92,10 +93,27 @@ impl Supervisor {
         }
         if let Some(backend) = self.lab.backend {
             if name == SERVER.name {
+                // The API loads this configuration once. Reserve an OS-assigned
+                // port until the worker can bind it, including during recovery.
+                let reservation = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+                let port = reservation.local_addr()?.port();
+                fs::write(
+                    self.lab.dir.join("egress.yaml"),
+                    include_str!("egress.yaml").replace("{port}", &port.to_string()),
+                )?;
+                self.egress = Some(reservation);
+                arguments.push("--egress-selector-config-file=egress.yaml".to_string());
                 arguments.retain(|s| !s.starts_with("--client-ca-file="));
                 arguments.extend(
                     [
                         "--client-ca-file=pki/node-clients.crt",
+                        // Only the dedicated aggregation client can authenticate
+                        // forwarded user headers. Never trust the node client CA here.
+                        "--requestheader-client-ca-file=pki/metrics/ca.crt",
+                        "--requestheader-allowed-names=winkube-metrics-proxy",
+                        "--requestheader-username-headers=X-Remote-User",
+                        "--requestheader-group-headers=X-Remote-Group",
+                        "--requestheader-extra-headers-prefix=X-Remote-Extra-",
                         "--proxy-client-cert-file=pki/metrics/proxy.crt",
                         "--proxy-client-key-file=pki/metrics/proxy.key",
                         "--kubelet-certificate-authority=pki/node-servers.crt",
@@ -107,6 +125,14 @@ impl Supervisor {
                 );
             } else if name == crate::worker::COMPONENT.name {
                 arguments.extend(self.lab.runtime_arguments(backend)?);
+                let reservation = self
+                    .egress
+                    .take()
+                    .context("missing egress listener reservation")?;
+                arguments.push(format!(
+                    "--egress-port={}",
+                    reservation.local_addr()?.port()
+                ));
                 arguments.extend([
                     format!("--api={}", self.lab.profile.endpoint()),
                     format!("--engine={}", backend.name()),
@@ -210,7 +236,9 @@ impl Supervisor {
                 } else {
                     None
                 };
-                probe.metrics(&self.lab.dir, port)?;
+                if !probe.metrics(&self.lab.dir, port)? {
+                    continue;
+                }
                 let mut info = format!("supervisor {}", std::process::id());
                 for (component, child) in &self.children {
                     info.push_str(&format!("\n{} {}", component.name, child.id()));
@@ -311,6 +339,7 @@ pub fn run(lab: Lab) -> Result<()> {
         children: Vec::new(),
         stop,
         failures: VecDeque::new(),
+        egress: None,
     };
     host.start(&ETCD)?;
     host.start(&SERVER)?;

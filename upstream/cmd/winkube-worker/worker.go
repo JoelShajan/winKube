@@ -26,6 +26,7 @@ type route struct {
 }
 
 type worker struct {
+	identity    *nodeIdentity
 	published   atomic.Pointer[snapshot]
 	verified    *peerInventory
 	peer        *enrollment.Peer

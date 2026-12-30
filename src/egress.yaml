@@ -1,0 +1,13 @@
+apiVersion: apiserver.k8s.io/v1beta1
+kind: EgressSelectorConfiguration
+egressSelections:
+- name: cluster
+  connection:
+    proxyProtocol: HTTPConnect
+    transport:
+      tcp:
+        url: https://127.0.0.1:{port}
+        tlsConfig:
+          caBundle: pki/egress/ca.crt
+          clientCert: pki/egress/client.crt
+          clientKey: pki/egress/client.key

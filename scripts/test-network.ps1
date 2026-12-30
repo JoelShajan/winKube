@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.4
 param([string]$Bin=(Join-Path $PSScriptRoot '../target/native'),[switch]$Isolation)
 $ErrorActionPreference='Stop'
 $binPath=(Resolve-Path -LiteralPath $Bin).Path
@@ -48,17 +48,28 @@ function Start-Client {
 try {
     Start-TestCluster red 18720
     $caps = & $w --state $state capabilities --engine docker | ConvertFrom-Json
-    if ($LASTEXITCODE -or $caps.network -ne 'docker' -or !$caps.features.Services -or !$caps.features.DNS -or !$caps.features.NetworkPolicy -or !$caps.features.TCP) {throw 'Wrong effective Docker network capabilities'}
+    if ($LASTEXITCODE -or $caps.network -ne 'docker' -or !$caps.features.Services -or !$caps.features.DNS -or !$caps.features.NetworkPolicy -or !$caps.features.TCP -or !$caps.features.ClusterEgress) {throw 'Wrong effective Docker network capabilities'}
     $app=@'
 import os, socket, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 name = socket.gethostname().encode()
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith('/check/'):
+            body = self.rfile.read(int(self.headers.get('Content-Length', '0')))
+            result = (self.command+' '+self.path+' ').encode()+body
+            self.send_response(200)
+            self.send_header("X-Winkube-Fixture","app")
+            self.send_header("Content-Length",str(len(result)))
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(result)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
         self.end_headers()
         self.wfile.write(name)
+    do_POST = do_PUT = do_DELETE = do_HEAD = do_PATCH = do_OPTIONS = do_GET
 def udp():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("", 9999))
@@ -129,6 +140,7 @@ c.request('GET','/api/v1/namespaces')
 assert c.getresponse().status==401
 print('Kubernetes Service TLS identity and authentication passed')
 "@
+    & "$PSScriptRoot/compatibility/proxy.ps1" -State $state -Endpoint (Invoke-Kube config view --minify -o 'jsonpath={.clusters[0].cluster.server}') -Pod $a
     Invoke-Kube exec $a '--' touch /tmp/drain
     Invoke-Kube wait pod/$a --for=condition=Ready=false --timeout=30s
     Wait-Check client ($queries+"`nassert ips('direct')=={'$ip2'} and all(get('web')=='$b' for _ in range(5))")

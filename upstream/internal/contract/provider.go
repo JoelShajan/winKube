@@ -8,6 +8,8 @@ import (
 	"net"
 	"time"
 
+	"github.com/JoelShajan/winKube/internal/projection"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
@@ -23,12 +25,18 @@ const Node = "io.winkube.node"
 // PodUID identifies one Pod lifetime, even when a name is reused.
 const PodUID = "io.kubernetes.pod.uid"
 
+// PodDomain carries the Kubernetes DNS suffix for a sandbox hosts entry.
+const PodDomain = "io.winkube.pod-domain"
+
 // SharedSandbox requests a namespace that survives individual member exits.
 const SharedSandbox = "io.winkube.shared-sandbox"
 
 // Features describes operations available to the worker. A zero value leaves
 // all optional operations disabled. Check support before starting a Pod.
 type Features struct {
+	ClusterEgress, PodDomain                                           bool
+	IdentityFiles                                                      bool
+	LiveFiles, SubPath, FileGroup, MemoryEmptyDir, ImageVolume         bool
 	TerminationFile                                                    bool
 	RuntimeDefaultSeccomp                                              bool
 	InteractiveExec, CRILogFiles                                       bool
@@ -87,19 +95,31 @@ type Session struct {
 }
 
 // File describes one projected volume entry relative to the volume root.
-type File struct {
-	Path string
-	Mode int64
-	Data []byte
+type File = projection.File
+
+// ProjectionBatcher can prepare all private file mounts for one attempt
+// in a single operation. A failure releases the entire unpublished batch.
+type ProjectionBatcher interface {
+	PrepareFiles(context.Context, string, []Volume) (map[string]string, error)
+}
+
+// ProjectionUpdater atomically replaces a running attempt's read-only files.
+// The implementation must reject unknown or replaced sandbox and member IDs.
+type ProjectionUpdater interface {
+	RefreshVolume(ctx context.Context, sandbox, instance string, volume Volume) error
 }
 
 // Volume is internal provider storage, never an arbitrary user host path.
 type Volume struct {
-	Name      string
-	ClaimUID  string
-	Container string
-	Files     []File
-	ReadOnly  bool
+	Sensitive   bool              // requires memory-backed staging and a read-only mount
+	SubPaths    map[string]string // container destination to relative path
+	FSGroup     *int64
+	MemoryBytes int64
+	Name        string
+	ClaimUID    string
+	Container   string
+	Files       []File
+	ReadOnly    bool
 }
 
 // PreparedVolumeReleaser rolls back transient mount sources on a failed

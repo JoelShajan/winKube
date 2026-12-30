@@ -20,8 +20,9 @@ type failure struct{ reason, message, postStartID string }
 // Each Pod uses one CRI sandbox across all starts and retries. A failed
 // creation can be retried without blocking image pulls in other Pods.
 type sandboxRef struct {
-	mu sync.Mutex
-	id string
+	images map[string]string
+	mu     sync.Mutex
+	id     string
 }
 
 func (s *sandboxRef) ensure(ctx context.Context, client cri.RuntimeServiceClient, cfg *cri.PodSandboxConfig) (string, error) {
@@ -110,11 +111,38 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 			}
 		}()
 	}
+	if batch, ok := w.backend.Extensions.(contract.ProjectionBatcher); ok {
+		var files []contract.Volume
+		for _, v := range plan.volumes {
+			if v.ReadOnly && v.ClaimUID == "" {
+				files = append(files, v)
+			}
+		}
+		if len(files) > 0 {
+			prepared, err = batch.PrepareFiles(ctx, id, files)
+			if err != nil {
+				return &failure{reason: "FailedMount", message: "provider could not prepare file volumes"}
+			}
+			for _, v := range files {
+				if prepared[v.Name] == "" {
+					return &failure{reason: "FailedMount", message: "missing prepared file volume"}
+				}
+			}
+		}
+	}
 	for _, mount := range c.VolumeMounts {
+		if image, ok := plan.images[mount.Name]; ok {
+			resolved, err := w.volumeImage(ctx, box, sb, p, image)
+			if err != nil {
+				return &failure{reason: "FailedMount", message: "cannot resolve volume image for " + image.Name}
+			}
+			cfg.Mounts = append(cfg.Mounts, &cri.Mount{Image: &cri.ImageSpec{Image: resolved}, ImageSubPath: plan.paths[mount.Name][mount.MountPath], ContainerPath: mount.MountPath, Readonly: true})
+			continue
+		}
 		vol, ok := plan.volumes[mount.Name]
 		if !ok {
 			continue
-		} // the automatically projected API credential is intentionally omitted
+		}
 		if prepared[mount.Name] == "" {
 			vol.Container = c.Name
 			src, err := w.backend.Prepare(ctx, id, ref.Image, vol)
@@ -317,6 +345,13 @@ func (w *worker) waitForStarts(ctx context.Context) error {
 			}
 		}
 		for _, s := range s.members {
+			if !s.refresh.drain() {
+				select {
+				case <-s.refresh.done:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
 			if s.archive != nil {
 				select {
 				case <-s.archive:
