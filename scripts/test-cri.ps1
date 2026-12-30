@@ -73,14 +73,14 @@ try {
     }
     $caps=Invoke-Lab capabilities --engine cri | ConvertFrom-Json
     $f=$caps.features
-    if($caps.network -ne 'runtime' -or $caps.runtime -ne 'pipe-lab' -or !$f.CRILogFiles -or !$f.ResourceMetrics -or !$f.Exec -or $f.TCP -or $f.InteractiveExec -or $f.Volume -or $f.Services -or $f.NetworkPolicy -or $f.MultiNode){throw 'Wrong capabilities'}
+    if($caps.network -ne 'runtime' -or $caps.runtime -ne 'pipe-lab' -or !$f.CRILogFiles -or !$f.ResourceMetrics -or !$f.Exec -or $f.TCP -or $f.InteractiveExec -or $f.Volume -or $f.IdentityFiles -or $f.Services -or $f.NetworkPolicy -or $f.MultiNode){throw 'Wrong capabilities'}
     Invoke-Lab up --engine cri
     if(Invoke-Kube get storageclass winkube-local --ignore-not-found -o name){throw 'Unexpected local provisioner'}
     $node=(Invoke-Kube get node winkube-local -o json | ConvertFrom-Json).status
     if($node.nodeInfo.containerRuntimeVersion -ne 'pipe-lab://cri-v1' -or $node.allocatable.pods -ne 4){throw 'Incorrect runtime or node budget'}
     Invoke-Kube wait serviceaccount/default --for=create --timeout=30s
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='sample';labels=@{app='sample'}}
-        spec=@{terminationGracePeriodSeconds=1;securityContext=@{seccompProfile=@{type='RuntimeDefault'}}
+        spec=@{automountServiceAccountToken=$false;terminationGracePeriodSeconds=1;securityContext=@{seccompProfile=@{type='RuntimeDefault'}}
             initContainers=@(@{name='init';image='alpine:3.22';command=@('sh','-c','echo preparing; echo initialized')})
             containers=@(@{name='app';image='alpine:3.22';ports=@(@{containerPort=8080});command=@('sh','-c','echo started; echo diagnostic >&2; exec sleep 600')
                 env=@(@{name='POD_IP';valueFrom=@{fieldRef=@{fieldPath='status.podIP'}}})
@@ -114,7 +114,11 @@ try {
     $usage
     # Verify that the user-facing kubectl wrapper preserves the separator.
     if((Invoke-Lab kubectl --cache-dir "$root/cache" exec sample -c app '--' uname -m) -ne 'x86_64'){throw 'kubectl wrapper failed'}
-    Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='storage'};spec=@{volumes=@(@{name='cache';emptyDir=@{}})
+    Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='identity'};spec=@{
+        containers=@(@{name='app';image='alpine:3.22';command=@('true')})}}
+    Wait-Reason identity
+    Invoke-Kube delete pod identity
+    Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='storage'};spec=@{automountServiceAccountToken=$false;volumes=@(@{name='cache';emptyDir=@{}})
         containers=@(@{name='app';image='alpine:3.22';volumeMounts=@(@{name='cache';mountPath='/cache'})})}}
     Wait-Reason storage
     Submit-Object @{apiVersion='networking.k8s.io/v1';kind='NetworkPolicy';metadata=@{name='block'};spec=@{podSelector=@{matchLabels=@{app='sample'}};policyTypes=@('Ingress')}}

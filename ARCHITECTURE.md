@@ -128,6 +128,10 @@ The Docker adapter checks the volume owner, driver and options. It mounts only s
 
 The [worker](upstream/cmd/winkube-worker/projection.go) resolves ConfigMaps, Secrets and Downward API fields into relative paths, bytes, modes and optional user IDs. The [refresh loop](upstream/cmd/winkube-worker/refresh.go) serializes updates per container attempt and joins pending work before removal. A provider can batch initial writes. Each volume publishes its own generation.
 
+The [node identity manager](upstream/cmd/winkube-worker/identity.go) uses the assigned node's API client. It requests Pod-bound ServiceAccount tokens. It watches ClusterTrustBundles and limits PodCertificateRequest watches to that node. The upstream issuing manager generates the private key and sends a request to the API. The selected signer runs separately. The worker drops cached credentials when the Pod retires.
+
+A token or private key marks the complete volume as sensitive. The Docker adapter creates a private tmpfs volume for each such mount. A temporary helper keeps the filesystem mounted until the container starts. The control plane has no dependency on the storage provider.
+
 The Docker adapter mounts the new volumes in a disconnected helper. The helper invokes the pinned [Kubernetes atomic writer](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/volume/util/atomic_writer.go) inside the Linux engine. A directory lock serializes writes across worker restarts. The provider rebuilds ownership from container mounts and volume labels. It excludes deletion during helper attachment and termination message reads.
 
 ## Logging and events

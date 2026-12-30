@@ -94,7 +94,7 @@ func (w *worker) refreshFiles(p *v1.Pod, c v1.Container, i *cri.Container, r *vo
 			}
 			files, err := w.projectFiles(ctx, current, v)
 			if err == nil {
-				err = provider.RefreshVolume(ctx, sandbox, instance, contract.Volume{Name: v.Name, Container: c.Name, Files: files, ReadOnly: true, FSGroup: groupFor(current)})
+				err = provider.RefreshVolume(ctx, sandbox, instance, contract.Volume{Name: v.Name, Container: c.Name, Files: files, ReadOnly: true, Sensitive: privateVolume(v), FSGroup: groupFor(current)})
 			}
 			if err != nil {
 				failures = append(failures, err)

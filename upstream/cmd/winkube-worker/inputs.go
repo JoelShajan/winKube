@@ -118,7 +118,7 @@ func (w *worker) volumes(ctx context.Context, p *v1.Pod, c v1.Container, paths m
 		mounted[m.Name] = true
 	}
 	for _, v := range p.Spec.Volumes {
-		if !mounted[v.Name] || apiAccess(v) || v.Image != nil {
+		if !mounted[v.Name] || v.Image != nil {
 			continue
 		}
 		spec := contract.Volume{Name: v.Name, Container: c.Name, SubPaths: paths[v.Name], FSGroup: groupFor(p)}
@@ -133,6 +133,7 @@ func (w *worker) volumes(ctx context.Context, p *v1.Pod, c v1.Container, paths m
 			}
 		case fileVolume(v):
 			spec.ReadOnly = true
+			spec.Sensitive = privateVolume(v)
 			spec.Files, err = w.projectFiles(ctx, p, v)
 		default:
 			return nil, errors.New("unsupported volume")

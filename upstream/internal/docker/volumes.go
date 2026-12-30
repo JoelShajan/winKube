@@ -143,7 +143,7 @@ func (d *dockerRuntime) Prepare(ctx context.Context, uid, _ string, v contract.V
 		if encodeErr != nil {
 			return "", encodeErr
 		}
-		err = d.writeVolumes(ctx, uid, "directories", []volumeWrite{{name, labels, v, payload}})
+		err = d.writeVolumes(ctx, uid, "directories", false, []volumeWrite{{name, labels, v, payload}})
 	}
 	if err != nil {
 		return "", err
@@ -202,7 +202,13 @@ func (d *dockerRuntime) discardProjections(keys []mountKey) {
 		d.mu.Unlock()
 		labels := map[string]string{ownerKey: d.owner, podKey: k.pod, kindKey: "projection", projectionMember: k.container}
 		if d.volume(ctx, k.source, labels, false) != nil {
-			continue
+			labels[privateProjection] = "true"
+			if d.localVolume(ctx, k.source, labels, projectionOptions(true), false) != nil {
+				continue
+			}
+			if err := d.releasePrivateHolder(ctx, k); err != nil {
+				continue
+			}
 		}
 		// Docker refuses a non-forced delete while another container still
 		// uses the volume. Sandbox reclamation retries any failed removal.

@@ -18,10 +18,21 @@ import (
 )
 
 const projectionName = "io.winkube.projection-name"
+const privateProjection = "io.winkube.identity"
+
+// Use an engine-owned memory filesystem for a whole credential generation.
+// No workload chooses a driver option or sees a writable mount.
+func projectionOptions(private bool) map[string]string {
+	if !private {
+		return nil
+	}
+	return map[string]string{"type": "tmpfs", "device": "tmpfs", "o": "nosuid,nodev"}
+}
 
 type projectedState struct {
-	name   string
-	digest [sha256.Size]byte
+	name    string
+	digest  [sha256.Size]byte
+	private bool
 }
 
 // RefreshVolume can only change a private projection mounted by the
@@ -54,10 +65,13 @@ func (d *dockerRuntime) RefreshVolume(ctx context.Context, sandbox, instance str
 		if err != nil {
 			return err
 		}
+		if known && state.private != v.Sensitive {
+			return errors.New("projection storage class changed")
+		}
 		if known && state.digest == sha256.Sum256(payload) {
 			return nil
 		}
-		if err := d.volume(ctx, k.source, labels, false); err != nil {
+		if err := d.localVolume(ctx, k.source, labels, projectionOptions(v.Sensitive), false); err != nil {
 			if known {
 				return err
 			}
@@ -69,7 +83,11 @@ func (d *dockerRuntime) RefreshVolume(ctx context.Context, sandbox, instance str
 }
 
 func projectionLabels(uid, owner string, v contract.Volume) map[string]string {
-	return map[string]string{ownerKey: owner, podKey: uid, kindKey: "projection", projectionMember: v.Container, projectionName: v.Name}
+	labels := map[string]string{ownerKey: owner, podKey: uid, kindKey: "projection", projectionMember: v.Container, projectionName: v.Name}
+	if v.Sensitive {
+		labels[privateProjection] = "true"
+	}
+	return labels
 }
 
 func filePayload(v contract.Volume) ([]byte, error) {
@@ -90,7 +108,7 @@ func filePayload(v contract.Volume) ([]byte, error) {
 }
 
 func (d *dockerRuntime) publish(ctx context.Context, name string, labels map[string]string, v contract.Volume, payload []byte) error {
-	if err := d.writeVolumes(ctx, labels[podKey], "project", []volumeWrite{{name, labels, v, payload}}); err != nil {
+	if err := d.writeVolumes(ctx, labels[podKey], "project", true, []volumeWrite{{name, labels, v, payload}}); err != nil {
 		return err
 	}
 	d.mu.Lock()
@@ -98,7 +116,7 @@ func (d *dockerRuntime) publish(ctx context.Context, name string, labels map[str
 	if d.published == nil {
 		d.published = map[string]projectedState{}
 	}
-	d.published[name] = projectedState{v.Name, sha256.Sum256(payload)}
+	d.published[name] = projectedState{v.Name, sha256.Sum256(payload), v.Sensitive}
 	return nil
 }
 
@@ -147,14 +165,19 @@ func (d *dockerRuntime) PrepareFiles(ctx context.Context, uid string, volumes []
 		_, key := ephemeralID(v)
 		name := d.volumePrefix(uid) + key
 		labels := projectionLabels(uid, d.owner, v)
-		if err := d.volume(ctx, name, labels, true); err != nil {
+		if err := d.localVolume(ctx, name, labels, projectionOptions(v.Sensitive), true); err != nil {
 			return nil, err
 		}
 		allocated = append(allocated, mountKey{uid, v.Container, name})
+		if v.Sensitive {
+			if err := d.holdMemory(ctx, uid, name); err != nil {
+				return nil, err
+			}
+		}
 		sources[v.Name] = name
 		writes = append(writes, volumeWrite{name, labels, v, payload})
 	}
-	if err := d.writeVolumes(ctx, uid, "project", writes); err != nil {
+	if err := d.writeVolumes(ctx, uid, "project", false, writes); err != nil {
 		return nil, err
 	}
 	d.mu.Lock()
@@ -168,7 +191,7 @@ func (d *dockerRuntime) PrepareFiles(ctx context.Context, uid string, volumes []
 	for i, write := range writes {
 		d.mounts[allocated[i]] = true
 		d.subPaths[allocated[i]] = maps.Clone(write.spec.SubPaths)
-		d.published[write.name] = projectedState{write.spec.Name, sha256.Sum256(write.payload)}
+		d.published[write.name] = projectedState{write.spec.Name, sha256.Sum256(write.payload), write.spec.Sensitive}
 	}
 	allocated = nil
 	return sources, nil
@@ -176,7 +199,7 @@ func (d *dockerRuntime) PrepareFiles(ctx context.Context, uid string, volumes []
 
 // Only verified mounts cross this boundary. The indexes, not workload paths,
 // determine helper destinations. File contents travel through stdin.
-func (d *dockerRuntime) writeVolumes(ctx context.Context, uid, action string, writes []volumeWrite) error {
+func (d *dockerRuntime) writeVolumes(ctx context.Context, uid, action string, refresh bool, writes []volumeWrite) error {
 	if d.bridge == nil || len(writes) == 0 {
 		return errors.New("invalid volume writer configuration")
 	}
@@ -202,7 +225,12 @@ func (d *dockerRuntime) writeVolumes(ctx context.Context, uid, action string, wr
 		data = append(data, write.payload)
 		for _, file := range write.spec.Files {
 			if file.User != nil {
+				// AtomicWriter compares the previous generation, including
+				// owner-only files already assigned to a non-root workload.
 				host["CapAdd"] = []string{"CHOWN"}
+				if refresh {
+					host["CapAdd"] = []string{"CHOWN", "DAC_OVERRIDE"}
+				}
 				break
 			}
 		}
@@ -237,7 +265,7 @@ func (d *dockerRuntime) writeVolumes(ctx context.Context, uid, action string, wr
 }
 
 // A tmpfs volume must stay mounted between init and application attempts.
-// This holder has no network and sees only its own Pod's scratch volume.
+// This holder has no network and sees only its assigned volume.
 func (d *dockerRuntime) holdMemory(ctx context.Context, uid, name string) error {
 	d.holderMu.Lock()
 	defer d.holderMu.Unlock()
@@ -276,4 +304,44 @@ func (d *dockerRuntime) holdMemory(ctx context.Context, uid, name string) error 
 		return err
 	}
 	return nil
+}
+
+// After Docker starts the workload its mount keeps the tmpfs alive. A
+// failed holder removal is retried during projection retirement.
+func (d *dockerRuntime) releaseStagingHolders(ctx context.Context, id string) {
+	d.mu.Lock()
+	var staged []mountKey
+	for _, k := range d.projections[id] {
+		if d.published[k.source].private {
+			staged = append(staged, k)
+		}
+	}
+	d.mu.Unlock()
+	for _, k := range staged {
+		_ = d.releasePrivateHolder(ctx, k)
+	}
+}
+
+// Remove only the holder that references this exact attempt's private
+// projection. A replacement with the same name is never a deletion target.
+func (d *dockerRuntime) releasePrivateHolder(ctx context.Context, k mountKey) error {
+	d.holderMu.Lock()
+	defer d.holderMu.Unlock()
+	var got struct {
+		ID     string
+		Config struct{ Labels map[string]string }
+		Mounts []struct{ Name string }
+	}
+	err := d.call(ctx, "GET", "/containers/"+url.PathEscape(k.source+"-holder")+"/json", nil, &got)
+	if errors.Is(err, errMissing) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	labels := got.Config.Labels
+	if len(got.ID) != 64 || labels[ownerKey] != d.owner || labels[podKey] != k.pod || labels[kindKey] != "memory-holder" || len(got.Mounts) != 1 || got.Mounts[0].Name != k.source {
+		return errors.New("unexpected credential holder")
+	}
+	return d.removeHelper(ctx, helper{ID: got.ID})
 }

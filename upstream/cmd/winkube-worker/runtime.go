@@ -142,7 +142,7 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 		vol, ok := plan.volumes[mount.Name]
 		if !ok {
 			continue
-		} // the automatically projected API credential is intentionally omitted
+		}
 		if prepared[mount.Name] == "" {
 			vol.Container = c.Name
 			src, err := w.backend.Prepare(ctx, id, ref.Image, vol)

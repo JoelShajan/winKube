@@ -349,21 +349,29 @@ func (d *dockerRuntime) StartContainer(ctx context.Context, r *cri.StartContaine
 	if err := d.authorize(r.ContainerId); err != nil {
 		return nil, err
 	}
+	if err := d.startOwned(ctx, r.ContainerId); err != nil {
+		return nil, err
+	}
+	d.releaseStagingHolders(ctx, r.ContainerId)
+	return &cri.StartContainerResponse{}, nil
+}
+
+func (d *dockerRuntime) startOwned(ctx context.Context, id string) error {
 	d.guards.Lock()
 	defer d.guards.Unlock()
 	d.mu.Lock()
-	uid := d.owned[r.ContainerId]
+	uid := d.owned[id]
 	d.mu.Unlock()
 	if d.guards.desired[uid].Isolated() {
 		id := d.pauseID(uid)
 		if id == "" {
-			return nil, status.Error(codes.FailedPrecondition, "network policy changed during creation")
+			return status.Error(codes.FailedPrecondition, "network policy changed during creation")
 		}
 		if err := d.ensureFilter(ctx, uid, id); err != nil {
-			return nil, status.Error(codes.FailedPrecondition, "network policy could not be installed")
+			return status.Error(codes.FailedPrecondition, "network policy could not be installed")
 		}
 	}
-	return &cri.StartContainerResponse{}, d.call(ctx, "POST", "/containers/"+r.ContainerId+"/start", nil, nil)
+	return d.call(ctx, "POST", "/containers/"+id+"/start", nil, nil)
 }
 
 // StopContainer requests termination with the supplied grace period in seconds.

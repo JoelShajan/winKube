@@ -336,3 +336,11 @@ Follow Kubernetes [emptyDir sizing and directory permissions](https://github.com
 ## 053 · Serialize volume attachment with reclamation
 
 Docker can create a named volume when a mount source disappears. Keep ownership verification and attachment within a shared volume lock. Reclamation requires exclusive access. Pass ownership labels to the staging mount. Never treat a name prefix alone as authorization to delete a volume. Persistent claims retain a separate reclamation path.
+
+## 054 · Bind workload credentials to the assigned Pod
+
+Use the upstream [token manager](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/token/token_manager.go) with the node client. Send the ServiceAccount UID as a precondition. Bind the request to the Pod UID. Let the API select the default audience. Disable the [migration extension](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubeapiserver/options/authentication.go) so that the automatic mount uses short-lived tokens. Publish the signing key URL through the in-cluster issuer Service. The host API listener stays on loopback.
+
+Use the pinned [kubelet managers](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/kubelet.go) for trust bundles and Pod certificates. Match the kubelet trust cache size of twice the node's Pod capacity. Scope certificate requests to the assigned node. Leave approval and signing to the configured signer. Keep private keys out of the control plane.
+
+Require memory-backed storage for the full volume if it contains a token or a private key. A temporary helper keeps the Docker mount alive until startup. The disconnected writer needs CHOWN for explicit file ownership. It also needs DAC_OVERRIDE during refresh to compare existing owner-only files. These permissions apply only to the writer. A provider without this storage capability must report the unsupported mount.

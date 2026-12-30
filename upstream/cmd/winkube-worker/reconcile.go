@@ -12,6 +12,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -205,6 +206,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			delete(pods, uid)
 			continue
 		}
+		w.identity.forget(types.UID(uid))
 		if pods[uid] == nil {
 			delete(w.slots, uid)
 			w.forgetLogs(uid)
@@ -261,11 +263,14 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 				s.rejected = true
 			}
 			delete(live, uid)
-			if !s.drainStarts(true, nil) && boxes[uid] != nil {
-				if err := w.release(ctx, i, boxes[uid].Id, 0); err != nil {
-					return err
+			if !s.drainStarts(true, nil) {
+				w.identity.forget(p.UID)
+				if boxes[uid] != nil {
+					if err := w.release(ctx, i, boxes[uid].Id, 0); err != nil {
+						return err
+					}
+					delete(w.slots, uid)
 				}
-				delete(w.slots, uid)
 			}
 			if err := statusError(p, w.syncPod(ctx, p, s, nil, err)); err != nil {
 				return err
@@ -290,6 +295,10 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 				}
 			}
 			s.mountBlocked = block != nil
+			if block == nil && w.identity != nil && w.events != nil {
+				slots := (*budget)[v1.ResourcePods]
+				w.identity.track(p, w.events.recorder, slots.Value())
+			}
 			if err := statusError(p, w.syncPod(ctx, p, s, i, block)); err != nil {
 				return err
 			}
@@ -297,6 +306,9 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 				continue
 			}
 		} else {
+			if finished(p) && !s.drainStarts(true, nil) {
+				w.identity.forget(p.UID)
+			}
 			// Restore routes for completed Pods after a worker restart.
 			w.publishPodRoutes(p, &p.Status, i)
 		}

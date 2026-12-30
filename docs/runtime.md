@@ -92,6 +92,8 @@ Implement `contract.PersistentStorage` to support local claims. Scope each claim
 
 Advertise `Files` and `LiveFiles` together for file projections. Implement [ProjectionUpdater](../upstream/internal/contract/provider.go) to replace a volume on the specified sandbox and container attempt. Reject stale identities. Keep the previous generation on a source read failure. An optional `ProjectionBatcher` can prepare several independent volumes for one attempt. Return one opaque source per volume and discard unpublished mounts on failure.
 
+Enable `IdentityFiles` only with live file support. Keep each `Sensitive` volume in memory from staging through removal. Mount it read-only in the workload. Accept the entire generation, including other sources in the same volume. Never write the payload to a host file or a container layer. The worker requests credentials with the assigned node identity. The provider receives only the files for that mount.
+
 The worker sends relative subpaths by container destination. Enable `SubPath` only when the provider can confine the mount to its volume. The provider must keep the original subpath binding during file updates. `MemoryEmptyDir` requires a shared memory filesystem that survives individual container exits. `FileGroup` adds the requested group to the container and applies group ownership to supported ephemeral volumes.
 
 For `ImageVolume`, the worker resolves the reference with the CRI image service and supplies the resolved ID in the read-only CRI mount. Image volumes have no Windows host path. Check the installed engine and its image store before using this feature.

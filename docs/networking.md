@@ -68,7 +68,7 @@ Run `winkube --cluster default down` to stop the default lab. This removes the m
 - A Service relay terminates the client connection. Backends see the relay's source address. ClientIP affinity uses a stable hash while the endpoint set is unchanged.
 - By default, Pods can contact each other across namespaces. Use [NetworkPolicy](network-policy.md) for IPv4 ingress and egress restrictions. Use separate labs for network separation. Do not run hostile code.
 - The Docker worker imports the bundled Linux x64 `winkube-netd` helper. Expect a DNS container, a small relay per ClusterIP and one additional frontend if you use NodePorts. Pods with init containers or several application containers also use a small process to hold the Pod network open. The control plane remains on Windows.
-- The API Service requires valid client credentials. winKube omits the automatic projected service account volume. Do not put your administrator kubeconfig into a workload.
+- The API Service requires valid client credentials. Use the Pod's [ServiceAccount](identity.md) for in-cluster requests. Do not put your administrator kubeconfig into a workload.
 
 ## Cluster address ranges
 

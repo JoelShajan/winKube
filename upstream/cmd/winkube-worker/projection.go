@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/projection"
@@ -16,25 +15,8 @@ import (
 	"k8s.io/utils/ptr"
 )
 
-// Admission adds this projection unless automount is disabled. The worker
-// does not issue tokens. Never skip a user data projection by name alone.
-func apiAccess(v v1.Volume) bool {
-	if v.Projected == nil || !strings.HasPrefix(v.Name, "kube-api-access-") {
-		return false
-	}
-	// Match the standard layout from plugin/pkg/admission/serviceaccount.
-	list := v.Projected.Sources
-	if len(list) != 3 {
-		return false
-	}
-	token, ca, ns := list[0].ServiceAccountToken, list[1].ConfigMap, list[2].DownwardAPI
-	return token != nil && token.Path == "token" && token.Audience == "" &&
-		ca != nil && ca.Name == "kube-root-ca.crt" && len(ca.Items) == 1 && ca.Items[0].Key == "ca.crt" && ca.Items[0].Path == "ca.crt" &&
-		ns != nil && len(ns.Items) == 1 && ns.Items[0].Path == "namespace" && ns.Items[0].FieldRef != nil && ns.Items[0].FieldRef.FieldPath == "metadata.namespace"
-}
-
 func fileVolume(v v1.Volume) bool {
-	return v.ConfigMap != nil || v.Secret != nil || v.DownwardAPI != nil || (v.Projected != nil && !apiAccess(v))
+	return v.ConfigMap != nil || v.Secret != nil || v.DownwardAPI != nil || v.Projected != nil
 }
 
 // Normalize standalone sources to the same ordered projection. Later sources
@@ -65,7 +47,7 @@ func (w *worker) projectFiles(ctx context.Context, p *v1.Pod, v v1.Volume) ([]co
 		files[name] = contract.File{Path: name, Data: data, Mode: int64(ptr.Deref(perm, mode)), User: user}
 		return nil
 	}
-	for _, source := range list {
+	for index, source := range list {
 		var name string
 		var optional bool
 		var items []v1.KeyToPath
@@ -95,7 +77,14 @@ func (w *worker) projectFiles(ctx context.Context, p *v1.Pod, v v1.Volume) ([]co
 		case source.ConfigMap != nil:
 			name, optional, items = source.ConfigMap.Name, enabled(source.ConfigMap.Optional), source.ConfigMap.Items
 		default:
-			return nil, errors.New("unsupported projection source")
+			entries, err := w.identity.identityFiles(ctx, p, v, index)
+			if err != nil {
+				return nil, err
+			}
+			for _, file := range entries {
+				files[file.Path] = file
+			}
+			continue
 		}
 		data, err := w.values(ctx, p.Namespace, name, source.Secret != nil, optional)
 		if err != nil {

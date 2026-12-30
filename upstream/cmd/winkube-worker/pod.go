@@ -10,6 +10,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+	nodestatus "k8s.io/kubernetes/pkg/kubelet/status"
 )
 
 func waitingStatus(c v1.Container, reason, message string) v1.ContainerStatus {
@@ -191,9 +192,13 @@ func (w *worker) setConditions(p *v1.Pod, next *v1.PodStatus, initialized, ready
 		if !initialized && reason == "PodInitializing" {
 			if kind == v1.PodInitialized {
 				v.Reason = "ContainersNotInitialized"
+				v.Message = nodestatus.GeneratePodInitializedCondition(p, &p.Status, next.InitContainerStatuses, next.Phase).Message
 			} else {
 				v.Reason = "ContainersNotReady"
 			}
+		}
+		if !ready && v.Reason == "ContainersNotReady" {
+			v.Message = nodestatus.GenerateContainersReadyCondition(p, &p.Status, next.ContainerStatuses, next.Phase).Message
 		}
 		if ready {
 			v.Status = v1.ConditionTrue

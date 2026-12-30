@@ -31,6 +31,7 @@ const SharedSandbox = "io.winkube.shared-sandbox"
 // Features describes operations available to the worker. A zero value leaves
 // all optional operations disabled. Check support before starting a Pod.
 type Features struct {
+	IdentityFiles                                                      bool
 	LiveFiles, SubPath, FileGroup, MemoryEmptyDir, ImageVolume         bool
 	TerminationFile                                                    bool
 	RuntimeDefaultSeccomp                                              bool
@@ -106,6 +107,7 @@ type ProjectionUpdater interface {
 
 // Volume is internal provider storage, never an arbitrary user host path.
 type Volume struct {
+	Sensitive   bool              // requires memory-backed staging and a read-only mount
 	SubPaths    map[string]string // container destination to relative path
 	FSGroup     *int64
 	MemoryBytes int64

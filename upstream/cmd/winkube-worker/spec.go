@@ -182,8 +182,6 @@ func validateVolumes(s *v1.PodSpec, f contract.Features) error {
 	}
 	for _, v := range s.Volumes {
 		switch {
-		case apiAccess(v):
-			continue
 		case v.PersistentVolumeClaim != nil:
 			if s.SecurityContext != nil && s.SecurityContext.FSGroup != nil {
 				return errors.New("persistent volume ownership changes unsupported")
@@ -217,9 +215,12 @@ func validateVolumes(s *v1.PodSpec, f contract.Features) error {
 			if !f.Files || !f.LiveFiles {
 				return capability(false, "live file projection")
 			}
+			if privateVolume(v) && !f.IdentityFiles {
+				return capability(false, "memory-backed identity projection")
+			}
 			list, _, _ := sources(v)
 			for _, s := range list {
-				if s.ConfigMap == nil && s.Secret == nil && s.DownwardAPI == nil {
+				if s.ConfigMap == nil && s.Secret == nil && s.DownwardAPI == nil && s.ServiceAccountToken == nil && s.PodCertificate == nil && s.ClusterTrustBundle == nil {
 					return errors.New("unsupported credential or trust projection")
 				}
 			}

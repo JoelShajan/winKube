@@ -47,4 +47,4 @@ kubectl delete configmap greeting
 
 If a required input is unavailable, an initial mount waits for it. During a refresh, a failed source read leaves the last published files in place. Check `kubectl describe pod reader` for a `FailedMount` event.
 
-The Docker worker supports `fsGroup` on file projections and scratch volumes. Persistent ownership changes, SELinux labels and host directory mounts remain unsupported. The worker omits the automatically injected API credential volume. Explicit ServiceAccount tokens, trust bundles and Pod certificates are unsupported. Check [external CRI limits](external-cri.md#supported-features) before using a different runtime.
+The Docker worker supports `fsGroup` on file projections and scratch volumes. Persistent ownership changes, SELinux labels and host directory mounts remain unsupported. See [workload identity](identity.md) for ServiceAccount tokens, trust bundles and Pod certificates. Check [external CRI limits](external-cri.md#supported-features) before using a different runtime.

@@ -76,6 +76,12 @@ Run `./scripts/test-scheduling.ps1 -Bin <extracted-folder>` on Windows with the 
 
 Run `./scripts/test-logging.ps1 -Bin <extracted-folder>` on Windows with the local Linux engine. Keep ports 18870–18872 free. The test checks output from a failed container and its replacement. It verifies byte limits, time filters, event delivery, log rotation and cleanup. A disposable Secret checks that diagnostics and API audit metadata exclude its value.
 
+## Workload identity checks
+
+Run `./scripts/test-identity.ps1 -Bin <extracted-folder> -Rotation -Recovery` with a local Linux Docker engine. Keep ports 18851–18853 free. Run this separately from the storage checks. A non-root Pod authenticates to the API. The script checks audience separation, read-only tmpfs mounts and token renewal without a restart. It restarts the disposable worker and checks for a new token in the original container. It verifies invalidation after deletion.
+
+Run the `identity` group with the [upstream runner](#upstream-network-checks). It includes Pod certificate issuance with a test signer and mutual TLS. Keep raw test output private. It can contain short-lived credentials.
+
 ## Projection checks
 
 Run `./scripts/test-projections.ps1 -Bin <extracted-folder>` with Docker Desktop in Linux mode. Use ports 18851–18853 and run this separately from the Pod and storage check. The script tests live replacement, a missing required key source, optional deletion, a pinned subpath and memory storage across worker recovery. It also checks for leftover volumes without ownership labels.
