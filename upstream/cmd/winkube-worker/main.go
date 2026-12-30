@@ -122,6 +122,14 @@ func localCA() ([]byte, error) {
 	return ca, nil
 }
 
+func serviceCIDR() (string, error) {
+	data, err := os.ReadFile("pki/service-cidr")
+	if os.IsNotExist(err) {
+		return "10.96.0.0/12", nil
+	}
+	return strings.TrimSpace(string(data)), err
+}
+
 func run(api, engine string, check, clean bool, settings workerSettings, budget nodeBudget, config external.Config, features bool, peerName string) (result error) {
 	count := settings.count
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -200,11 +208,27 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 	case "cri":
 		backend, err = external.New(initCtx, config, owner, clean)
 	case "docker":
+		if check && peer == nil {
+			// Preflight must account for approved workers without starting the gateway.
+			peers, err = enrollment.Peers()
+			if err != nil {
+				return err
+			}
+		}
 		local, remote, slotErr := slotReservations(count, budget.pods, peer, peers)
 		if slotErr != nil {
 			return slotErr
 		}
 		opts := docker.Options{LocalSlots: local, PeerSlots: remote, LogMiB: settings.logMiB, LogFiles: settings.logFiles, PIDLimit: settings.dockerPIDs}
+		if peer == nil && !clean && !features {
+			cidr, err := serviceCIDR()
+			if err != nil {
+				return err
+			}
+			if err := reserveDockerSlots(cidr, settings, &opts); err != nil {
+				return err
+			}
+		}
 		if peer == nil {
 			backend, err = docker.New(initCtx, owner, opts)
 		} else {
@@ -298,11 +322,9 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 		}
 	}
 	if provider, ok := backend.Extensions.(network.Provider); ok {
-		cidr := "10.96.0.0/12"
-		if data, readErr := os.ReadFile("pki/service-cidr"); readErr == nil {
-			cidr = strings.TrimSpace(string(data))
-		} else if !os.IsNotExist(readErr) {
-			return readErr
+		cidr, err := serviceCIDR()
+		if err != nil {
+			return err
 		}
 		prefix, err := netip.ParsePrefix(cidr)
 		if err != nil {

@@ -350,6 +350,76 @@ fn profiles() -> Result<Vec<(String, Profile)>> {
     Ok(all)
 }
 
+/// Find the other saved Service address with the longest common prefix.
+/// Any aligned IPv4 subnet that excludes this address excludes all others.
+/// Use the state path so a detached supervisor sees the same registry.
+pub(crate) fn nearest_service(dir: &Path) -> Result<Option<(String, std::net::Ipv4Addr)>> {
+    let Some(parent) = dir.parent() else {
+        return Ok(None);
+    };
+    let folder = dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let (registry, current) = if folder.eq_ignore_ascii_case("winkube") {
+        (parent.join("winKubeProfiles"), "default")
+    } else if let Some(name) = folder.strip_prefix("lab-")
+        && parent
+            .file_name()
+            .is_some_and(|v| v.eq_ignore_ascii_case("winKubeProfiles"))
+    {
+        (parent.to_owned(), name)
+    } else {
+        return Ok(None);
+    };
+    if !registry.try_exists()? {
+        return Ok(None);
+    }
+    let Some(address) = saved_service(dir)? else {
+        return Ok(None);
+    };
+    let mut others = Vec::new();
+    if current != "default"
+        && let Some(root) = registry.parent()
+        && let Some(default) = saved_service(&root.join("winKube"))?
+    {
+        others.push(("default".to_owned(), default));
+    }
+    for entry in fs::read_dir(registry)? {
+        let entry = entry?;
+        let file = entry.file_name();
+        let Some(name) = file.to_str().and_then(|s| s.strip_prefix("lab-")) else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case(current)
+            || !entry.file_type()?.is_dir()
+            || !entry.path().join("cluster.toml").try_exists()?
+        {
+            continue;
+        }
+        valid_name(name)?;
+        if let Some(other) = saved_service(&entry.path())? {
+            others.push((name.to_owned(), other));
+        }
+    }
+    Ok(others
+        .into_iter()
+        .min_by_key(|(_, ip)| u32::from(*ip) ^ u32::from(address)))
+}
+
+fn parse_service(value: &str) -> Result<std::net::Ipv4Addr> {
+    let (ip, _) = value
+        .trim()
+        .split_once('/')
+        .context("invalid Service range")?;
+    Ok(ip.parse()?)
+}
+
+fn saved_service(dir: &Path) -> Result<Option<std::net::Ipv4Addr>> {
+    let path = dir.join("pki/service-cidr");
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    parse_service(&fs::read_to_string(path)?).map(Some)
+}
+
 /// Lists available profiles and marks the current selection.
 pub fn list() -> Result<()> {
     let current = current()?;
@@ -433,6 +503,39 @@ pub fn create(options: &Create) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn closest_saved_service_is_independent_of_start_order() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let registry = temp.path().join("winKubeProfiles");
+        for (name, port) in [("left", 17000), ("right", 17003), ("far", 19870)] {
+            let dir = registry.join(format!("lab-{name}"));
+            fs::create_dir_all(dir.join("pki"))?;
+            fs::write(dir.join("cluster.toml"), "")?;
+            fs::write(
+                dir.join("pki/service-cidr"),
+                crate::credentials::service_range(port).0,
+            )?;
+        }
+        for (name, other) in [("left", "right"), ("right", "left")] {
+            let dir = registry.join(format!("lab-{name}"));
+            assert_eq!(nearest_service(&dir)?.unwrap().0, other);
+        }
+        assert!(nearest_service(temp.path())?.is_none());
+        fs::remove_file(registry.join("lab-left/cluster.toml"))?;
+        fs::remove_file(registry.join("lab-right/cluster.toml"))?;
+        assert!(nearest_service(&registry.join("lab-far"))?.is_none());
+        fs::create_dir_all(temp.path().join("winKube/pki"))?;
+        fs::write(
+            temp.path().join("winKube/pki/service-cidr"),
+            crate::credentials::service_range(PORTS[0]).0,
+        )?;
+        assert_eq!(
+            nearest_service(&registry.join("lab-far"))?.unwrap().0,
+            "default"
+        );
+        Ok(())
+    }
+
     #[test]
     fn reject_ambiguous_paths() {
         for name in ["", "..", "C:", "a/b", "a\\b", "White", "-ab"] {

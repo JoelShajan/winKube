@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/docker"
 	"github.com/JoelShajan/winKube/internal/enrollment"
 	v1 "k8s.io/api/core/v1"
 )
@@ -66,6 +67,26 @@ func TestNodeSlotReservations(t *testing.T) {
 	}
 	if _, _, err := slotReservations(1, 111, &peers[0], nil); err == nil {
 		t.Fatal("exceeded approved slots")
+	}
+}
+
+func TestFixedSlotReservations(t *testing.T) {
+	settings := defaultSettings()
+	settings.count = 5
+	settings.adjacentService = "right=10.132.214.0"
+	const cidr = "10.132.208.0/24"
+	for _, tc := range []struct {
+		perNode uint
+		remote  int64
+		fits    bool
+	}{
+		{102, 1, true}, {102, 2, true}, {110, 0, true}, {1, 512, false}, {153, 0, false},
+	} {
+		local := int64(tc.perNode) * int64(settings.count)
+		err := reserveDockerSlots(cidr, settings, &docker.Options{LocalSlots: local, PeerSlots: tc.remote})
+		if (err == nil) != tc.fits {
+			t.Fatal(tc, err)
+		}
 	}
 }
 

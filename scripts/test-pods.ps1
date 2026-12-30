@@ -25,6 +25,17 @@ function Add-TestPod($Name,$Container,$Policy='Never',$Extra=@{}){
 function Wait-TestPod($Name,$Phase){
     Invoke-Kube wait "pod/$Name" "--for=jsonpath={.status.phase}=$Phase" --timeout=150s
 }
+function Wait-NetworkRelease($Pod) {
+    # The status update can precede the next sandbox inventory.
+    $until = [DateTime]::UtcNow.AddSeconds(150)
+    do {
+        $holder = docker ps -aq --filter $label --filter "label=io.winkube.sandbox=$($Pod.metadata.uid)"
+        if ($LASTEXITCODE) { throw 'Cannot list sandbox holders' }
+        if (!$holder) { return }
+        Start-Sleep -Seconds 1
+    } while ([DateTime]::UtcNow -lt $until)
+    throw "Completed Pod $($Pod.metadata.name) retained its network"
+}
 function Invoke-Lab {
     & $w --state $state @args
     if($LASTEXITCODE){throw "Lab command failed: $args"}
@@ -155,6 +166,7 @@ try {
         $failed.status.containerStatuses[0].state.waiting.reason -ne 'PodInitializing') {
         throw 'Failed init status mismatch'
     }
+    Wait-NetworkRelease $failed
     Invoke-Kube delete pod failed-init
     $bad.securityContext=@{allowPrivilegeEscalation=$true}
     Add-TestPod unsafe-init $app Never @{initContainers=@($bad)}
@@ -164,13 +176,15 @@ try {
     Write-Host 'Init failure and elevated spec rejection passed'
     $mount=@{name='scratch';mountPath='/work'}
     $retry=@{name='retry';image='alpine:3.22';command=@('sh','-ec','if ! test -e /work/once; then touch /work/once; exit 9; fi');volumeMounts=@($mount)}
-    $app.command=@('cat','/work/once')
+    $app.command=@('sh','-ec','cat /work/once && echo completed')
     $app.volumeMounts=@($mount)
     Add-TestPod retry-init $app OnFailure @{initContainers=@($retry);volumes=@(@{name='scratch';emptyDir=@{}})}
     Wait-TestPod retry-init Succeeded
     $retried=Invoke-Kube get pod retry-init -o json|ConvertFrom-Json
     $status=$retried.status.initContainerStatuses[0]
     if($status.restartCount -ne 1 -or $status.lastState.terminated.exitCode -ne 9 -or $retried.status.containerStatuses[0].restartCount -ne 0){throw 'Incorrect init retry accounting'}
+    Wait-NetworkRelease $retried
+    if ((Invoke-Kube logs retry-init -c $app.name) -ne 'completed') { throw 'Lost completed logs' }
     Invoke-Kube delete pod retry-init
     Write-Host 'Init retry and completion passed'
     Invoke-Kube apply -f $example

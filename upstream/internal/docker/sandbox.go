@@ -15,14 +15,15 @@ import (
 )
 
 // RunPodSandbox reserves the Pod UID. For shared namespaces, a separate
-// holder survives member restarts until the sandbox is removed.
+// holder survives member restarts until the sandbox stops.
 func (d *dockerRuntime) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest) (*cri.RunPodSandboxResponse, error) {
 	uid := r.GetConfig().GetMetadata().GetUid()
 	if !safeID.MatchString(uid) {
 		return nil, errors.New("invalid Pod UID")
 	}
-	if r.Config.Annotations[contract.SharedSandbox] == "true" {
-		if err := d.ensurePause(ctx, uid, r.Config); err != nil {
+	shared := r.Config.Annotations[contract.SharedSandbox] == "true"
+	if shared || len(d.options.fixedIPs) > 0 {
+		if err := d.ensurePause(ctx, uid, r.Config, shared); err != nil {
 			return nil, err
 		}
 	}
@@ -97,12 +98,26 @@ func (d *dockerRuntime) ListPodSandbox(ctx context.Context, _ *cri.ListPodSandbo
 	return out, nil
 }
 
-// StopPodSandbox stops the known containers belonging to the selected Pod.
+// StopPodSandbox releases the shared namespace after stopping its members.
+// Leave exited attempts and volumes intact until the worker removes them.
 func (d *dockerRuntime) StopPodSandbox(ctx context.Context, r *cri.StopPodSandboxRequest) (*cri.StopPodSandboxResponse, error) {
+	if err := d.stopMembers(ctx, r.PodSandboxId); err != nil {
+		return nil, err
+	}
+	d.guards.Lock()
+	defer d.guards.Unlock()
+	delete(d.guards.installed, d.pauseID(r.PodSandboxId))
+	if err := d.removePause(ctx, r.PodSandboxId); err != nil {
+		return nil, err
+	}
+	return &cri.StopPodSandboxResponse{}, nil
+}
+
+func (d *dockerRuntime) stopMembers(ctx context.Context, pod string) error {
 	d.mu.Lock()
 	var ids []string
 	for id, uid := range d.owned {
-		if uid == r.PodSandboxId {
+		if uid == pod {
 			ids = append(ids, id)
 		}
 	}
@@ -113,7 +128,7 @@ func (d *dockerRuntime) StopPodSandbox(ctx context.Context, r *cri.StopPodSandbo
 			failures = append(failures, err)
 		}
 	}
-	return &cri.StopPodSandboxResponse{}, errors.Join(failures...)
+	return errors.Join(failures...)
 }
 
 // RemovePodSandbox releases namespace and scratch resources. Persistent

@@ -50,6 +50,7 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	// forwarding table. Keep remote identities out of cleanup and local policy.
 	destinations, participants := owned, owned
 	if w.verified != nil {
+		slices.Items = currentSlices(svcs.Items, slices.Items)
 		destinations, participants = w.verified.endpoints(owned, w.network.podRange, slices.Items)
 	}
 	plan := w.network.plan(svcs.Items, slices.Items, destinations)
@@ -88,6 +89,34 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	// run concurrently with the next network reconciliation.
 	w.network.services.Store(svcs)
 	return nil
+}
+
+// Service and EndpointSlice lists can straddle deletion and name reuse.
+// Check the owner before a slice can authorize a peer or supply DNS records.
+// Manual slices and other controllers may associate by label alone.
+func currentSlices(services []v1.Service, slices []discovery.EndpointSlice) []discovery.EndpointSlice {
+	current := make(map[string]*v1.Service, len(services))
+	for i := range services {
+		svc := &services[i]
+		if svc.DeletionTimestamp == nil {
+			current[svc.Namespace+"/"+svc.Name] = svc
+		}
+	}
+	return dedup.DeleteFunc(slices, func(s discovery.EndpointSlice) bool {
+		svc := current[s.Namespace+"/"+s.Labels[discovery.LabelServiceName]]
+		return svc == nil || !matchesOwner(&s, svc)
+	})
+}
+
+func matchesOwner(slice *discovery.EndpointSlice, svc *v1.Service) bool {
+	owner := meta.GetControllerOfNoCopy(slice)
+	if owner == nil {
+		return true
+	}
+	if owner.Kind != "Service" {
+		return slice.Labels[discovery.LabelManagedBy] != "endpointslice-controller.k8s.io"
+	}
+	return owner.APIVersion == "v1" && owner.Name == svc.Name && owner.UID != "" && owner.UID == svc.UID
 }
 
 func addAddress(records map[string]network.Record, key, ip string) {
@@ -160,6 +189,9 @@ func (n *networking) plan(services []v1.Service, slices []discovery.EndpointSlic
 			}
 		}
 		for _, slice := range grouped[key] {
+			if !matchesOwner(slice, &svc) {
+				continue
+			}
 			for _, ep := range slice.Endpoints {
 				if ptr.Deref(ep.Conditions.Terminating, false) || (!svc.Spec.PublishNotReadyAddresses && !ptr.Deref(ep.Conditions.Ready, true)) {
 					continue

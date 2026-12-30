@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/network"
-	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
 const policyKey = "io.winkube.policy"
@@ -144,7 +143,7 @@ func (d *dockerRuntime) syncFilters(ctx context.Context, plan network.Plan) erro
 		if err := d.ensureFilter(ctx, uid, id); err != nil {
 			// Do not leave a running application with a weaker old filter.
 			stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			_, stopErr := d.StopPodSandbox(stopCtx, &cri.StopPodSandboxRequest{PodSandboxId: uid})
+			stopErr := d.stopMembers(stopCtx, uid)
 			cancel()
 			failures = append(failures, fmt.Errorf("isolate Pod %s: %w", uid, errors.Join(err, stopErr)))
 		}

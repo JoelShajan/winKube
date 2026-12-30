@@ -101,6 +101,39 @@ func layout(cidr string, slots int64) (subnet, gateway, pool, dns string, err er
 	return parent.String(), gateway, pool, dns, nil
 }
 
+// automaticCapacity returns the largest Docker IPAM pool that leaves the
+// adjacent profile outside this bridge. Two disjoint Service addresses
+// must differ at or before the last bit of the chosen bridge prefix.
+func automaticCapacity(cidr string, adjacent netip.Addr) (int64, error) {
+	subnet, _, pool, _, err := layout(cidr, 1)
+	if err != nil {
+		return 0, err
+	}
+	base := netip.MustParsePrefix(subnet)
+	if adjacent.IsValid() && (!adjacent.Is4() || base.Contains(adjacent)) {
+		return 0, fmt.Errorf("network %s conflicts with Service address %s", subnet, adjacent)
+	}
+	if cidr == "10.96.0.0/12" {
+		return usableAddresses(netip.MustParsePrefix(pool)), nil
+	}
+	if !adjacent.IsValid() {
+		return maxPoolSlots, nil
+	}
+	left, right := base.Addr().As4(), adjacent.As4()
+	diff := binary.BigEndian.Uint32(left[:]) ^ binary.BigEndian.Uint32(right[:])
+	prefix := bits.LeadingZeros32(diff) + 1
+	if prefix == base.Bits() {
+		// Only the original pool beside the helpers fits.
+		return usableAddresses(netip.MustParsePrefix(pool)), nil
+	}
+	// The Service range and Pod pool must occupy opposite halves.
+	return min(maxPoolSlots, int64(1)<<(32-prefix-1)-1), nil
+}
+
+func usableAddresses(pool netip.Prefix) int64 {
+	return int64(1)<<(32-pool.Bits()) - 1
+}
+
 // PodRange returns the verified IPAM range after OpenNetwork succeeds.
 func (d *dockerRuntime) PodRange() netip.Prefix { return d.bridge.pool }
 
@@ -220,7 +253,7 @@ func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, e
 	if err := d.clearFilterHelpers(ctx); err != nil {
 		return "", err
 	}
-	slots := d.options.LocalSlots + d.options.PeerSlots
+	slots := d.options.LocalSlots + d.options.PeerSlots - int64(len(d.options.fixedIPs))
 	subnet, gateway, pool, dns, err := layout(cidr, slots)
 	if err != nil {
 		return "", err
@@ -239,7 +272,7 @@ func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, e
 		if parseErr != nil || !assigned.Addr().Is4() || assigned != assigned.Masked() {
 			return "", errors.New("invalid shared Pod range")
 		}
-		usable := int64(1)<<(32-assigned.Bits()) - 1
+		usable := usableAddresses(assigned)
 		if usable < slots {
 			return "", errors.New("shared network has insufficient Pod addresses")
 		}

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"time"
@@ -16,6 +18,7 @@ type podSlot struct {
 	box          sandboxRef
 	members      map[string]*slot
 	retiring     <-chan error
+	stoppedBox   string
 	rejected     bool
 	admitted     bool
 	mountBlocked bool
@@ -116,6 +119,43 @@ func statusError(p *v1.Pod, err error) error {
 		return nil
 	}
 	return err
+}
+
+// StopPodSandbox releases the network. Keep the stopped containers and
+// sandbox metadata available for logs until deletion. Run before starting
+// replacements on any node because they can share the same address pool.
+func (w *worker) stopCompleted(ctx context.Context, view *nodeView) error {
+	var failures []error
+	for uid, box := range view.boxes {
+		p := view.pods[uid]
+		if p == nil || p.DeletionTimestamp != nil || !finished(p) || box.State != cri.PodSandboxState_SANDBOX_READY {
+			continue
+		}
+		s := w.slots[uid]
+		if s == nil {
+			s = &podSlot{box: sandboxRef{id: box.Id}, members: map[string]*slot{}}
+			w.slots[uid] = s
+		}
+		if s.stoppedBox == box.Id || s.retiring != nil || s.drainStarts(false, nil) {
+			continue
+		}
+		exited := true
+		for _, c := range view.live[uid] {
+			if c.State != cri.ContainerState_CONTAINER_EXITED {
+				exited = false
+				break
+			}
+		}
+		if !exited {
+			continue
+		}
+		if _, err := w.backend.Runtime.StopPodSandbox(ctx, &cri.StopPodSandboxRequest{PodSandboxId: box.Id}); err != nil {
+			failures = append(failures, fmt.Errorf("stop completed sandbox for Pod %s: %w", uid, err))
+			continue
+		}
+		s.stoppedBox = box.Id
+	}
+	return errors.Join(failures...)
 }
 
 func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTable, networkReady bool) error {
@@ -275,32 +315,7 @@ func (w *worker) retire(p *v1.Pod, i members, box string, prior *podSlot) error 
 	// Publish a terminal phase only after all runtime cleanup succeeded.
 	// The API checks the original UID and resource version on this update.
 	if len(p.Finalizers) > 0 && !finished(p) {
-		terminal := p.DeepCopy()
-		terminal.Status.Phase = v1.PodFailed
-		terminal.Status.Reason = "Terminated"
-		terminal.Status.Message = "Pod deleted before completion"
-		terminal.Status.ObservedGeneration = p.Generation
-		for n := range terminal.Status.Conditions {
-			c := &terminal.Status.Conditions[n]
-			if c.Type == v1.PodReady || c.Type == v1.ContainersReady {
-				if c.Status != v1.ConditionFalse {
-					c.LastTransitionTime = meta.Now()
-				}
-				c.Status, c.Reason, c.Message = v1.ConditionFalse, "PodFailed", ""
-			}
-		}
-		for _, group := range [][]v1.ContainerStatus{terminal.Status.InitContainerStatuses, terminal.Status.ContainerStatuses} {
-			for n := range group {
-				c := &group[n]
-				c.Ready = false
-				if c.State.Running != nil {
-					c.State = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{
-						Reason: "ContainerStatusUnknown", ExitCode: 137, ContainerID: c.ContainerID,
-						StartedAt: c.State.Running.StartedAt, FinishedAt: meta.Now(),
-					}}
-				}
-			}
-		}
+		terminal := failedPod(p, "Terminated", "Pod deleted before completion")
 		if _, err := w.client.Pods(p.Namespace).UpdateStatus(ctx, terminal, meta.UpdateOptions{}); err != nil {
 			if apierrors.IsNotFound(err) {
 				return nil

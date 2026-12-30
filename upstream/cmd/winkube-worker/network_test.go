@@ -35,6 +35,40 @@ func testPlan() (*networking, v1.Service, discovery.EndpointSlice, map[string]st
 	return n, s, slice, owned
 }
 
+func TestServiceReplacement(t *testing.T) {
+	n, svc, slice, owned := testPlan()
+	svc.UID = "new"
+	slice.Labels[discovery.LabelManagedBy] = "endpointslice-controller.k8s.io"
+	for _, tc := range []struct {
+		name, kind, service string
+		uid                 types.UID
+		want                bool
+	}{
+		{"old", "Service", svc.Name, "old", false},
+		{"current", "Service", svc.Name, svc.UID, true},
+		{"wrong name", "Service", "other", svc.UID, false},
+		{"wrong kind", "Pod", svc.Name, svc.UID, false},
+		{"absent", "", "", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sl := slice.DeepCopy()
+			if tc.kind != "" {
+				sl.OwnerReferences = []meta.OwnerReference{{APIVersion: "v1", Kind: tc.kind, Name: tc.service, UID: tc.uid, Controller: ptr.To(true)}}
+			}
+			services := []v1.Service{svc}
+			filtered := currentSlices(services, []discovery.EndpointSlice{*sl})
+			plan := n.plan(services, []discovery.EndpointSlice{*sl}, owned)
+			if (len(filtered) != 0) != tc.want || (len(plan.Services[svc.Spec.ClusterIP][0].Destinations) != 0) != tc.want {
+				t.Fatal("wrong generation in forwarding plan")
+			}
+			services[0].Spec.ClusterIP = v1.ClusterIPNone
+			if (len(n.plan(services, []discovery.EndpointSlice{*sl}, owned).Records["store.sales.svc.cluster.local."].Addresses) != 0) != tc.want {
+				t.Fatal("wrong generation in headless DNS")
+			}
+		})
+	}
+}
+
 func TestEndpointSelection(t *testing.T) {
 	n, s, sl, owned := testPlan()
 	build := func() network.Plan { return n.plan([]v1.Service{s}, []discovery.EndpointSlice{sl, sl}, owned) }

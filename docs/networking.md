@@ -72,7 +72,7 @@ See the [Kubernetes Service guide](https://kubernetes.io/docs/concepts/services-
 
 ## Pod address pools
 
-The Service range stays fixed when a cluster restarts. The Docker provider reserves Pod addresses for all local nodes and approved peers. For example, two nodes at the default limit need 220 slots.
+The Service range stays fixed when a cluster restarts. Before starting a Docker worker, winKube checks the proposed bridge against the Service ranges saved in the same profile directory. This check includes stopped profiles. The Docker provider reserves Pod addresses for all local nodes and approved peers. For example, two nodes at the default limit need 220 slots.
 
 For a saved /24 Service range, the next /24 holds the gateway at .1, DNS at .2 and the NodePort frontend at .3. Together these form the original /23. A reservation that fits the existing .128/25 pool keeps that layout. Larger reservations use a separate block. The provider rounds up to a power of two with room for a reserved address. It uses the start of the opposite half of the smallest enclosing network that fits both the original /23 and the new pool.
 
@@ -82,4 +82,10 @@ For a saved /24 Service range, the next /24 holds the gateway at .1, DNS at .2 a
 | `10.128.0.0/24` | 220 | `10.128.0.0/22` | `10.128.2.0/24` |
 | `10.128.2.0/24` | 330 | `10.128.0.0/22` | `10.128.0.0/23` |
 
-If the requested network overlaps an existing one, use a new profile with automatic port selection or reduce `--max-pods`. An existing bridge must match the planned addresses and ownership. Use `winkube down` before resizing. A legacy cluster with the original `10.96.0.0/12` Service range cannot expand its Pod pool.
+A completed Pod releases its network address after the runtime confirms that its containers have exited. You can read the container logs while the Pod and its exited containers are present.
+
+If a larger bridge would overlap a saved profile, the provider can assign local Pods fixed addresses outside Docker's [automatic pool](https://docs.docker.com/reference/cli/docker/network/connect/#network-implications-of-stopping-pausing-or-restarting-containers). It excludes the Service range, network and broadcast addresses, gateway, DNS and NodePort. Joined workers use the automatic pool.
+
+For example, five local nodes at 110 slots each need 550 Pod addresses. A /22 bridge can supply 511 through a /23 automatic pool and the remaining 39 from the space beside the helpers. Each fixed address uses a sandbox holder until the Pod finishes. The bridges remain separate.
+
+If the reservation still cannot fit, use a new profile with automatic port selection or reduce `--max-pods`. An existing bridge must match the planned addresses and ownership. Use `winkube down` before resizing. A legacy cluster with the original `10.96.0.0/12` Service range cannot expand its Pod pool.
