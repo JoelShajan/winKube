@@ -350,7 +350,7 @@ func (w *worker) cleanup(ctx context.Context) error {
 			failures = append(failures, err)
 		}
 	}
-	if provider, ok := w.backend.Extensions.(network.Provider); ok {
+	if provider := w.binding.Plane; provider != nil {
 		if err := provider.CloseNetwork(ctx); err != nil {
 			failures = append(failures, err)
 		}

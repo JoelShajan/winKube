@@ -150,9 +150,9 @@ func TestSnapshotHandoff(t *testing.T) {
 		return true, &discovery.EndpointSliceList{Items: []discovery.EndpointSlice{slice}}, nil
 	})
 	backend := &recordingNetwork{}
-	n.provider = backend
+	binding := network.Binding{Plane: backend}
 	n.discovery = &fakediscovery.FakeDiscoveryV1{Fake: client}
-	w := &worker{network: n, client: &fakecore.FakeCoreV1{Fake: client}}
+	w := &worker{binding: binding, network: n, client: &fakecore.FakeCoreV1{Fake: client}}
 	pods := map[string]*v1.Pod{}
 	for uid := range owned {
 		pods[uid] = &v1.Pod{ObjectMeta: meta.ObjectMeta{Namespace: "sales"}}

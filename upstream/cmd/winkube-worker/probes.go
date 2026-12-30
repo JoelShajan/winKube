@@ -146,7 +146,7 @@ func (w *worker) request(ctx context.Context, id string, port int32, req *http.R
 	tr := &http.Transport{
 		DisableKeepAlives: true,
 		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12},
-		DialContext:       func(context.Context, string, string) (net.Conn, error) { return w.backend.Dial(ctx, id, port) },
+		DialContext:       func(context.Context, string, string) (net.Conn, error) { return w.dialPod(ctx, id, port) },
 	}
 	return tr.RoundTrip(req.WithContext(ctx))
 }
@@ -164,7 +164,7 @@ func (w *worker) probe(ctx context.Context, c v1.Container, id string, p *v1.Pro
 		return false
 	}
 	if p.TCPSocket != nil {
-		conn, err := w.backend.Dial(ctx, id, port)
+		conn, err := w.dialPod(ctx, id, port)
 		if err != nil {
 			return false
 		}
@@ -175,7 +175,7 @@ func (w *worker) probe(ctx context.Context, c v1.Container, id string, p *v1.Pro
 		// Use the standard health RPC with the provider's dialer. The upstream
 		// gRPC prober connects through the host network instead.
 		client, err := grpc.NewClient("passthrough:///pod", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithNoProxy(),
-			grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return w.backend.Dial(ctx, id, port) }))
+			grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return w.dialPod(ctx, id, port) }))
 		if err != nil {
 			return false
 		}

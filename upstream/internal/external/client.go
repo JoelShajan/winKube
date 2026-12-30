@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"regexp"
 	"slices"
 	"sync"
@@ -140,11 +139,6 @@ func (c *client) Capabilities() contract.Features { return c.features }
 // Prepare rejects volume staging because the client has no shared mount store.
 func (c *client) Prepare(context.Context, string, string, contract.Volume) (string, error) {
 	return "", errors.New("external volume staging unsupported")
-}
-
-// Dial rejects direct connections to the external sandbox network.
-func (c *client) Dial(context.Context, string, int32) (net.Conn, error) {
-	return nil, errors.New("external port forwarding unsupported")
 }
 
 // StreamExec runs a bounded, non-interactive command through ExecSync.

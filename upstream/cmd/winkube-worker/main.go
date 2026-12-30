@@ -94,10 +94,10 @@ func main() {
 		return
 	}
 	if *features && *engine != "cri" {
-		if *engine != "docker" {
-			log.Fatal("unknown provider")
+		if _, err := selectNetwork(*engine, settings.networkName); err != nil {
+			log.Fatal(err)
 		}
-		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"provider": *engine, "cri": "v1", "features": docker.Features()}); err != nil {
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"provider": *engine, "cri": "v1", "network": "docker", "features": docker.CombinedFeatures()}); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -190,7 +190,14 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 			}
 			session = enrollment.Runtime{Name: peer.Name, Owner: owner, Engine: engine, Endpoint: config.Endpoint}
 		}
-	} else if !clean && !check && !features {
+	}
+	// Joined cleanup restores the original engine before validation. Reject
+	// incompatible pairs before opening a gateway or contacting the engine.
+	name, err := selectNetwork(engine, settings.networkName)
+	if err != nil {
+		return err
+	}
+	if peer == nil && !clean && !check && !features {
 		endpoint, err := url.Parse(api)
 		if err != nil {
 			return err
@@ -203,10 +210,11 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 	initCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	var backend *contract.Provider
-	var err error
+	var binding network.Binding
 	switch engine {
 	case "cri":
 		backend, err = external.New(initCtx, config, owner, clean)
+		binding = network.Binding{Name: name}
 	case "docker":
 		if check && peer == nil {
 			// Preflight must account for approved workers without starting the gateway.
@@ -229,8 +237,9 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 				return err
 			}
 		}
+		var adapters *docker.Session
 		if peer == nil {
-			backend, err = docker.New(initCtx, owner, opts)
+			adapters, err = docker.New(initCtx, owner, opts)
 		} else {
 			if !clean {
 				session.Endpoint, err = docker.Endpoint(initCtx)
@@ -238,7 +247,10 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 					return err
 				}
 			}
-			backend, err = docker.NewJoined(session.Endpoint, owner, networkOwner, opts, netip.MustParseAddr(peer.Address).IsLoopback())
+			adapters, err = docker.NewJoined(session.Endpoint, owner, networkOwner, opts, netip.MustParseAddr(peer.Address).IsLoopback())
+		}
+		if err == nil {
+			backend, binding = adapters.Provider, adapters.Network
 		}
 	default:
 		return errors.New("unknown worker runtime")
@@ -247,6 +259,9 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 		return err
 	}
 	defer backend.Close()
+	if binding.Name != name {
+		return errors.New("network provider mismatch")
+	}
 	if !clean {
 		if count > 1 && !backend.Capabilities().MultiNode {
 			return errors.New("provider lacks multi-node support")
@@ -279,9 +294,9 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 		return errors.New("provider must support CRI v1")
 	}
 	if features {
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"provider": engine, "cri": "v1", "runtime": info.RuntimeName, "features": backend.Capabilities(), "capacitySource": "profile"})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"provider": engine, "cri": "v1", "runtime": info.RuntimeName, "network": binding.Name, "features": effectiveFeatures(backend.Capabilities(), binding), "capacitySource": "profile"})
 	}
-	w := worker{peer: peer, budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
+	w := worker{binding: binding, peer: peer, budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}}
 	w.history, err = openHistory("pod-logs", settings.logMiB<<20)
 	if err != nil {
 		return err
@@ -321,7 +336,7 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 			return err
 		}
 	}
-	if provider, ok := backend.Extensions.(network.Provider); ok {
+	if provider := binding.Plane; provider != nil {
 		cidr, err := serviceCIDR()
 		if err != nil {
 			return err
@@ -349,11 +364,11 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 		if peer != nil {
 			w.sharedDNS = dns
 		} else {
-			w.network = &networking{policies: policies.NetworkPolicies(""), provider: provider, discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
+			w.network = &networking{policies: policies.NetworkPolicies(""), discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
 		}
 	}
 	if len(peers) > 0 && w.network != nil {
-		addresses, ok := w.network.provider.(network.AddressProvider)
+		addresses, ok := binding.Plane.(network.AddressProvider)
 		if !ok {
 			return errors.New("network provider cannot verify peer Pod addresses")
 		}
@@ -377,12 +392,12 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 		}
 		result = errors.Join(result, err)
 	}()
-	if w.network == nil {
+	if w.network == nil || !binding.Policy {
 		group.unmanaged = policies.NetworkPolicies("")
 	}
 	for index := 1; index < count; index++ {
 		id := nodeID(index)
-		local := &worker{id: id, budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}, network: w.network, history: w.history}
+		local := &worker{binding: binding, id: id, budget: budget, owner: owner, lifetime: ctx, backend: backend, engine: info.RuntimeName, slots: map[string]*podSlot{}, network: w.network, history: w.history}
 		if err = local.connectNode(ctx, id.config(api, settings)); err != nil {
 			return err
 		}

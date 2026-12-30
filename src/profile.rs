@@ -57,6 +57,9 @@ impl NodeBudget {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, clap::Args)]
 #[serde(deny_unknown_fields)]
 pub struct WorkerSettings {
+    /// Network provider. Omit to select the compatible provider for the engine.
+    #[arg(long, value_enum)]
+    pub network: Option<crate::worker::Network>,
     /// Sustained API requests per second per client (default 50).
     #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
     pub kube_api_qps: Option<i32>,
@@ -94,8 +97,10 @@ impl WorkerSettings {
                 || (self.log_files.is_none() && self.docker_pids_limit.is_none()),
             "--log-files and --docker-pids-limit require Docker. Configure these policies in the external runtime."
         );
+        let network = self.network.map(|name| name.argument(engine)).transpose()?;
         Ok(self
             .api_arguments()
+            .chain(network)
             .chain(
                 [
                     ("log-files", self.log_files),

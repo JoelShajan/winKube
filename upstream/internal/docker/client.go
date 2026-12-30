@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/network"
 	"github.com/JoelShajan/winKube/internal/runtimepipe"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
@@ -66,10 +67,21 @@ type dockerRuntime struct {
 	owner  string
 }
 
+// Session owns one engine connection shared by the CRI and bridge adapters.
+// Stop the network before closing the CRI clients.
+type Session struct {
+	*contract.Provider
+	Network network.Binding
+}
+
+// bridgeProvider exposes network operations without adding network methods
+// to the runtime extension contract.
+type bridgeProvider struct{ engine *dockerRuntime }
+
 // New creates a lab-scoped provider for the selected Docker context.
 // Only a local named pipe can serve ports on this Windows host. Never
 // fall back to a network endpoint. The caller must close the provider.
-func New(ctx context.Context, owner string, options Options) (*contract.Provider, error) {
+func New(ctx context.Context, owner string, options Options) (*Session, error) {
 	endpoint, err := Endpoint(ctx)
 	if err != nil {
 		return nil, err
@@ -93,7 +105,7 @@ func Endpoint(ctx context.Context) (string, error) {
 
 // NewJoined separates workload ownership from network membership. Only
 // the coordinating host can manage the shared DNS and Service frontends.
-func NewJoined(endpoint, owner, shared string, options Options, sameHost bool) (*contract.Provider, error) {
+func NewJoined(endpoint, owner, shared string, options Options, sameHost bool) (*Session, error) {
 	if options.LocalSlots <= 0 || options.PeerSlots < 0 || options.LocalSlots > maxPoolSlots || options.PeerSlots > maxPoolSlots-options.LocalSlots {
 		return nil, errors.New("requested Pod slots exceed the available IPv4 pool")
 	}
@@ -111,7 +123,18 @@ func NewJoined(endpoint, owner, shared string, options Options, sameHost bool) (
 		return nil, errors.New("log size out of range")
 	}
 	d := &dockerRuntime{sharedOwner: shared, sameHost: sameHost, options: options, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, messages: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
-	return contract.Local(d, d, d)
+	runtime, err := contract.Local(d, d, d)
+	if err != nil {
+		return nil, err
+	}
+	closeRuntime := runtime.Close
+	runtime.Close = func() { closeRuntime(); transport.CloseIdleConnections() }
+	plane := &bridgeProvider{engine: d}
+	binding := network.Binding{Name: "docker", Plane: plane, Policy: shared == ""}
+	if shared == "" {
+		binding.Connections = plane
+	}
+	return &Session{Provider: runtime, Network: binding}, nil
 }
 
 var errMissing = errors.New("Docker object missing")
@@ -189,18 +212,24 @@ func (d *dockerRuntime) Capabilities() contract.Features {
 	f := Features()
 	f.RuntimeDefaultSeccomp = d.runtimeDefault.Load()
 	if d.sharedOwner != "" {
-		f.TCP = false
 		f.PersistentVolumes = false
 		f.MultiNode = false
 		f.ResourceMetrics = false
-		f.NetworkPolicy = false
 	}
 	return f
 }
 
-// Features describes the adapter, independent of daemon availability.
+// CombinedFeatures describes the local Docker runtime and bridge pair
+// without connecting to the engine or creating any network resources.
+func CombinedFeatures() contract.Features {
+	f := Features()
+	f.TCP, f.Services, f.DNS, f.NetworkPolicy = true, true, true, true
+	return f
+}
+
+// Features describes the runtime, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, NetworkPolicy: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Services: true, DNS: true, TCP: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 
 // Version reports the adapter's CRI contract and Docker API version.

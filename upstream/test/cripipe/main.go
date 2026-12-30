@@ -67,7 +67,7 @@ func run() (err error) {
 		return err
 	}
 	defer p.Close()
-	n := p.Extensions.(network.Provider)
+	n := p.Network.Plane
 	cidr, err := os.ReadFile(filepath.Join(state, "pki", "service-cidr"))
 	if err != nil {
 		return err
@@ -80,7 +80,7 @@ func run() (err error) {
 	if _, err = n.OpenNetwork(ctx, strings.TrimSpace(string(cidr))); err != nil {
 		return err
 	}
-	s := &server{backend: p, owner: owner, dir: filepath.Join(state, "cri-logs"), ctx: ctx}
+	s := &server{backend: p.Provider, owner: owner, dir: filepath.Join(state, "cri-logs"), ctx: ctx}
 	defer func() { cancel(); s.writers.Wait() }()
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {

@@ -175,7 +175,7 @@ func (w *worker) forward(out http.ResponseWriter, req *http.Request) {
 		http.NotFound(out, req)
 		return
 	}
-	if !w.backend.Capabilities().TCP {
+	if !w.features().TCP {
 		http.Error(out, "provider lacks TCP forwarding", 501)
 		return
 	}
@@ -202,7 +202,7 @@ func (f forwarder) PortForward(ctx context.Context, _ string, uid string, port i
 	if current, ok := f.worker.authorizeRoute(ctx, f.request, true, false); !ok || current != f.instance {
 		return errors.New("port forward target changed")
 	}
-	conn, err := f.worker.backend.Dial(ctx, f.instance.id, port)
+	conn, err := f.worker.dialPod(ctx, f.instance.id, port)
 	if err != nil {
 		return err
 	}

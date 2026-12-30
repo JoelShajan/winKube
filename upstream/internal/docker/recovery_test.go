@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/network"
+	relayconfig "github.com/JoelShajan/winKube/internal/relay"
 )
 
 func TestAdoptedNetwork(t *testing.T) {
@@ -105,14 +106,14 @@ func TestRelayRefresh(t *testing.T) {
 		if _, err := reader.Next(); err != nil {
 			t.Fatal(err)
 		}
-		var wire network.Config
+		var wire relayconfig.Config
 		if err := json.NewDecoder(reader).Decode(&wire); err != nil || wire.RelayDeadline <= time.Now().Add(2*time.Minute).Unix() {
 			t.Fatal("invalid relay deadline", err)
 		}
 		return engineReply(200, ""), nil
 	})}
 	h := helper{ID: "relay", State: "running", Labels: map[string]string{"io.winkube.ports": protocolVersion + ":80/tcp:0"}}
-	cfg := network.Config{Listeners: []network.Listener{{Protocol: "tcp", Port: 80}}}
+	cfg := relayconfig.Config{Listeners: []network.Listener{{Protocol: "tcp", Port: 80}}}
 	check := func(want int) {
 		t.Helper()
 		if err := d.ensureHelper(t.Context(), "vip", cfg, h); err != nil || calls != want {
@@ -157,9 +158,9 @@ func TestFailedPlanWithdrawsRelays(t *testing.T) {
 			})}
 			plan := network.Plan{Policies: map[string]network.Policy{"protected": {Ingress: network.Direction{Isolated: true}}}, Services: map[string][]network.Listener{"10.0.0.3": {{Protocol: "tcp", Port: 80}}}}
 			if fault == "filter" {
-				plan.Targets = map[string]string{"protected": "unrecognized"}
+				plan.Attachments = map[string]network.Attachment{"protected": {Instance: "unrecognized", Sandbox: "protected"}}
 			}
-			if err := d.ApplyNetwork(t.Context(), plan); err == nil || removed != 1 {
+			if err := (&bridgeProvider{engine: &d}).ApplyNetwork(t.Context(), plan); err == nil || removed != 1 {
 				t.Fatal("failed to withdraw relay", removed, err)
 			}
 			if _, ok := d.bridge.configs["relay"]; ok {

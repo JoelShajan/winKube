@@ -80,6 +80,12 @@ Run `./scripts/test-logging.ps1 -Bin <extracted-folder>` on Windows with the loc
 
 Run `./scripts/test-pods.ps1 -Bin <extracted-folder>` with a local Linux x64 Docker engine. Keep ports 18851–18853 free. The test runs [the shared storage example](docs/pods.md). It checks node and provisioner permissions, init order and retries, per-container streams, Pod loopback, read-only mounts and recovery. It deletes its own test claims and verifies both reclaim policies.
 
+## Upstream network checks
+
+Use the [Kubernetes v1.37.4 Windows amd64 test archive](https://dl.k8s.io/v1.37.4/kubernetes-test-windows-amd64.tar.gz). Extract the test executables into a private directory. Run `./scripts/compatibility/test.ps1 -Group services -TestBin <test-directory> -Bin <extracted-winKube>` with Docker Desktop in Linux mode. The script checks the upstream binary hashes and creates a temporary three-node profile. Keep ports 19420–19422 free. The selection covers Service and EndpointSlice behavior. It does not run the full conformance suite.
+
+For an isolated IP allocation check, download [CNI plugins v1.9.1 for Linux amd64](https://github.com/containernetworking/plugins/releases/download/v1.9.1/cni-plugins-linux-amd64-v1.9.1.tgz). Pass the archive to `./scripts/test-cni-ipam.ps1 -Archive <path>`. The script verifies the [Kubernetes archive digest](https://github.com/kubernetes/kubernetes/blob/v1.37.4/cluster/gce/gci/configure.sh) and uses two temporary containers. It checks concurrent allocation, exhaustion and cleanup with an empty namespace reference. This exercises the host-local plugin in isolation. Full CNI validation requires a compatible runtime and its configured network.
+
 ## Network release check
 
 Run `./scripts/test-network.ps1 -Isolation` with the unpacked release using `-Bin`. This requires two available profile ranges starting at 18720 and 18730. The checks cover direct Pod traffic, Service DNS, readiness, balancing, UDP, loopback NodePort, namespace search and relay recovery. The script creates a second lab to check separation. Verify that the Docker networks and helper images are gone after shutdown.

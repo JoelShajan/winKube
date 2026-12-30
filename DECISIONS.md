@@ -314,3 +314,13 @@ A Service name can refer to a new object between two API reads. Check the contro
 After the last member exits, withdraw the terminal Pod from the network plan. Use the [CRI sandbox lifecycle](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/cri-api/pkg/apis/runtime/v1/api.proto) to release networking separately from removing containers. This permits address reuse while the Pod still has logs.
 
 Preserve the Service range in each saved profile. The supervisor passes the nearest reserved Service address to the Docker worker. The provider calculates how far the bridge can grow without covering that address. Include approved peer slots in the startup check. Keep the Kubernetes default of 110 Pods per node. When expansion would overlap a saved profile, use [Docker fixed addresses](https://docs.docker.com/reference/cli/docker/network/connect/#network-implications-of-stopping-pausing-or-restarting-containers) for the local shortfall. Reserve only the gateway, DNS and NodePort addresses beside the Service range. Keep remote addresses within the automatic pool so the coordinator can verify their origin. Each extra address requires a namespace holder. This avoids a larger bridge without reducing scheduling capacity. If the reservation does not fit, report the available per-node capacity before startup. Changing the scheduling budget automatically can cause a previously admitted Pod to fail after a restart.
+
+## 051 · Preserve Kubernetes behavior across providers
+
+A runtime change must preserve the meaning of a Kubernetes resource. A provider can implement the behavior directly or supply an equivalent path. Verify the observable result with upstream tests. Report unsupported behavior explicitly when neither path is available.
+
+Bind Service routing and Pod connections separately from CRI. The worker plans Services, DNS and policy from the same verified inventory. A manual EndpointSlice for a selectorless Service can omit a Pod reference. Resolve the supplied address only when it belongs to a unique live local Pod in the same namespace. Check explicit references and remote membership separately.
+
+The runtime owns sandbox attachment and release. Kubernetes [assigns CNI management to the container runtime](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/). A second attachment can duplicate address allocation and leave resources behind on failure. Use the runtime's CRI status and sandbox lifecycle. Keep Docker relay configuration inside the bridge adapter and its helper.
+
+Save the network identity for local cleanup. Existing sessions retain their original defaults. Reject an incompatible selection before replacing an active worker.

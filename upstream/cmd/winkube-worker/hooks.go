@@ -86,7 +86,7 @@ func (w *worker) runHook(ctx context.Context, p *v1.Pod, c v1.Container, id stri
 	if id == "" || h == nil || ctx.Err() != nil {
 		return errors.New("unavailable hook target")
 	}
-	if err := validateHooks(c, w.backend.Capabilities()); err != nil {
+	if err := validateHooks(c, w.features()); err != nil {
 		return err
 	}
 	target := kubecontainer.ContainerID{Type: w.engine, ID: id}

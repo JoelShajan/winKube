@@ -241,7 +241,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 		if budget != nil && !finished(p) {
 			s.admitted = true
 		}
-		invalid := validate(p, w.backend.Capabilities())
+		invalid := validate(p, w.features())
 		if view.unsupportedPolicy[uid] {
 			invalid = capability(false, "NetworkPolicy")
 		}

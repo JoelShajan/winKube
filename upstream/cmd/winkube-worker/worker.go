@@ -9,6 +9,7 @@ import (
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/enrollment"
+	"github.com/JoelShajan/winKube/internal/network"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -38,6 +39,7 @@ type worker struct {
 	checks      *probePool
 	events      *eventReporter
 	network     *networking
+	binding     network.Binding
 	owner       string
 	client      core.CoreV1Interface
 	backend     *contract.Provider

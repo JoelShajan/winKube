@@ -20,6 +20,7 @@ The Rust launcher starts the cluster. The optional Go worker watches assigned Po
 | Connect an external runtime | [CRI client](../upstream/internal/external) and [log reader](../upstream/internal/crilog) | [Named pipe test](../scripts/test-cri.ps1) |
 | Work on enrollment | [Host CLI](../src/hosts.rs), [issuer and gateway](../upstream/internal/enrollment) and [Node leases](../upstream/cmd/winkube-worker/lease.go) | [Independent worker test](../scripts/test-join.ps1) |
 | Change Pod isolation | [Policy compiler](../upstream/cmd/winkube-worker/policy.go), [network rules](../upstream/internal/network/policy.go) and [Docker filters](../upstream/internal/docker/policy.go) | [Policy tests](../scripts/test-policy.ps1) |
+| Change provider selection | [Network binding](../upstream/cmd/winkube-worker/network_binding.go) and [network interfaces](../upstream/internal/network/binding.go) | [Provider tests](../upstream/cmd/winkube-worker/network_binding_test.go) |
 | Change Service routing | [Network plan](../upstream/internal/network) and [Linux helper](../upstream/cmd/winkube-netd) | [Network isolation](../scripts/test-network.ps1) |
 | Change the installer | [Rust bootstrapper](../packaging/setup.rs) and [PowerShell installer](../packaging/install.ps1) | [Upgrade and rollback](../scripts/test-installer.ps1) |
 
