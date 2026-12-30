@@ -119,7 +119,6 @@ type PersistentStorage interface {
 // services. Callers must check Capabilities before using optional operations.
 type Extensions interface {
 	Capabilities() Features
-	Dial(context.Context, string, int32) (net.Conn, error)
 	Logs(context.Context, string, LogOptions, LogSink) error
 	StreamExec(context.Context, string, []string, Session) (int, error)
 	Prepare(context.Context, string, string, Volume) (string, error)

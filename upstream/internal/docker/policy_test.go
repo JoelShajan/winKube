@@ -25,11 +25,11 @@ func TestPolicyScopeAndFailure(t *testing.T) {
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})}}
-	plan := network.Plan{Targets: map[string]string{"uid": id}, Policies: map[string]network.Policy{"uid": {Ingress: network.Direction{Isolated: true}}}}
+	plan := network.Plan{Attachments: map[string]network.Attachment{"uid": {Instance: id, Sandbox: "uid"}}, Policies: map[string]network.Policy{"uid": {Ingress: network.Direction{Isolated: true}}}}
 	if err := d.syncFilters(t.Context(), plan); err == nil || stops != 1 || len(d.guards.installed) != 0 {
 		t.Fatal("failed enforcement did not stop the affected sandbox", err)
 	}
-	plan.Targets["uid"] = strings.Repeat("f", 64)
+	plan.Attachments["uid"] = network.Attachment{Instance: strings.Repeat("f", 64), Sandbox: "uid"}
 	if err := d.syncFilters(t.Context(), plan); err == nil || stops != 1 {
 		t.Fatal("foreign target accepted")
 	}

@@ -15,7 +15,8 @@ function Start-TestCluster($name,$basePort) {
     $local=$env:LOCALAPPDATA
     try {
         $env:LOCALAPPDATA=$root
-        & $w create $name --api-port $basePort --nodes 2
+        $options = if ($name -eq 'red') { @('--network','docker') } else { @() }
+        & $w create $name --api-port $basePort --nodes 2 @options
     } finally { $env:LOCALAPPDATA=$local }
     if ($LASTEXITCODE) {throw "Profile $name failed"}
     $owners[$name]=(Get-FileHash "$root/winKubeProfiles/lab-$name/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
@@ -46,6 +47,8 @@ function Start-Client {
 }
 try {
     Start-TestCluster red 18720
+    $caps = & $w --state $state capabilities --engine docker | ConvertFrom-Json
+    if ($LASTEXITCODE -or $caps.network -ne 'docker' -or !$caps.features.Services -or !$caps.features.DNS -or !$caps.features.NetworkPolicy -or !$caps.features.TCP) {throw 'Wrong effective Docker network capabilities'}
     $app=@'
 import os, socket, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -104,6 +107,19 @@ print('Pod IPs, DNS search, headless Service, ClusterIP, TCP balancing and UDP e
     $reply=Invoke-WebRequest -NoProxy -TimeoutSec 5 "http://127.0.0.1:$nodePort/"
     if ($reply.Content -notin @($a,$b)){throw "Unexpected NodePort response: $($reply.Content)"}
     Write-Host 'Loopback NodePort passed'
+    # Manually supplied addresses have no Pod targetRef. Reconcile both
+    # ports against the same runtime inventory used for selector-based Services.
+    Submit-Object @{apiVersion='v1';kind='Service';metadata=@{name='manual'};spec=@{ports=@(@{name='first';port=8081},@{name='second';port=8000})}}
+    foreach($entry in @{first=$ip1;second=$ip2}.GetEnumerator()){
+        Submit-Object @{apiVersion='discovery.k8s.io/v1';kind='EndpointSlice';addressType='IPv4'
+            metadata=@{name="manual-$($entry.Key)";labels=@{'kubernetes.io/service-name'='manual';'endpointslice.kubernetes.io/managed-by'='test'}}
+            ports=@(@{name=$entry.Key;protocol='TCP';port=8000})
+            endpoints=@(@{addresses=@($entry.Value)})}
+    }
+    Wait-Check client ($queries+"`nassert get('manual',8081)=='$a' and get('manual',8000)=='$b'")
+    Invoke-Kube delete service manual
+    Invoke-Kube delete endpointslice manual-first manual-second
+    Write-Host 'Manual EndpointSlice routing passed'
     $ca=[Convert]::ToBase64String([IO.File]::ReadAllBytes("$state/pki/ca.crt"))
     Wait-Check client @"
 import ssl,http.client,base64

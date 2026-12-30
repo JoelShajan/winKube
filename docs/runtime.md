@@ -25,11 +25,12 @@ The provider reports scheduling capacity. Providers that support peer routing al
 | Rust launcher | Process supervision, cluster identity and startup checks |
 | [Worker](../upstream/cmd/winkube-worker) | Pod translation, restart policy, probes, scheduling status and Kubernetes streaming endpoints |
 | [External client](../upstream/internal/external) | Pipe validation, image references, sandbox IPs and CRI log files |
-| [Docker adapter](../upstream/internal/docker) | Image handling, container operations, Docker volumes and the network data plane |
+| [Docker runtime](../upstream/internal/docker/client.go) | Image handling, container operations and Docker volumes |
+| [Docker network adapter](../upstream/internal/docker/network.go) | Bridge lifecycle, DNS and forwarding, Pod connections and traffic filters |
 
 The worker calls Version and Status, ImageStatus and PullImage, sandbox run/list/stop/remove, container create/start/list/status/stop/remove and ExecSync. Unused RPCs return Unimplemented. This subset cannot act as a drop-in runtime for an arbitrary kubelet.
 
-The external client reads the assigned CRI log file and uses `ExecSync` for commands without stdin or a terminal. It reads `PodSandboxStatus` for the Pod IP. Interactive sessions, TCP forwarding and volume staging require provider extensions. The Kubernetes API proxy authenticates to the worker with a separate client certificate.
+The external client reads the assigned CRI log file and uses `ExecSync` for commands without stdin or a terminal. It reads `PodSandboxStatus` for the Pod IP. Interactive sessions and volume staging require runtime extensions. TCP forwarding requires a network dialer. The Kubernetes API proxy authenticates to the worker with a separate client certificate.
 
 ## Node capacity
 
@@ -61,7 +62,7 @@ The [local claim table](../upstream/cmd/winkube-worker/claims.go) reserves a Pod
 
 ## Container output
 
-The worker uses CRI `ExecSync` for exec hooks. HTTP actions and gRPC probes require the provider's TCP connection to the selected instance. A sleep hook runs in the worker and honors cancellation.
+The worker uses CRI `ExecSync` for exec hooks. HTTP actions and gRPC probes use the network dialer for the selected instance. A sleep hook runs in the worker and honors cancellation.
 
 The optional `TerminationFile` capability requires a [termination reader](../upstream/internal/contract/termination.go). The worker passes the destination inside the container. The provider supplies a fresh file for each attempt and reads it by container ID after exit. Log fallback uses the same attempt's output. See [termination messages](workloads.md#termination-messages).
 
@@ -73,11 +74,13 @@ The worker writes CRI records for the previous attempt. It owns retention and lo
 
 ## Network provider
 
-The optional [network.Provider](../upstream/internal/network/plan.go) interface has no Docker dependency. The worker resolves Kubernetes Services and EndpointSlices into a full snapshot. The provider configures Pod networking and returns Pod addresses through CRI container annotations. The worker publishes these addresses in Pod status.
+The worker [selects a network](../upstream/cmd/winkube-worker/network_binding.go) before it opens the runtime. The [binding](../upstream/internal/network/binding.go) gives the worker an optional network provider and a separate Pod dialer. The worker reports the capabilities of the selected pair. A cluster can use the runtime's Pod network without a winKube Service provider.
 
-Implement `OpenNetwork` to return the DNS server for a lab. Accept the sandbox DNS settings and attach the workload to the lab. Supply `network.PodAddress` on each live instance. Implement `ApplyNetwork` to replace routes and records, including deletions. Apply a snapshot only after successful discovery. `CloseNetwork` removes only resources owned by this cluster and must tolerate a repeated call.
+The runtime owns the sandbox attachment. An external runtime can invoke [CNI plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/) on its host. winKube reads the sandbox address through CRI. It never invokes the same attachment chain again. The runtime adapter supplies the verified address in the internal `network.PodAddress` annotation.
 
-The Docker implementation uses the bundled Linux helper. Report supported features in `Capabilities()`.
+Implement [network.Provider](../upstream/internal/network/plan.go) to manage cluster networking. Return the DNS server from `OpenNetwork`. Use `ApplyNetwork` to replace routes and records, including deletions. Each revision identifies one full snapshot within a coordinator session. Reject stale handles and retry a failed update from fresh inventory. `CloseNetwork` removes only resources owned by this cluster and must tolerate a repeated call.
+
+The dialer connects a verified container attempt to a Pod port for TCP forwarding, probes and HTTP hooks. The Docker implementation uses the bundled Linux helper. The external CRI client leaves the dialer unavailable.
 
 ## Pod and storage capabilities
 
@@ -99,7 +102,7 @@ Use distinct IDs for different attempts. Return `NotFound` from `ContainerStats`
 
 ## Provider extensions
 
-`contract.Provider` supplies the runtime and image clients. The worker checks `Capabilities()` before creating containers. Optional features are disabled by default. Run `winkube capabilities` to inspect the bundled adapter.
+`contract.Provider` supplies the runtime and image clients. The worker checks the combined runtime and network features before creating containers. Optional features are disabled by default. Run `winkube capabilities --engine docker` to inspect the bundled pair.
 
 The provider scopes inventory and cleanup to objects it owns. It preserves the cluster and Pod UID labels, attempt numbers and Pod storage across container restarts. Provider-specific paths and engine handles stay outside the Pod translator. The [worker tests](../upstream/cmd/winkube-worker/worker_test.go) cover this boundary.
 

@@ -67,7 +67,8 @@ func (s *streamShutdown) finishInput() {
 }
 
 // Dial connects to a port in the owned container's network namespace.
-func (d *dockerRuntime) Dial(ctx context.Context, id string, port int32) (net.Conn, error) {
+func (b *bridgeProvider) Dial(ctx context.Context, id string, port int32) (net.Conn, error) {
+	d := b.engine
 	if port < 1 || port > 65535 {
 		return nil, errors.New("invalid port")
 	}

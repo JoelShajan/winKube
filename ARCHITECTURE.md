@@ -138,9 +138,20 @@ The worker sends lifecycle events through the Kubernetes event broadcaster. It a
 
 ## Service networking
 
+The worker selects a [network binding](upstream/internal/network/binding.go) separately from its CRI clients. It checks the pair before opening the network. The Rust supervisor records the network choice with the runtime for cleanup. Older sessions use the original network for their engine.
+
+```text
+Kubernetes API ── Windows worker
+                   ├── CRI runtime ── Pod sandbox and address
+                   ├── Network planner ── Service routes, DNS and policy
+                   └── Pod dialer ── Network probes, HTTP hooks and port forwarding
+```
+
+One runtime owns each sandbox attachment. A CRI runtime can call CNI in its own environment. The worker consumes the reported address. The local Docker adapters share one engine connection. The bridge adapter implements the network plan and the Pod dialer. Only the Docker adapter and Linux helper use the [relay configuration](upstream/internal/relay/config.go).
+
 Kubernetes allocates Service addresses. Its EndpointSlice controller uses the Pod IP and readiness reported by the worker. Before peer validation and DNS planning, the worker checks Service controller references against the current Service UID. During startup, the supervisor grants the node identity list access to Services and EndpointSlices. It does not pass administrator credentials to the provider.
 
-The worker builds a [network plan](upstream/internal/network/plan.go) after successful API and runtime inventory reads. Each endpoint must match a live Pod UID and its address in the selected lab. The plan includes DNS records and TCP or UDP destinations. Its types have no dependency on Docker or the Kubernetes client library.
+The worker builds a [network plan](upstream/internal/network/plan.go) after successful API and runtime inventory reads. Each endpoint must match a live Pod UID and its address in the selected lab. For a selectorless Service, the planner can resolve a manual address to a unique local Pod in the same namespace. It never infers remote ownership. Each snapshot carries its revision and the local sandbox and container handles. The plan includes DNS records and TCP or UDP destinations. Its types have no dependency on Docker or the Kubernetes client library.
 
 The [Docker provider](upstream/internal/docker/network.go) derives a bridge from the saved Service range. It sizes the Pod address pool for all local and approved peer slots. If an adjacent profile prevents expansion, the provider can assign local sandbox holders fixed addresses outside the automatic pool. The provider recovers these assignments from owned holder labels and checks them against the attached network. A larger bridge preserves the existing Service range, API certificate and helper addresses. The [network provider](upstream/internal/network/plan.go) reports the active Pod range to the worker. Peer addresses must belong to that range and match a fresh authenticated inventory. See [Pod address pools](docs/networking.md#pod-address-pools).
 

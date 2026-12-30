@@ -121,21 +121,23 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	}
 	// Publish policy before launching new Pods. Do not start a workload
 	// on a partial policy snapshot.
-	owned, targets := map[string]string{}, map[string]string{}
+	owned, attachments := map[string]string{}, map[string]network.Attachment{}
 	for _, view := range views {
 		for uid, items := range view.live {
-			if p := pods[uid]; p == nil || finished(p) || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
+			p := pods[uid]
+			if p == nil || finished(p) || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
 				continue
 			}
 			for _, i := range items {
 				if i.State == cri.ContainerState_CONTAINER_RUNNING {
-					owned[uid], targets[uid] = i.Annotations[network.PodAddress], i.Id
+					owned[uid] = i.Annotations[network.PodAddress]
+					attachments[uid] = network.Attachment{Node: p.Spec.NodeName, Sandbox: i.PodSandboxId, Instance: i.Id}
 					break
 				}
 			}
 		}
 	}
-	networkErr := primary.syncNetwork(ctx, owned, pods, targets)
+	var networkErr error
 	if g.unmanaged != nil {
 		// Plain CRI has no NetworkPolicy API. Never start or keep a
 		// selected Pod as if a policy had been enforced.
@@ -149,12 +151,17 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 					for _, policy := range list.Items {
 						if policy.Namespace == p.Namespace && matches(&policy.Spec.PodSelector, p.Labels) {
 							views[i].unsupportedPolicy[uid] = true
+							delete(owned, uid)
+							delete(attachments, uid)
 							break
 						}
 					}
 				}
 			}
 		}
+	}
+	if networkErr == nil {
+		networkErr = primary.syncNetwork(ctx, owned, pods, attachments)
 	}
 	if primary.peer != nil && primary.sharedDNS != "" {
 		primary.publishMembers(views[0], owned, networkErr)

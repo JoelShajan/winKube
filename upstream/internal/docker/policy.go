@@ -129,9 +129,10 @@ func (d *dockerRuntime) syncFilters(ctx context.Context, plan network.Plan) erro
 		d.guards.installed = map[string]installedFilter{}
 	}
 	var failures []error
-	for uid, id := range plan.Targets {
+	for uid, target := range plan.Attachments {
+		id := target.Instance
 		d.mu.Lock()
-		valid := d.owned[id] == uid && uid != ""
+		valid := d.owned[id] == uid && uid != "" && target.Sandbox == uid
 		d.mu.Unlock()
 		if !valid {
 			failures = append(failures, errors.New("invalid network policy target"))

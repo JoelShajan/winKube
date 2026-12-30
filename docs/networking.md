@@ -2,6 +2,12 @@
 
 Start the [default lab with Docker](quick-start.md) and connect kubectl. These examples use the `default` namespace. Check that `web`, `client` and `browser` are free before you start.
 
+## Check network support
+
+Run `winkube capabilities --engine docker` to see the network provider and the available features. The default Docker network supports Service routing, cluster DNS, TCP forwarding and NetworkPolicy. With `--engine cri`, the runtime supplies Pod connectivity. See [external CRI limits](external-cri.md#supported-features).
+
+To pin a network when you create a profile, use `winkube create training --network docker` or add `--network runtime` to the [CRI profile command](external-cri.md#connect-a-worker). Omit the option to select the compatible network automatically. An incompatible pair fails before startup.
+
 ## Send a request from a second Pod
 
 ```powershell
@@ -58,7 +64,7 @@ Run `winkube --cluster default down` to stop the default lab. This removes the m
 ## Limits
 
 - All [local nodes](nodes.md) share one IPv4 network per lab. Containers in a Pod share a Pod IP and can connect over localhost. Use TCP or request/reply UDP. The UDP relay handles one response per datagram. Port forwarding uses TCP.
-- The worker accepts EndpointSlice destinations only for live Pods owned by the lab. Selectorless external IP endpoints and an external LoadBalancer are unsupported.
+- The worker accepts EndpointSlice destinations only for live Pods owned by the lab. For a Service without a selector, a manual EndpointSlice can supply a single IPv4 address per endpoint without a target reference. Each address must identify a unique running local Pod in the same namespace. External destinations and external load balancers are unsupported.
 - A Service relay terminates the client connection. Backends see the relay's source address. ClientIP affinity uses a stable hash while the endpoint set is unchanged.
 - By default, Pods can contact each other across namespaces. Use [NetworkPolicy](network-policy.md) for IPv4 ingress and egress restrictions. Use separate labs for network separation. Do not run hostile code.
 - The Docker worker imports the bundled Linux x64 `winkube-netd` helper. Expect a DNS container, a small relay per ClusterIP and one additional frontend if you use NodePorts. Pods with init containers or several application containers also use a small process to hold the Pod network open. The control plane remains on Windows.

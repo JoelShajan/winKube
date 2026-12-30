@@ -27,14 +27,15 @@ const PodAddress = "io.winkube.pod-ip"
 // Domain is the cluster DNS suffix used for Service and Pod records.
 const Domain = "cluster.local"
 
-// Plan describes one complete network reconciliation. Addresses and Targets
-// refer to the same set of Pod identities used to evaluate policy.
+// Plan describes a complete cluster snapshot. Revision increases within one
+// coordinator session. Failed attempts consume their revision too.
 type Plan struct {
-	Addresses map[string]string // Pod UID to active IPv4 address
-	Policies  map[string]Policy // selected Pod UID to effective rules
-	Targets   map[string]string // live Pod UID to a verified container handle
-	Records   map[string]Record
-	Services  map[string][]Listener // keyed by virtual IPv4 address
+	Addresses   map[string]string     // Pod UID to active IPv4 address
+	Policies    map[string]Policy     // selected Pod UID to effective rules
+	Attachments map[string]Attachment // local Pod UID to its current sandbox
+	Revision    uint64
+	Records     map[string]Record
+	Services    map[string][]Listener // keyed by virtual IPv4 address
 }
 
 // Record holds the address, alias or SRV answers for a DNS name.
@@ -63,14 +64,4 @@ type Listener struct {
 	ClientIP     bool
 	// APIPort is set only for the local kubernetes.default TLS Service.
 	APIPort int
-}
-
-// Config is the subset of a plan sent to one network helper.
-type Config struct {
-	// RelayDeadline is the Unix deadline for accepting new connections. DNS
-	// does not use this field. Each complete reconciliation can extend it.
-	RelayDeadline int64
-	DNS           bool
-	Records       map[string]Record
-	Listeners     []Listener
 }

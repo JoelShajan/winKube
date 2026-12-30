@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"net"
 	"strings"
 	"testing"
 	"time"
@@ -148,9 +147,6 @@ type testProvider struct {
 }
 
 func (p *testProvider) Capabilities() contract.Features { return contract.Features{} }
-func (p *testProvider) Dial(context.Context, string, int32) (net.Conn, error) {
-	return nil, errors.New("no network")
-}
 func (p *testProvider) Logs(context.Context, string, contract.LogOptions, contract.LogSink) error {
 	return errors.New("no logs")
 }

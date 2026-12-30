@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/network"
+	relayconfig "github.com/JoelShajan/winKube/internal/relay"
 	dns "golang.org/x/net/dns/dnsmessage"
 )
 
@@ -56,35 +57,35 @@ func TestDNS(t *testing.T) {
 func TestRelayExpiry(t *testing.T) {
 	p := pool{}
 	for _, deadline := range []int64{0, time.Now().Add(-time.Second).Unix()} {
-		current.Store(&network.Config{RelayDeadline: deadline, Listeners: []network.Listener{{Destinations: []string{"old"}}}})
+		current.Store(&relayconfig.Config{RelayDeadline: deadline, Listeners: []network.Listener{{Destinations: []string{"old"}}}})
 		if p.choose("client") != "" {
 			t.Fatal("accepted expired relay grant")
 		}
 	}
-	current.Store(&network.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{Destinations: []string{"new"}}}})
+	current.Store(&relayconfig.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{Destinations: []string{"new"}}}})
 	if p.choose("client") != "new" {
 		t.Fatal("did not resume after valid update")
 	}
 }
 
 func TestSelection(t *testing.T) {
-	current.Store(&network.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{Destinations: []string{"a", "b"}}}})
+	current.Store(&relayconfig.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{Destinations: []string{"a", "b"}}}})
 	p := pool{}
 	if p.choose("a") != "a" || p.choose("a") != "b" || p.choose("b") != "a" {
 		t.Fatal("not round robin")
 	}
-	current.Store(&network.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{ClientIP: true, Destinations: []string{"a", "b"}}}})
+	current.Store(&relayconfig.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{ClientIP: true, Destinations: []string{"a", "b"}}}})
 	if p.choose("10.0.0.1:10") != p.choose("10.0.0.1:11") {
 		t.Fatal("affinity lost")
 	}
-	current.Store(&network.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{}}})
+	current.Store(&relayconfig.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{}}})
 	if p.choose("a") != "" {
 		t.Fatal("stale backend")
 	}
 }
 
 func TestSourceRestrictions(t *testing.T) {
-	current.Store(&network.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{Destinations: []string{"backend"}, BySource: map[string][]string{
+	current.Store(&relayconfig.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{Destinations: []string{"backend"}, BySource: map[string][]string{
 		"10.0.0.1": {"allowed"}, "10.0.0.2": nil,
 	}, External: []string{"external"}}}})
 	p := pool{}

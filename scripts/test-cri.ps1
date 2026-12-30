@@ -39,13 +39,15 @@ try {
     $local=$env:LOCALAPPDATA
     try {
         $env:LOCALAPPDATA=$root
-        & $w create cri --api-port 19040 --cri-endpoint $pipe --cri-image-endpoint "$pipe-images" --cri-handler lab --node-cpu-millis 1000 --node-memory-mib 512 --max-pods 4
+        & $w create cri --network runtime --api-port 19040 --cri-endpoint $pipe --cri-image-endpoint "$pipe-images" --cri-handler lab --node-cpu-millis 1000 --node-memory-mib 512 --max-pods 4
         if($LASTEXITCODE){throw 'Profile setup failed'}
     } finally { $env:LOCALAPPDATA=$local }
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash.Substring(0,24).ToLowerInvariant()
     $label="label=io.winkube.cluster=$owner"
     Invoke-Lab up
     $before=Get-Content "$state/ready" -Raw
+    & $w --state $state up --engine docker 2>&1 | Out-Null
+    if(!$LASTEXITCODE -or (Get-Content "$state/ready" -Raw) -ne $before){throw 'Incompatible network changed the running control plane'}
     & $w --state $state up --engine cri 2>&1 | Out-Null
     if(!$LASTEXITCODE -or (Get-Content "$state/ready" -Raw) -ne $before){throw 'Failed runtime switch changed the running control plane'}
     Invoke-Kube get --raw=/readyz
@@ -71,7 +73,7 @@ try {
     }
     $caps=Invoke-Lab capabilities --engine cri | ConvertFrom-Json
     $f=$caps.features
-    if($caps.runtime -ne 'pipe-lab' -or !$f.CRILogFiles -or !$f.ResourceMetrics -or !$f.Exec -or $f.TCP -or $f.InteractiveExec -or $f.Volume -or $f.Services -or $f.NetworkPolicy -or $f.MultiNode){throw 'Wrong capabilities'}
+    if($caps.network -ne 'runtime' -or $caps.runtime -ne 'pipe-lab' -or !$f.CRILogFiles -or !$f.ResourceMetrics -or !$f.Exec -or $f.TCP -or $f.InteractiveExec -or $f.Volume -or $f.Services -or $f.NetworkPolicy -or $f.MultiNode){throw 'Wrong capabilities'}
     Invoke-Lab up --engine cri
     if(Invoke-Kube get storageclass winkube-local --ignore-not-found -o name){throw 'Unexpected local provisioner'}
     $node=(Invoke-Kube get node winkube-local -o json | ConvertFrom-Json).status

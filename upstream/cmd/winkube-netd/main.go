@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"github.com/JoelShajan/winKube/internal/network"
+	relayconfig "github.com/JoelShajan/winKube/internal/relay"
 	"io"
 	"log"
 	"net"
@@ -16,7 +17,7 @@ import (
 	"time"
 )
 
-var current atomic.Pointer[network.Config]
+var current atomic.Pointer[relayconfig.Config]
 var applyFilter func(network.Policy) error
 
 func main() {
@@ -56,7 +57,7 @@ func main() {
 	for {
 		data, err := os.ReadFile("/routes.json")
 		if err == nil && !bytes.Equal(previous, data) {
-			cfg := new(network.Config)
+			cfg := new(relayconfig.Config)
 			if json.Unmarshal(data, cfg) == nil {
 				current.Store(cfg)
 				if previous == nil {

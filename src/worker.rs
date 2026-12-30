@@ -29,6 +29,42 @@ impl Backend {
     }
 }
 
+/// Select the network separately from the runtime. The engine owns sandbox
+/// attachment even when the worker manages Service routing.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Network {
+    Docker,
+    Runtime,
+}
+
+impl Network {
+    fn default_for(engine: Backend) -> Self {
+        match engine {
+            Backend::Docker => Self::Docker,
+            Backend::Cri => Self::Runtime,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Docker => "docker",
+            Self::Runtime => "runtime",
+        }
+    }
+
+    pub(crate) fn argument(self, engine: Backend) -> Result<String> {
+        ensure!(
+            self == Self::default_for(engine),
+            "network {} is incompatible with {}. Use --network {}",
+            self.name(),
+            engine.name(),
+            Self::default_for(engine).name()
+        );
+        Ok(format!("--network={}", self.name()))
+    }
+}
+
 /// Profile settings persisted separately from the active cleanup session.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, clap::Args)]
 #[serde(deny_unknown_fields)]
@@ -135,7 +171,7 @@ fn session(dir: &Path) -> Result<Option<Session>> {
     );
     let contents = fs::read_to_string(path).context("read worker.session")?;
     let mut lines = contents.lines();
-    let saved = match lines.next() {
+    let mut saved = match lines.next() {
         Some("docker") => Session {
             engine: Backend::Docker,
             args: Vec::new(),
@@ -156,6 +192,16 @@ fn session(dir: &Path) -> Result<Option<Session>> {
         }
         _ => anyhow::bail!("invalid provider in worker.session"),
     };
+    // Older sessions have no network line. Their engine identifies the
+    // original default. Never use a subsequently edited profile for cleanup.
+    if let Some(line) = lines.next() {
+        let network = Network::default_for(saved.engine);
+        ensure!(
+            line.strip_prefix("network=") == Some(network.name()),
+            "invalid network in worker.session"
+        );
+        saved.args.push(network.argument(saved.engine)?);
+    }
     ensure!(lines.next().is_none(), "unexpected data in worker.session");
     Ok(Some(saved))
 }
@@ -197,6 +243,14 @@ impl Lab {
             session.push('\n');
             session.push_str(&serde_json::to_string(&self.profile.cri)?);
         }
+        let network = self
+            .profile
+            .worker
+            .network
+            .unwrap_or_else(|| Network::default_for(engine));
+        network.argument(engine)?;
+        session.push_str("\nnetwork=");
+        session.push_str(network.name());
         let tmp = self.dir.join("worker.session.tmp");
         fs::write(&tmp, session)?;
         fs::rename(tmp, self.dir.join("worker.session"))?;
@@ -212,7 +266,13 @@ impl Lab {
         let args = if mode == "--check" || engine == Backend::Cri {
             self.runtime_arguments(engine)?
         } else {
-            Vec::new()
+            self.profile
+                .worker
+                .network
+                .map(|network| network.argument(engine))
+                .transpose()?
+                .into_iter()
+                .collect()
         };
         self.run_worker(engine, mode, args)
     }
@@ -279,6 +339,36 @@ impl Lab {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_selection_is_stable_across_profile_edits() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut lab = Lab {
+            profile: Default::default(),
+            bin: dir.path().to_owned(),
+            dir: dir.path().to_owned(),
+            backend: None,
+        };
+        lab.profile.worker.network = Some(Network::Docker);
+        assert_eq!(
+            lab.runtime_arguments(Backend::Docker)?,
+            ["--network=docker"]
+        );
+        assert!(lab.runtime_arguments(Backend::Cri).is_err());
+        lab.save_runtime(Backend::Docker)?;
+        lab.profile.worker.network = Some(Network::Runtime);
+        assert!(lab.runtime_arguments(Backend::Docker).is_err());
+        assert_eq!(session(dir.path())?.unwrap().args, ["--network=docker"]);
+        lab.profile.cri.cri_endpoint = Some("npipe://./pipe/lab".into());
+        lab.save_runtime(Backend::Cri)?;
+        assert_eq!(
+            session(dir.path())?.unwrap().args,
+            ["--cri-endpoint=npipe://./pipe/lab", "--network=runtime"]
+        );
+        fs::write(dir.path().join("worker.session"), "docker\nnetwork=runtime")?;
+        assert!(session(dir.path()).is_err());
+        Ok(())
+    }
 
     #[test]
     fn session_requires_a_complete_local_provider_record() -> Result<()> {

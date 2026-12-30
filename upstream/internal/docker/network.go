@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/network"
+	relayconfig "github.com/JoelShajan/winKube/internal/relay"
 )
 
 const helperKey = "io.winkube.relay"
@@ -135,7 +136,7 @@ func usableAddresses(pool netip.Prefix) int64 {
 }
 
 // PodRange returns the verified IPAM range after OpenNetwork succeeds.
-func (d *dockerRuntime) PodRange() netip.Prefix { return d.bridge.pool }
+func (b *bridgeProvider) PodRange() netip.Prefix { return b.engine.bridge.pool }
 
 func pack(name string, body []byte, mode int64) (*bytes.Buffer, error) {
 	var buf bytes.Buffer
@@ -249,7 +250,8 @@ func (d *dockerRuntime) inspectBridge(ctx context.Context) (networkInfo, error) 
 }
 
 // OpenNetwork prepares the lab bridge and returns the DNS resolver address.
-func (d *dockerRuntime) OpenNetwork(ctx context.Context, cidr string) (string, error) {
+func (b *bridgeProvider) OpenNetwork(ctx context.Context, cidr string) (string, error) {
+	d := b.engine
 	if err := d.clearFilterHelpers(ctx); err != nil {
 		return "", err
 	}
@@ -326,7 +328,7 @@ func (d *dockerRuntime) removeHelper(ctx context.Context, h helper) error {
 	return err
 }
 
-func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg network.Config, h helper) error {
+func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg relayconfig.Config, h helper) error {
 	shape := []string{}
 	ports, bindings := map[string]any{}, map[string]any{}
 	for _, p := range cfg.Listeners {
@@ -422,7 +424,8 @@ func frontends(dns string, services map[string][]network.Listener) map[string][]
 }
 
 // ApplyNetwork reconciles the lab's helpers and Pod rules with a complete plan.
-func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) (err error) {
+func (b *bridgeProvider) ApplyNetwork(ctx context.Context, plan network.Plan) (err error) {
+	d := b.engine
 	// A partial update can leave the old relay grant in front of a stricter
 	// Pod filter. Withdraw all known relays on failure, including when
 	// discovery or DNS failed before their individual update was attempted.
@@ -440,7 +443,7 @@ func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) (er
 	}
 	dns := d.bridge.dns
 	public := frontends(dns, plan.Services)
-	if err = d.ensureHelper(ctx, dns, network.Config{DNS: true, Records: plan.Records}, helpers[dns]); err != nil {
+	if err = d.ensureHelper(ctx, dns, relayconfig.Config{DNS: true, Records: plan.Records}, helpers[dns]); err != nil {
 		return fmt.Errorf("DNS: %w", err)
 	}
 	seen := map[string]bool{}
@@ -462,7 +465,7 @@ func (d *dockerRuntime) ApplyNetwork(ctx context.Context, plan network.Plan) (er
 	}
 	var failures []error
 	for ip, ports := range public {
-		if err := d.ensureHelper(ctx, ip, network.Config{Listeners: ports}, helpers[ip]); err != nil {
+		if err := d.ensureHelper(ctx, ip, relayconfig.Config{Listeners: ports}, helpers[ip]); err != nil {
 			failures = append(failures, fmt.Errorf("service %s: %w", ip, err))
 		}
 	}
@@ -497,7 +500,8 @@ func (d *dockerRuntime) withdrawRelays(helpers map[string]helper) error {
 }
 
 // CloseNetwork releases the network resources owned by this lab.
-func (d *dockerRuntime) CloseNetwork(ctx context.Context) error {
+func (b *bridgeProvider) CloseNetwork(ctx context.Context) error {
+	d := b.engine
 	if err := d.clearFilterHelpers(ctx); err != nil {
 		return err
 	}

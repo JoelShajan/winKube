@@ -96,9 +96,6 @@ func TestNoErrorBodyDisclosure(t *testing.T) {
 	if status.Code(err) != codes.Unauthenticated || strings.Contains(err.Error(), "private-credential") {
 		t.Fatal(err)
 	}
-	if _, err := (&client{}).Dial(t.Context(), "abc", 80); err == nil {
-		t.Fatal("expected port forwarding rejection")
-	}
 }
 
 func TestImageIdentity(t *testing.T) {

@@ -67,6 +67,8 @@ try {
         return
     }
     $plan = $groups[$Group]
+    # Use the existing smoke-test concurrency for focused Service checks.
+    $plan.Workers ??= $groups.smoke.Workers
     $cases = @(& $e --list-tests | ForEach-Object {
         if ($_ -match '^\s+\S+\.go:\d+: (.*\[Conformance\].*)$') { $Matches[1].Trim() }
     })

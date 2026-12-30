@@ -13,6 +13,7 @@
 Build a native Windows control plane. Run upstream components as Windows processes. Keep the control plane outside containers. The control plane must work without a VM, WSL or Docker.
 Use upstream components unchanged. Never patch upstream source or binaries, maintain a fork, or apply a build-time overlay. Use released binaries or build pinned upstream source. Configure components through supported options and public interfaces. If a replacement requires an upstream change, keep the winKube implementation. Apply this rule to prototypes and releases. See [decision 041](DECISIONS.md#upstream).
 Keep the runtime independent of the control plane. Keep Pod translation, probes and reconciliation in the worker. Use the CRI v1 service contracts under upstream/internal/contract. Isolate Docker access in its provider. Never put image-specific logic in the worker or supervisor. Examples belong in manifests.
+Preserve Kubernetes resource semantics across runtimes. Use provider capabilities or an equivalent implementation to deliver the upstream behavior. If a required behavior cannot be provided, report the limitation explicitly. Verify observable results with unmodified upstream tests where applicable. Keep one owner for sandbox network attachment.
 Keep Service discovery and DNS planning independent of the provider. Test Pod IP and Service isolation across two simultaneous labs.
 Run the packaged Docker workload suite on an isolated Windows profile. Keep user clusters running. Test provider capabilities and reject unsupported settings explicitly.
 

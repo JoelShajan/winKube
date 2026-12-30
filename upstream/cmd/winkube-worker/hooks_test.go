@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
+	"github.com/JoelShajan/winKube/internal/network"
 	"google.golang.org/grpc"
 	grpchealth "google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -60,7 +61,7 @@ func hookWorker(t *testing.T, h *hookProvider) *worker {
 		t.Fatal(err)
 	}
 	t.Cleanup(provider.Close)
-	return &worker{backend: provider, owner: "lab", engine: "example", lifetime: t.Context()}
+	return &worker{binding: network.Binding{Connections: h}, backend: provider, owner: "lab", engine: "example", lifetime: t.Context()}
 }
 
 func TestHookValidation(t *testing.T) {

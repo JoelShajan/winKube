@@ -4,7 +4,7 @@ Use this option if you already run a trusted [CRI v1 service](https://kubernetes
 
 ## Connect a worker
 
-1. Start the runtime and its Pod network. Check the runtime documentation for its [Windows named pipe](https://kubernetes.io/docs/setup/production-environment/container-runtimes/). Use a pipe restricted to authorized local clients.
+1. Start the runtime and its Pod network. If it uses [CNI](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/), configure the plugins on the runtime host. Check the runtime documentation for its [Windows named pipe](https://kubernetes.io/docs/setup/production-environment/container-runtimes/). Use a pipe restricted to authorized local clients.
 2. Replace `my-runtime` below with its pipe name. Set a scheduling budget within the resources available to the runtime. CRI has no portable host capacity query.
 3. Create a profile and check its capabilities.
 
@@ -15,7 +15,7 @@ winkube --cluster lab capabilities --engine cri
 
 If the image service has a separate pipe, add `--cri-image-endpoint npipe://./pipe/my-images` to the create command. To select a runtime handler, add `--cri-handler NAME`. Otherwise the runtime uses its default handler.
 
-4. Check the returned runtime name. Start the worker and run a Pod.
+4. Check the returned runtime name and the `network` field. The value `runtime` means the CRI service owns Pod networking. Start the worker and run a Pod.
 
 ```powershell
 winkube --cluster lab up --engine cri

@@ -17,6 +17,7 @@ type workerSettings struct {
 	count, probeConcurrency int
 	apiQPS, apiBurst        int
 	dockerPIDs              int
+	networkName             string
 	adjacentService         string
 }
 
@@ -27,6 +28,7 @@ func defaultSettings() workerSettings {
 func (s *workerSettings) flags(f *flag.FlagSet) {
 	f.IntVar(&s.logMiB, "log-mib", s.logMiB, "log retention per file in MiB")
 	f.IntVar(&s.logFiles, "log-files", s.logFiles, "container log files including the active file")
+	f.StringVar(&s.networkName, "network", "", "network provider (docker or runtime)")
 	f.StringVar(&s.adjacentService, "adjacent-service", "", "nearest profile name and Service address")
 	f.IntVar(&s.dockerPIDs, "docker-pids-limit", 0, "optional PID limit per Docker workload container")
 	f.IntVar(&s.count, "nodes", s.count, "number of local worker nodes")

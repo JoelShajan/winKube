@@ -24,7 +24,7 @@ import (
 type networking struct {
 	services  atomic.Pointer[v1.ServiceList]
 	policies  policyclient.NetworkPolicyInterface
-	provider  network.Provider
+	revision  uint64
 	discovery discoveryclient.DiscoveryV1Interface
 	dns       string
 	apiPort   int
@@ -34,7 +34,7 @@ type networking struct {
 
 // Build the next plan only after reading both Services and EndpointSlices.
 // A failed list must not look like the removal of every endpoint.
-func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods map[string]*v1.Pod, targets map[string]string) error {
+func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods map[string]*v1.Pod, attachments map[string]network.Attachment) error {
 	if w.network == nil {
 		return nil
 	}
@@ -53,18 +53,18 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 		slices.Items = currentSlices(svcs.Items, slices.Items)
 		destinations, participants = w.verified.endpoints(owned, w.network.podRange, slices.Items)
 	}
+	resolveLocalEndpoints(svcs.Items, slices.Items, owned, pods, attachments)
 	plan := w.network.plan(svcs.Items, slices.Items, destinations)
-	plan.Targets = targets
+	plan.Attachments = attachments
+	w.network.revision++
+	plan.Revision = w.network.revision
 	plan.Addresses = owned
-	if w.network.policies != nil {
+	if w.network.policies != nil && w.binding.Policy {
 		rules, err := w.network.policies.List(ctx, meta.ListOptions{})
 		if err != nil {
 			return fmt.Errorf("list NetworkPolicies: %w", err)
 		}
 		if len(rules.Items) > 0 {
-			if !w.backend.Capabilities().NetworkPolicy {
-				return fmt.Errorf("provider lacks NetworkPolicy support")
-			}
 			spaces, err := w.client.Namespaces().List(ctx, meta.ListOptions{})
 			if err != nil {
 				return fmt.Errorf("list policy namespaces: %w", err)
@@ -82,7 +82,7 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 			addAddress(plan.Records, strings.ReplaceAll(addr, ".", "-")+"."+pods[uid].Namespace+".pod."+network.Domain+".", addr)
 		}
 	}
-	if err := w.network.provider.ApplyNetwork(ctx, plan); err != nil {
+	if err := w.binding.Plane.ApplyNetwork(ctx, plan); err != nil {
 		return err
 	}
 	// Only publish links for a successfully applied snapshot. Member starts
@@ -143,7 +143,7 @@ func addLocation(records map[string]network.Record, key, host string, port int32
 }
 
 // Only route to live instances owned by this lab. User-supplied slices
-// cannot redirect traffic to the Windows host or to another Docker network.
+// cannot redirect traffic to the host or to another cluster.
 func (n *networking) plan(services []v1.Service, slices []discovery.EndpointSlice, owned map[string]string) network.Plan {
 	p := network.Plan{Records: map[string]network.Record{}, Services: map[string][]network.Listener{}}
 	grouped := map[string][]*discovery.EndpointSlice{}
