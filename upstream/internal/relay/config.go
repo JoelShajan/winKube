@@ -6,6 +6,7 @@ import "github.com/JoelShajan/winKube/internal/network"
 
 // Config is the subset of a plan sent to one network helper.
 type Config struct {
+	Node bool
 	// RelayDeadline is the Unix deadline for accepting new connections. DNS
 	// does not use this field. Each complete reconciliation can extend it.
 	RelayDeadline int64

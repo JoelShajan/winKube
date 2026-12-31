@@ -49,7 +49,10 @@ function Test-Spread {
     $pods=(Invoke-Kube get pods -l app=wk-spread -o json|ConvertFrom-Json).items
     $a=$pods|Where-Object {$_.spec.nodeName -eq $first}
     $b=$pods|Where-Object {$_.spec.nodeName -eq $second}
-    if(!$a -or !$b -or $a.status.hostIP -ne '127.0.0.1' -or $b.status.hostIP -ne '127.0.0.2'){throw 'Incorrect spread or host IP'}
+    $ipA=Invoke-Kube get node $first -o 'jsonpath={.status.addresses[?(@.type=="InternalIP")].address}'
+    $ipB=Invoke-Kube get node $second -o 'jsonpath={.status.addresses[?(@.type=="InternalIP")].address}'
+    if (!$a -or !$b -or !$ipA -or !$ipB -or $ipA -eq $ipB -or $ipA -like '127.*' -or $ipB -like '127.*' -or
+        $a.status.hostIP -ne $ipA -or $b.status.hostIP -ne $ipB) {throw 'Incorrect spread or host IP'}
     foreach($pod in $pods){
         if((Invoke-Kube logs $pod.metadata.name) -ne $pod.spec.nodeName){throw 'Logs crossed nodes'}
         if((Invoke-Kube exec $pod.metadata.name '--' cat /www/index.html) -ne $pod.spec.nodeName){throw 'Exec target mismatch'}

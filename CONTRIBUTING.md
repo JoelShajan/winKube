@@ -104,6 +104,8 @@ Run `./scripts/test-pods.ps1 -Bin <extracted-folder>` with a local Linux x64 Doc
 
 Use the [Kubernetes v1.37.4 Windows amd64 test archive](https://dl.k8s.io/v1.37.4/kubernetes-test-windows-amd64.tar.gz). Extract the test executables into a private directory. Run `./scripts/compatibility/test.ps1 -Group services -TestBin <test-directory> -Bin <extracted-winKube>` with Docker Desktop in Linux mode. The script checks the upstream binary hashes and creates a temporary three-node profile. Keep ports 19420–19422 free. The selection covers Service and EndpointSlice behavior. It does not run the full conformance suite.
 
+Run the `nodeNetwork` group for DNS, NodePort affinity, node-to-Pod communication and host ports. Run `hostPortConflict` separately on ports 19440–19442. The conflict case waits for a second Pod to stay Pending. The packaged network check also verifies per-node port reuse, loopback bindings and the certificate at the advertised API endpoint.
+
 Run the `apiExtensions` and `apiProxy` groups for changes to control-plane connections. They cover admission and conversion webhooks, the sample extension API server and HTTP verification through the API proxy. Run the [network check](#network-release-check) as well. It verifies the actual response to each HTTP method on both proxy subresources.
 
 Run the admission webhook under concurrent Service creation with the same upstream runner and extracted ZIP. The following command creates 36 unrelated Services when the upstream webhook registers. The check waits for all local relays before shutdown. Reduce the count on hosts with limited engine capacity.

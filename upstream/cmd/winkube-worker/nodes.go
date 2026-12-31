@@ -96,7 +96,7 @@ func (g *workerGroup) serve(ctx context.Context, probeConcurrency int) error {
 		if err != nil {
 			return err
 		}
-		endpoint := w.address() + ":0"
+		endpoint := w.id.address() + ":0"
 		if w.peer != nil {
 			endpoint = w.peer.Endpoint()
 		}
@@ -107,7 +107,11 @@ func (g *workerGroup) serve(ctx context.Context, probeConcurrency int) error {
 		w.events = startEvents(ctx, w.client, w.name())
 		w.port = int32(listener.Addr().(*net.TCPAddr).Port)
 		g.servers = append(g.servers, server)
-		go func() { fail <- server.ServeTLS(listener, w.id.keys()+"/server.crt", w.id.keys()+"/server.key") }()
+		keys := w.id.keys()
+		if w.hasNodeNetwork() {
+			keys = fmt.Sprintf("pki/stream-%d", w.id+1)
+		}
+		go func() { fail <- server.ServeTLS(listener, keys+"/server.crt", keys+"/server.key") }()
 	}
 	if err := g.heartbeat(ctx); err != nil {
 		return err

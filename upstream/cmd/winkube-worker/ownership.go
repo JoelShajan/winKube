@@ -150,7 +150,9 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	for _, view := range views {
 		for uid, items := range view.live {
 			p := pods[uid]
-			if p == nil || finished(p) || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
+			// A shared node address cannot identify an individual Pod or authorize
+			// a Pod proxy request to another listener in that namespace.
+			if p == nil || p.Spec.HostNetwork || finished(p) || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
 				continue
 			}
 			if i := networkMember(items); i != nil {

@@ -31,7 +31,7 @@ $source = go -C $repo list -mod=readonly -m -f '{{.Dir}}' k8s.io/kubernetes
 if ($LASTEXITCODE -or !$source -or !(Test-Path "$source/test/fixtures/doc-yaml/user-guide/update-demo/nautilus-rc.yaml.in")) {
     throw 'Download the pinned Kubernetes Go module for its test fixtures'
 }
-$lab = if ($Group -in 'serial','taints','final','preemption') { 'serial' } else { 'conform' }
+$lab = if ($Group -in 'serial','taints','final','preemption','hostPortConflict') { 'serial' } else { 'conform' }
 $port = if ($Group -in 'smoke','jobs','resize') { 19460 } elseif ($lab -eq 'serial') { 19440 } else { 19420 }
 $root = Join-Path $base ('compat-test-' + [guid]::NewGuid().ToString('N'))
 $state = "$root/winKubeProfiles/lab-$lab"
@@ -72,8 +72,8 @@ try {
     $plan = $groups[$Group]
     # Use the existing smoke-test concurrency for focused Service checks.
     if ($Group -in 'volumes','volumeModes') { $plan.Workers = $groups.state.Workers }
-    if ($Group -in 'admission','apiExtensions','apiProxy') { $plan.Workers = $groups.traffic.Workers }
-    if ($Group -eq 'preemption') { $plan.Workers = $groups.serial.Workers }
+    if ($Group -in 'admission','apiExtensions','apiProxy','nodeNetwork') { $plan.Workers = $groups.traffic.Workers }
+    if ($Group -in 'preemption','hostPortConflict') { $plan.Workers = $groups.serial.Workers }
     $plan.Workers ??= $groups.smoke.Workers
     $cases = @(& $e --list-tests | ForEach-Object {
         if ($_ -match '^\s+\S+\.go:\d+: (.*\[Conformance\].*)$') { $Matches[1].Trim() }

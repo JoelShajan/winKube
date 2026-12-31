@@ -69,7 +69,64 @@ $port = kubectl get service browser -o 'jsonpath={.spec.ports[0].nodePort}'
 curl.exe --noproxy "*" --retry 5 --retry-connrefused --fail "http://127.0.0.1:$port/"
 ```
 
-NodePorts bind to Windows loopback. The request retries while the listener starts. If the port is busy, delete `service/browser` and repeat the commands to request another port. To diagnose a failed connection, run `winkube --cluster default logs winkube-worker`. Pod and ClusterIP addresses are internal to the lab.
+With the local Docker provider in v0.9.17, Pods can reach the NodePort on each node's internal address. Use `kubectl get nodes -o wide` to find these addresses. From Windows, use loopback as shown above. The request retries while the listener starts. If the port is busy, delete `service/browser` and repeat the commands to request another port. To diagnose a failed connection, run `winkube --cluster default logs winkube-worker`. Pod and ClusterIP addresses are internal to the lab.
+
+## Use a host port
+
+With winKube v0.9.17 and Docker, use `hostPort` to reserve a TCP or UDP port on the node that runs a Pod. For example, save this manifest as `local-web.yaml`. Check that port 8080 is free.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: local-web
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: winkube-local
+  automountServiceAccountToken: false
+  containers:
+    - name: web
+      image: nginx:alpine
+      ports:
+        - containerPort: 80
+          hostPort: 8080
+          protocol: TCP
+```
+
+```powershell
+kubectl apply -f local-web.yaml
+kubectl wait pod/local-web --for=condition=Ready --timeout=120s
+curl.exe --noproxy "*" --fail http://127.0.0.1:8080/
+kubectl delete pod local-web
+```
+
+| `hostIP` in the Pod | Access from the lab | Access from Windows |
+|---|---|---|
+| Omitted or `0.0.0.0` | Assigned node IP and node loopback | Node's Windows loopback address |
+| `127.0.0.1` | Loopback inside that node | Node's Windows loopback address |
+| Assigned node IP | That node IP only | Use port forwarding |
+
+The first node uses `127.0.0.1` on Windows. The second uses `127.0.0.2`. Labs on the same PC share these Windows addresses. Choose different host ports if you run several labs at once. The scheduler checks the address, port and protocol on each node. A wildcard conflicts with a specific address on the same port and protocol. An external Windows process can also hold a port. Check Pod events if a sandbox fails to start.
+
+## Configure DNS and host aliases
+
+Use `dnsPolicy: None` with `dnsConfig.nameservers` to select a resolver. For cluster DNS with extra search domains or options, keep `ClusterFirst` and add `dnsConfig`. The worker merges duplicate servers and search domains. An explicit option replaces the default with the same name. Check the result with `kubectl exec client -- cat /etc/resolv.conf`.
+
+For a per-Pod hosts entry, add the following fields under `spec`. Use an address that the Pod can reach.
+
+```yaml
+hostAliases:
+  - ip: "192.0.2.10"
+    hostnames: ["example.internal", "example"]
+```
+
+The Docker worker mounts the generated file read-only. Check it with `kubectl exec client -- cat /etc/hosts` after creating the Pod with the alias.
+
+## Share a logical node network
+
+Use `hostNetwork: true` for a trusted Pod that needs the network namespace of its assigned local node. The Pod shares the node IP and loopback sockets. Use `dnsPolicy: ClusterFirstWithHostNet` for cluster DNS. The Windows host and the Docker engine keep separate network namespaces. See [network permissions](security.md#network-permissions).
+
+The local worker cannot apply a private NetworkPolicy to a shared node namespace. It rejects a selected host-network Pod. Use ordinary Pods for selector-based Service backends and the Pod API proxy. A shared node IP cannot identify a single workload.
 
 ## Remove the example
 
@@ -87,7 +144,7 @@ Run `winkube --cluster default down` to stop the default lab. This removes the m
 - The worker accepts EndpointSlice destinations only for live Pods owned by the lab. For a Service without a selector, a manual EndpointSlice can supply a single IPv4 address per endpoint without a target reference. Each address must identify a unique running local Pod in the same namespace. External destinations and external load balancers are unsupported.
 - A Service relay terminates the client connection. Backends see the relay's source address. ClientIP affinity uses a stable hash while the endpoint set is unchanged.
 - By default, Pods can contact each other across namespaces. Use [NetworkPolicy](network-policy.md) for IPv4 ingress and egress restrictions. Use separate labs for network separation. Do not run hostile code.
-- The Docker worker imports the bundled Linux x64 `winkube-netd` helper. Expect a DNS container, a small relay per ClusterIP and one additional frontend if you use NodePorts. Pods with init containers or several application containers also use a small process to hold the Pod network open. The control plane remains on Windows.
+- The Docker worker imports the bundled Linux x64 `winkube-netd` helper. Expect a DNS helper, a namespace helper per local node and a small relay per ClusterIP. NodePorts add a Windows loopback frontend. Each Pod has a sandbox holder. The control plane remains on Windows.
 - The API Service requires valid client credentials. Use the Pod's [ServiceAccount](identity.md) for in-cluster requests. Do not put your administrator kubeconfig into a workload.
 
 ## Cluster address ranges
@@ -98,7 +155,7 @@ See the [Kubernetes Service guide](https://kubernetes.io/docs/concepts/services-
 
 ## Pod address pools
 
-The Service range stays fixed when a cluster restarts. Before starting a Docker worker, winKube checks the proposed bridge against the Service ranges saved in the same profile directory. This check includes stopped profiles. The Docker provider reserves Pod addresses for all local nodes and approved peers. For example, two nodes at the default limit need 220 slots.
+The Service range stays fixed when a cluster restarts. Before starting a Docker worker, winKube checks the proposed bridge against the Service ranges saved in the same profile directory. This check includes stopped profiles. The Docker provider reserves Pod addresses for local nodes and approved peers. Each local node also needs an address for its network namespace. Two local nodes at the default limit require 220 Pod slots and two node addresses.
 
 For a saved /24 Service range, the next /24 holds the gateway at .1, DNS at .2 and the NodePort frontend at .3. Together these form the original /23. A reservation that fits the existing .128/25 pool keeps that layout. Larger reservations use a separate block. The provider rounds up to a power of two with room for a reserved address. It uses the start of the opposite half of the smallest enclosing network that fits both the original /23 and the new pool.
 
@@ -112,6 +169,6 @@ A completed Pod releases its network address after the runtime confirms that its
 
 If a larger bridge would overlap a saved profile, the provider can assign local Pods fixed addresses outside Docker's [automatic pool](https://docs.docker.com/reference/cli/docker/network/connect/#network-implications-of-stopping-pausing-or-restarting-containers). It excludes the Service range, network and broadcast addresses, gateway, DNS and NodePort. Joined workers use the automatic pool.
 
-For example, five local nodes at 110 slots each need 550 Pod addresses. A /22 bridge can supply 511 through a /23 automatic pool and the remaining 39 from the space beside the helpers. Each fixed address uses a sandbox holder until the Pod finishes. The bridges remain separate.
+For example, five local nodes at 110 slots each need 550 Pod addresses and five node addresses. A /22 bridge can supply 511 addresses through a /23 automatic pool and the remaining 44 from the space beside the helpers. Each fixed address uses a sandbox holder until the Pod finishes. The bridges remain separate.
 
 If the reservation still cannot fit, use a new profile with automatic port selection or reduce `--max-pods`. An existing bridge must match the planned addresses and ownership. Use `winkube down` before resizing. A legacy cluster with the original `10.96.0.0/12` Service range cannot expand its Pod pool.

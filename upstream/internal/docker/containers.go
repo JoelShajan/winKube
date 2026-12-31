@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -66,6 +67,9 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 		}
 		pauses[uid] = row.ID
 		addresses[uid] = row.NetworkSettings.Networks[d.netName()].IPAddress
+		if row.Labels[contract.NodeNetwork] == "true" && d.bridge != nil {
+			addresses[uid] = d.bridge.nodes[row.Labels[contract.Node]].ip
+		}
 		d.mu.Lock()
 		if d.sandboxes[uid] == nil {
 			d.sandboxes[uid] = &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: uid}}
@@ -124,7 +128,17 @@ func exposedPorts(config *cri.PodSandboxConfig, image imageInfo) (map[string]any
 		ports[key] = struct{}{}
 	}
 	for _, p := range config.PortMappings {
-		if p.Protocol != cri.Protocol_TCP || p.ContainerPort < 1 || p.ContainerPort > 65535 || p.HostPort != 0 {
+		if p == nil || p.ContainerPort < 1 || p.ContainerPort > 65535 {
+			return nil, errors.New("invalid container port")
+		}
+		if p.HostPort != 0 {
+			loop, err := netip.ParseAddr(config.Annotations[contract.NodeLoopback])
+			if err != nil || !loop.Is4() || !loop.IsLoopback() || p.HostPort < 1 || p.HostPort > 65535 || (p.Protocol != cri.Protocol_TCP && p.Protocol != cri.Protocol_UDP) {
+				return nil, errors.New("invalid local port mapping")
+			}
+			continue
+		}
+		if p.Protocol != cri.Protocol_TCP {
 			return nil, errors.New("invalid TCP mapping")
 		}
 		add(int(p.ContainerPort))
@@ -308,6 +322,13 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		}
 		host["NetworkMode"] = "container:" + id
 		host["IpcMode"] = "container:" + id
+		if sandbox.Annotations[contract.NodeNetwork] == "true" {
+			node, ok := d.bridge.nodes[cfg.Labels[contract.Node]]
+			if !ok || node.id == "" || sandbox.Labels[contract.Node] != cfg.Labels[contract.Node] {
+				return nil, errors.New("missing logical node network")
+			}
+			host["NetworkMode"] = "container:" + node.id
+		}
 		delete(body, "Hostname")
 		delete(body, "Domainname")
 		delete(body, "ExposedPorts")
@@ -421,9 +442,13 @@ func (d *dockerRuntime) RemoveContainer(ctx context.Context, r *cri.RemoveContai
 }
 
 type inspection struct {
-	HostConfig struct{ CpuPeriod, CpuQuota, CpuShares, Memory, MemorySwap int64 }
-	Image      string
-	State      struct {
+	Config     struct{ Labels map[string]string }
+	HostConfig struct {
+		CpuPeriod, CpuQuota, CpuShares, Memory, MemorySwap int64
+		NetworkMode                                        string
+	}
+	Image string
+	State struct {
 		Status                string
 		Running, OOMKilled    bool
 		ExitCode              int32

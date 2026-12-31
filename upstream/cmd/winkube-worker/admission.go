@@ -7,6 +7,7 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	scheduler "k8s.io/kube-scheduler/framework"
 )
 
 // Binding a Pod directly to the node bypasses the scheduler. Check the
@@ -14,6 +15,7 @@ import (
 // workloads retain their reservations across capacity changes.
 func (w *worker) admission(pods map[string]*v1.Pod, live map[string]members, allocatable v1.ResourceList) map[string]v1.ResourceName {
 	used := emptyResources()
+	ports := scheduler.HostPortInfo{}
 	var incoming, existing []*v1.Pod
 	reservations := map[string]v1.ResourceList{}
 	for uid, p := range pods {
@@ -22,6 +24,7 @@ func (w *worker) admission(pods map[string]*v1.Pod, live map[string]members, all
 		}
 		s := w.slots[uid]
 		if p.DeletionTimestamp != nil || len(live[uid]) > 0 || (s != nil && s.admitted) {
+			reservePorts(ports, p)
 			if s != nil && p.DeletionTimestamp == nil {
 				held := s.reserved(p)
 				reservations[uid] = held
@@ -69,6 +72,9 @@ func (w *worker) admission(pods map[string]*v1.Pod, live map[string]members, all
 				rejected[uid] = k
 				break
 			}
+		}
+		if rejected[uid] == "" && !reservePorts(ports, p) {
+			rejected[uid] = "hostPort"
 		}
 		if rejected[uid] == "" {
 			used = next

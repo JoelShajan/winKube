@@ -58,6 +58,9 @@ func (d *dockerRuntime) PodSandboxStatus(ctx context.Context, r *cri.PodSandboxS
 	labels := holder.Config.Labels
 	ip := holder.NetworkSettings.Networks[d.netName()].IPAddress
 	node := labels[contract.Node]
+	if labels[contract.NodeNetwork] == "true" && d.bridge != nil {
+		ip = d.bridge.nodes[node].ip
+	}
 	if holder.ID != id || !holder.State.Running || labels[ownerKey] != d.owner || labels[pauseKey] != uid ||
 		node == "" || (cfg.Labels != nil && cfg.Labels[contract.Node] != node) || ip == "" || d.pauseID(uid) != id {
 		return nil, errors.New("sandbox holder changed")

@@ -37,6 +37,7 @@ const maxPoolSlots = (1 << (32 - 9 - 1)) - 1
 
 type bridge struct {
 	tunnel           bridgeTunnel
+	nodes            map[string]nodeNamespace
 	name, image, dns string
 	pool             netip.Prefix
 	active           map[string]bool
@@ -57,6 +58,7 @@ type publishedConfig struct {
 	data []byte
 	sent time.Time
 	dns  bool
+	node bool
 }
 
 func (d *dockerRuntime) networkOwner() string {
@@ -264,7 +266,7 @@ func (b *bridgeProvider) OpenNetwork(ctx context.Context, cidr string) (string, 
 	if err := d.clearFilterHelpers(ctx); err != nil {
 		return "", err
 	}
-	slots := d.options.LocalSlots + d.options.PeerSlots - int64(len(d.options.fixedIPs))
+	slots := d.options.LocalSlots + d.options.PeerSlots + d.options.nodeSlots - int64(len(d.options.fixedIPs))
 	subnet, gateway, pool, dns, err := layout(cidr, slots)
 	if err != nil {
 		return "", err
@@ -337,20 +339,25 @@ func (d *dockerRuntime) removeHelper(ctx context.Context, h helper) error {
 	return err
 }
 
+// All local relays use the same engine limits and run without capabilities.
+func relayHost(name string, bindings map[string]any) map[string]any {
+	return map[string]any{"NetworkMode": name, "PortBindings": bindings, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 64, "Memory": 64 << 20, "Sysctls": map[string]string{"net.ipv4.ip_unprivileged_port_start": "0"}}
+}
+
 func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg relayconfig.Config, h helper) error {
 	shape := []string{}
 	ports, bindings := map[string]any{}, map[string]any{}
 	for _, p := range cfg.Listeners {
 		key := fmt.Sprintf("%d/%s", p.Port, p.Protocol)
 		shape = append(shape, fmt.Sprintf("%s:%d", key, p.NodePort))
-		if p.NodePort > 0 {
+		if !cfg.Node && p.NodePort > 0 {
 			ports[key] = struct{}{}
 			bindings[key] = []any{map[string]string{"HostIp": "127.0.0.1", "HostPort": strconv.Itoa(int(p.NodePort))}}
 		}
 	}
 	b := d.bridge
 	signature := protocolVersion + ":" + strings.Join(shape, ",")
-	if h.ID != "" && (h.State != "running" || h.Labels["io.winkube.ports"] != signature) {
+	if !cfg.Node && h.ID != "" && (h.State != "running" || h.Labels["io.winkube.ports"] != signature) {
 		b.configMu.Lock()
 		delete(b.configs, h.ID)
 		b.configMu.Unlock()
@@ -367,11 +374,11 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg relayco
 	b.configMu.Lock()
 	prev, ok := b.configs[h.ID]
 	b.configMu.Unlock()
-	if ok && bytes.Equal(prev.data, data) && (cfg.DNS || now.Sub(prev.sent) < relayRefresh) {
+	if ok && bytes.Equal(prev.data, data) && (len(cfg.Listeners) == 0 || now.Sub(prev.sent) < relayRefresh) {
 		return nil
 	}
 	wire := data
-	if !cfg.DNS {
+	if !cfg.DNS || len(cfg.Listeners) > 0 {
 		cfg.RelayDeadline = now.Add(relayLifetime).Unix()
 		wire, err = json.Marshal(cfg)
 		if err != nil {
@@ -381,9 +388,8 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg relayco
 	fresh := h.ID == ""
 	if fresh {
 		request := map[string]any{"Image": b.image, "Cmd": []string{"/netd"}, "User": "65534:65534", "ExposedPorts": ports,
-			"Labels": map[string]string{ownerKey: d.owner, helperKey: ip, "io.winkube.ports": signature},
-			"HostConfig": map[string]any{"NetworkMode": b.name, "PortBindings": bindings, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges"}, "PidsLimit": 64, "Memory": 64 << 20,
-				"Sysctls": map[string]string{"net.ipv4.ip_unprivileged_port_start": "0"}},
+			"Labels":           map[string]string{ownerKey: d.owner, helperKey: ip, "io.winkube.ports": signature},
+			"HostConfig":       relayHost(b.name, bindings),
 			"NetworkingConfig": map[string]any{"EndpointsConfig": map[string]any{b.name: map[string]any{"IPAMConfig": map[string]string{"IPv4Address": ip}}}}}
 		if err := d.call(ctx, "POST", "/containers/create?name="+b.name+"-relay-"+ip, request, &h); err != nil {
 			return err
@@ -405,7 +411,7 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg relayco
 		}
 	}
 	b.configMu.Lock()
-	b.configs[h.ID] = publishedConfig{data, now, cfg.DNS}
+	b.configs[h.ID] = publishedConfig{data: data, sent: now, dns: cfg.DNS, node: cfg.Node}
 	b.configMu.Unlock()
 	return nil
 }
@@ -505,10 +511,23 @@ func (b *bridgeProvider) ApplyNetwork(ctx context.Context, plan network.Plan) (e
 	}
 	dns := d.bridge.dns
 	public := frontends(dns, plan.Services)
-	if err = d.ensureHelper(ctx, dns, relayconfig.Config{DNS: true, Records: plan.Records}, helpers[dns]); err != nil {
+	resolver := relayconfig.Config{DNS: true, Records: plan.Records}
+	for _, ports := range plan.Services {
+		for _, l := range ports {
+			if l.APIPort != 0 {
+				l.Port = int32(l.APIPort)
+				l.NodePort = 0
+				resolver.Listeners = append(resolver.Listeners, l)
+			}
+		}
+	}
+	if err = d.ensureHelper(ctx, dns, resolver, helpers[dns]); err != nil {
 		return fmt.Errorf("DNS: %w", err)
 	}
 	seen := map[string]bool{}
+	for _, node := range d.bridge.nodes {
+		seen[node.id] = true
+	}
 	for _, h := range helpers {
 		seen[h.ID] = true
 	}
@@ -527,6 +546,9 @@ func (b *bridgeProvider) ApplyNetwork(ctx context.Context, plan network.Plan) (e
 		return err
 	}
 	if err := d.applyRelays(ctx, public, helpers); err != nil {
+		return err
+	}
+	if err := d.updateNodes(ctx, plan.NodeListeners); err != nil {
 		return err
 	}
 	d.bridge.active = make(map[string]bool, len(plan.Services))
@@ -602,11 +624,11 @@ func (d *dockerRuntime) withdrawRelays(helpers map[string]helper) error {
 		}
 	}
 	for id, cfg := range d.bridge.configs {
-		if !cfg.dns {
+		if !cfg.dns && !cfg.node {
 			ids[id] = helper{ID: id}
 		}
 	}
-	if err := d.removeRelays(ctx, ids); err != nil {
+	if err := errors.Join(d.removeRelays(ctx, ids), d.updateNodes(ctx, nil)); err != nil {
 		return fmt.Errorf("withdraw service relay: %w", err)
 	}
 	return nil
@@ -627,6 +649,11 @@ func (b *bridgeProvider) CloseNetwork(ctx context.Context) error {
 	}
 	if err := d.removeRelays(ctx, rows); err != nil {
 		return err
+	}
+	if d.sharedOwner == "" {
+		if err := d.removeNodes(ctx); err != nil {
+			return err
+		}
 	}
 	if m, err := d.inspectBridge(ctx); err == nil {
 		if d.sharedOwner == "" && m.Driver == "bridge" {

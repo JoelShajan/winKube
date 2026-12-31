@@ -90,6 +90,10 @@ The worker [selects a network](../upstream/cmd/winkube-worker/network_binding.go
 
 The runtime owns the sandbox attachment. An external runtime can invoke [CNI plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/) on its host. winKube reads the sandbox address through CRI. It never invokes the same attachment chain again. The runtime adapter supplies the verified address in the internal `network.PodAddress` annotation.
 
+A local network provider can implement `network.NodeProvider` to supply a private IPv4 address for each logical node. Keep the address stable during the session. Apply `Plan.NodeListeners` to the corresponding node namespace. Use the listener's bind address, protocol and port as its identity. Remove retired listeners when the plan changes.
+
+Only enable `NodeNetwork` when the runtime can join that exact private namespace. `HostPort` requires support for CRI port mappings and the local node network. Pass the sandbox DNS configuration through CRI when `CustomDNS` is enabled. Providers that replace configured nameservers can request a read-only resolver projection with `ResolverFiles`. Host aliases require read-only file subpaths.
+
 Implement [network.Provider](../upstream/internal/network/plan.go) to manage cluster networking. Return the DNS server from `OpenNetwork`. Use `ApplyNetwork` to replace routes and records, including deletions. A provider can implement `ServiceStager` to defer new listener addresses. It must retain current addresses that still exist and process removals on every pass. The worker rebuilds deferred entries from the API before the next pass. Each revision identifies one full snapshot within a coordinator session. Reject stale handles and retry a failed update from fresh inventory. `CloseNetwork` removes only resources owned by this cluster and must tolerate a repeated call.
 
 The dialer connects a verified container attempt to a Pod port for TCP forwarding, probes and HTTP hooks. The Docker implementation uses the bundled Linux helper. The external CRI client leaves the dialer unavailable.

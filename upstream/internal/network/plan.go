@@ -28,6 +28,13 @@ type ServiceStager interface {
 	StageServices(map[string][]Listener)
 }
 
+// NodeProvider provisions a private network namespace for each local Node.
+// Its addresses must remain stable until CloseNetwork. The control plane
+// never binds its Windows listeners to these workload addresses.
+type NodeProvider interface {
+	OpenNodes(context.Context, []string) (map[string]string, error)
+}
+
 // PodAddress identifies the verified IPv4 address in container annotations.
 const PodAddress = "io.winkube.pod-ip"
 
@@ -37,12 +44,13 @@ const Domain = "cluster.local"
 // Plan describes a complete cluster snapshot. Revision increases within one
 // coordinator session. Failed attempts consume their revision too.
 type Plan struct {
-	Addresses   map[string]string     // Pod UID to active IPv4 address
-	Policies    map[string]Policy     // selected Pod UID to effective rules
-	Attachments map[string]Attachment // local Pod UID to its current sandbox
-	Revision    uint64
-	Records     map[string]Record
-	Services    map[string][]Listener // keyed by virtual IPv4 address
+	Addresses     map[string]string     // Pod UID to active IPv4 address
+	Policies      map[string]Policy     // selected Pod UID to effective rules
+	Attachments   map[string]Attachment // local Pod UID to its current sandbox
+	Revision      uint64
+	Records       map[string]Record
+	NodeListeners map[string][]Listener // keyed by logical node name
+	Services      map[string][]Listener // keyed by virtual IPv4 address
 }
 
 // Record holds the address, alias or SRV answers for a DNS name.
@@ -62,6 +70,7 @@ type Location struct {
 // BySource preserves client identity across the relay. External applies to
 // connections from a host NodePort.
 type Listener struct {
+	Bind         string // optional IPv4 address in the listener's namespace
 	Port         int32
 	Protocol     string
 	NodePort     int32

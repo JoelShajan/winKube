@@ -71,14 +71,17 @@ func validate(p *v1.Pod, f contract.Features) error {
 			}
 		}
 	}
-	if s.HostNetwork || s.HostPID || s.HostIPC || s.ShareProcessNamespace != nil || s.RuntimeClassName != nil || s.HostUsers != nil {
+	if s.HostNetwork && !f.NodeNetwork {
+		return capability(false, "isolated node network")
+	}
+	if s.HostPID || s.HostIPC || s.ShareProcessNamespace != nil || s.RuntimeClassName != nil || s.HostUsers != nil {
 		return errors.New("host namespaces and custom runtimes are unsupported")
 	}
 	if s.Subdomain != "" && !f.PodDomain {
 		return capability(false, "Pod subdomain")
 	}
-	if s.DNSConfig != nil || s.DNSPolicy == v1.DNSNone {
-		return errors.New("custom DNS settings are unsupported")
+	if err := validateResolver(p, f); err != nil {
+		return err
 	}
 	if psc := s.SecurityContext; psc != nil && !f.SecurityContext && (psc.RunAsUser != nil || psc.RunAsGroup != nil || psc.RunAsNonRoot != nil) {
 		return capability(false, "security context")
@@ -128,7 +131,10 @@ func validateContainer(c v1.Container, f contract.Features) error {
 		return errors.New("attached consoles and devices are unsupported")
 	}
 	for _, port := range c.Ports {
-		if port.HostPort != 0 || port.HostIP != "" || (port.Protocol != v1.ProtocolTCP && port.Protocol != v1.ProtocolUDP) {
+		if port.HostPort != 0 && !f.HostPort {
+			return capability(false, "hostPort")
+		}
+		if port.HostPort < 0 || port.HostPort > 65535 || (port.HostPort == 0 && port.HostIP != "") || (port.Protocol != v1.ProtocolTCP && port.Protocol != v1.ProtocolUDP) {
 			return errors.New("only TCP and UDP container ports are supported")
 		}
 		if port.Protocol == v1.ProtocolUDP {
@@ -287,6 +293,9 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 	// An ephemeral container can join after the first application starts.
 	// Reserve the same namespace for the lifetime of the sandbox.
 	cfg.Annotations = map[string]string{contract.SharedSandbox: "true"}
+	if p.Spec.HostNetwork {
+		cfg.Annotations[contract.NodeNetwork] = "true"
+	}
 	if p.Spec.Subdomain != "" {
 		cfg.Annotations[contract.PodDomain] = p.Spec.Subdomain + "." + p.Namespace + ".svc." + network.Domain
 	}
@@ -308,6 +317,13 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 			}
 		}
 		for _, port := range c.Ports {
+			if port.HostPort != 0 && !p.Spec.HostNetwork {
+				protocol := cri.Protocol_TCP
+				if port.Protocol == v1.ProtocolUDP {
+					protocol = cri.Protocol_UDP
+				}
+				cfg.PortMappings = append(cfg.PortMappings, &cri.PortMapping{Protocol: protocol, ContainerPort: port.ContainerPort, HostPort: port.HostPort, HostIp: port.HostIP})
+			}
 			if port.Protocol != v1.ProtocolUDP {
 				add(port.ContainerPort)
 			}

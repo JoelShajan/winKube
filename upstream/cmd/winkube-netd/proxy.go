@@ -3,16 +3,62 @@ package main
 import (
 	"hash/fnv"
 	"io"
-	"log"
 	"net"
 	"strconv"
 	"sync/atomic"
 	"time"
+
+	"github.com/JoelShajan/winKube/internal/network"
 )
 
+type listenerKey struct {
+	address, protocol string
+	port              int32
+}
+
+func keyOf(l network.Listener) listenerKey { return listenerKey{l.Bind, l.Protocol, l.Port} }
+
+// Node listeners change while host-network Pods still share the namespace.
+// Keep unchanged sockets and look up their current targets by address rather
+// than by position. A reordered or removed port must never route elsewhere.
+func syncListeners(sockets map[listenerKey]io.Closer, listeners []network.Listener) bool {
+	desired := map[listenerKey]bool{}
+	for _, l := range listeners {
+		desired[keyOf(l)] = true
+	}
+	for key, s := range sockets {
+		if !desired[key] {
+			s.Close()
+			delete(sockets, key)
+		}
+	}
+	for key := range desired {
+		if sockets[key] != nil {
+			continue
+		}
+		peers := &pool{key: key}
+		if key.protocol == "udp" {
+			l, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(key.address), Port: int(key.port)})
+			if err != nil {
+				continue
+			}
+			sockets[key] = l
+			go serveUDP(l, peers)
+		} else {
+			l, err := net.Listen("tcp4", net.JoinHostPort(key.address, strconv.Itoa(int(key.port))))
+			if err != nil {
+				continue
+			}
+			sockets[key] = l
+			go serveTCP(l, peers)
+		}
+	}
+	return len(sockets) == len(desired)
+}
+
 type pool struct {
-	index int
-	next  atomic.Uint64
+	key  listenerKey
+	next atomic.Uint64
 }
 
 // Select an endpoint from one snapshot. Apply source restrictions before
@@ -21,10 +67,21 @@ func (p *pool) choose(client string) string {
 	cfg := current.Load()
 	// The controller may have lost access to Docker during a policy change.
 	// Never keep routing on an expired or unversioned snapshot.
-	if cfg == nil || time.Now().Unix() >= cfg.RelayDeadline || p.index >= len(cfg.Listeners) {
+	if cfg == nil || time.Now().Unix() >= cfg.RelayDeadline {
 		return ""
 	}
-	l := cfg.Listeners[p.index]
+	var l network.Listener
+	found := false
+	for _, candidate := range cfg.Listeners {
+		if keyOf(candidate) == p.key {
+			l = candidate
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ""
+	}
 	if l.APIPort != 0 {
 		return net.JoinHostPort("host.docker.internal", strconv.Itoa(l.APIPort))
 	}
@@ -49,16 +106,11 @@ func (p *pool) choose(client string) string {
 	return destinations[i%uint64(len(destinations))]
 }
 
-func serveTCP(index int, port int32) {
-	l, err := net.Listen("tcp4", ":"+strconv.Itoa(int(port)))
-	if err != nil {
-		log.Fatal(err)
-	}
-	peers := pool{index: index}
+func serveTCP(l net.Listener, peers *pool) {
 	for {
 		client, err := l.Accept()
 		if err != nil {
-			log.Fatal(err)
+			return
 		}
 		dest := peers.choose(client.RemoteAddr().String())
 		if dest == "" {
@@ -85,18 +137,13 @@ func relay(client net.Conn, target string) {
 	_, _ = io.Copy(client, remote)
 }
 
-func serveUDP(index int, port int32) {
-	l, err := net.ListenUDP("udp4", &net.UDPAddr{Port: int(port)})
-	if err != nil {
-		log.Fatal(err)
-	}
-	peers := pool{index: index}
+func serveUDP(l *net.UDPConn, peers *pool) {
 	buf := make([]byte, 65535)
 	limit := make(chan struct{}, 128)
 	for {
 		n, client, err := l.ReadFromUDP(buf)
 		if err != nil {
-			log.Fatal(err)
+			return
 		}
 		dest := peers.choose(client.String())
 		if dest == "" {

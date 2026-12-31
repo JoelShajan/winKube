@@ -118,6 +118,7 @@ print('Pod IPs, DNS search, headless Service, ClusterIP, TCP balancing and UDP e
     $reply=Invoke-WebRequest -NoProxy -TimeoutSec 5 "http://127.0.0.1:$nodePort/"
     if ($reply.Content -notin @($a,$b)){throw "Unexpected NodePort response: $($reply.Content)"}
     Write-Host 'Loopback NodePort passed'
+    & "$PSScriptRoot/node-network.ps1"
     # Manually supplied addresses have no Pod targetRef. Reconcile both
     # ports against the same runtime inventory used for selector-based Services.
     Submit-Object @{apiVersion='v1';kind='Service';metadata=@{name='manual'};spec=@{ports=@(@{name='first';port=8081},@{name='second';port=8000})}}

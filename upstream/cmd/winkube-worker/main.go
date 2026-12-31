@@ -367,6 +367,16 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 			w.network = &networking{policies: policies.NetworkPolicies(""), discovery: discovery, dns: dns, apiPort: port, cidr: prefix}
 		}
 	}
+	if provider, ok := binding.Plane.(network.NodeProvider); ok && w.network != nil {
+		names := make([]string, count)
+		for index := range names {
+			names[index] = nodeID(index).name()
+		}
+		w.network.nodes, err = provider.OpenNodes(initCtx, names)
+		if err != nil {
+			return fmt.Errorf("open node networks: %w", err)
+		}
+	}
 	if len(peers) > 0 && w.network != nil {
 		addresses, ok := binding.Plane.(network.AddressProvider)
 		if !ok {
