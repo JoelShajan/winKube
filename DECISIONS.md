@@ -412,3 +412,9 @@ Follow the [upstream hostPath type checks and creation modes](https://github.com
 ## 066 · Validate sysctls against the workload kernel
 
 Upstream kernel discovery runs on Linux. The Windows worker uses the [kubelet allowlist](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/sysctl/safe_sysctls.go) and the upstream kernel version constants. Omit version-gated names when the provider cannot report its Linux kernel. Normalize names before duplicate checks. Require an isolated namespace for the affected setting. Never change the Windows host or the engine's global settings.
+
+## 067 · Require explicit SELinux enforcement
+
+Use the pinned Kubernetes [Baseline SELinux check](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/pod-security-admission/policy/check_seLinuxOptions.go) and [container override rules](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/securitycontext/util.go). Keep process labeling independent of private volume relabeling. A runtime can support one without access to a shared mount store.
+
+[CRI v1](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/cri-api/pkg/apis/runtime/v1/api.proto) carries labels and permits optional runtime conditions. It has no standard enforcement condition. Require the [winKube condition](docs/runtime.md#selinux-enforcement) from a trusted external runtime. Reject missing, duplicate or false reports. Only the runtime can enforce policy at execution time. Never infer enforcement from a runtime name or from the presence of a Linux kernel.

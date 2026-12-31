@@ -122,6 +122,8 @@ The extension serves read-only JSON and Kubernetes protobuf. The Kubernetes cont
 
 The native API server explicitly disables privileged containers. The worker checks container security before starting any Pod member. Both adapters check the translated Linux security context. The worker uses the upstream kubelet sysctl admission rules with the provider's safe list. Only the sandbox owner sets sysctls. The Docker provider uses the engine kernel release for Linux version gates.
 
+The worker resolves SELinux labels with upstream Kubernetes security context rules. Process labeling and volume relabeling are separate provider capabilities. The external adapter checks the [runtime enforcement condition](docs/runtime.md#selinux-enforcement) before forwarding a labeled request. The Linux runtime owns enforcement.
+
 Each local Docker node has a [private filesystem](upstream/internal/docker/node_storage.go) backed by an owned volume. The [volume writer](upstream/internal/projection/node_files.go) runs without a network and uses a confined filesystem root. It checks the object type and prepares requested files or directories under a lock. The adapter checks node and volume ownership before mounting each subpath. A Pod deletion releases its access. Cluster shutdown releases the volume.
 
 The worker projects a managed hosts file for ordinary Pods. An explicit mount at `/etc/hosts` takes precedence. A local host-network Pod inherits the logical node file unless it requests private aliases.

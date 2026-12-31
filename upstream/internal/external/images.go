@@ -43,7 +43,7 @@ func (c *client) PullImage(ctx context.Context, r *cri.PullImageRequest, opts ..
 	if err := c.image(r.Image); err != nil {
 		return nil, err
 	}
-	if err := c.configure(r.SandboxConfig); err != nil {
+	if err := c.configure(ctx, r.SandboxConfig, nil); err != nil {
 		return nil, err
 	}
 	return c.ImageServiceClient.PullImage(ctx, r, opts...)

@@ -184,6 +184,14 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 	if err := contract.CheckLinuxSecurity(cfg); err != nil {
 		return nil, err
 	}
+	if sandbox.GetLinux().GetSecurityContext().GetSelinuxOptions() != nil || cfg.Linux.SecurityContext.SelinuxOptions != nil {
+		return nil, status.Error(codes.FailedPrecondition, "Docker adapter cannot enforce SELinux labels")
+	}
+	for _, m := range cfg.Mounts {
+		if m.GetSelinuxRelabel() {
+			return nil, status.Error(codes.FailedPrecondition, "Docker adapter cannot relabel SELinux volumes")
+		}
+	}
 	if cfg.Linux.SecurityContext.Seccomp != nil && !d.builtinSeccomp(ctx) {
 		return nil, status.Error(codes.FailedPrecondition, "Docker built-in seccomp unavailable")
 	}

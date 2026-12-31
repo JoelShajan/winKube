@@ -16,9 +16,13 @@ import (
 func namespaces() *cri.NamespaceOption {
 	return &cri.NamespaceOption{Network: cri.NamespaceMode_POD, Ipc: cri.NamespaceMode_POD, Pid: cri.NamespaceMode_CONTAINER}
 }
-func (c *client) configure(sb *cri.PodSandboxConfig) error {
+func (c *client) configure(ctx context.Context, sb *cri.PodSandboxConfig, member *cri.SELinuxOption) error {
 	if sb.GetMetadata().GetUid() == "" || sb.Labels[contract.PodUID] != sb.Metadata.Uid || sb.Labels[contract.Cluster] != c.cluster {
 		return errors.New("invalid sandbox owner")
+	}
+	label := sb.GetLinux().GetSecurityContext().GetSelinuxOptions()
+	if err := c.checkLabels(ctx, label, member); err != nil {
+		return err
 	}
 	sb.LogDirectory = c.files.dir
 	// CRI port mappings request host publication. A containerPort declaration
@@ -28,13 +32,13 @@ func (c *client) configure(sb *cri.PodSandboxConfig) error {
 	if err := contract.CheckSysctls(values, c.features.Sysctls, false); err != nil {
 		return err
 	}
-	sb.Linux = &cri.LinuxPodSandboxConfig{Sysctls: values, SecurityContext: &cri.LinuxSandboxSecurityContext{NamespaceOptions: namespaces()}}
+	sb.Linux = &cri.LinuxPodSandboxConfig{Sysctls: values, SecurityContext: &cri.LinuxSandboxSecurityContext{NamespaceOptions: namespaces(), SelinuxOptions: label}}
 	return nil
 }
 
 // RunPodSandbox applies the selected handler and the lab's log directory.
 func (c *client) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest, opts ...grpc.CallOption) (*cri.RunPodSandboxResponse, error) {
-	if err := c.configure(r.Config); err != nil {
+	if err := c.configure(ctx, r.Config, nil); err != nil {
 		return nil, err
 	}
 	r.RuntimeHandler = c.config.Handler
@@ -44,7 +48,8 @@ func (c *client) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxRequest,
 // CreateContainer checks ownership and applies Linux isolation settings
 // before recording the assigned log path under the returned instance ID.
 func (c *client) CreateContainer(ctx context.Context, r *cri.CreateContainerRequest, opts ...grpc.CallOption) (*cri.CreateContainerResponse, error) {
-	if err := c.configure(r.SandboxConfig); err != nil {
+	label := r.GetConfig().GetLinux().GetSecurityContext().GetSelinuxOptions()
+	if err := c.configure(ctx, r.SandboxConfig, label); err != nil {
 		return nil, err
 	}
 	cfg := r.Config
@@ -59,6 +64,9 @@ func (c *client) CreateContainer(ctx context.Context, r *cri.CreateContainerRequ
 		return nil, err
 	}
 	sc := cfg.Linux.SecurityContext
+	if r.SandboxConfig.Linux.SecurityContext.SelinuxOptions != nil && label == nil {
+		return nil, errors.New("missing effective container SELinux label")
+	}
 	if cfg.Annotations["winkube.local/non-root"] == "true" && sc.RunAsUser == nil {
 		image, err := c.ImageStatus(ctx, &cri.ImageStatusRequest{Image: cfg.Image})
 		uid := image.GetImage().GetUid().GetValue()
@@ -80,6 +88,9 @@ func (c *client) CreateContainer(ctx context.Context, r *cri.CreateContainerRequ
 	}
 	if result.GetContainerId() == "" {
 		return nil, errors.New("missing runtime container ID")
+	}
+	if label != nil {
+		c.labeled.Store(result.ContainerId, struct{}{})
 	}
 	c.files.track(result.ContainerId, cfg.LogPath)
 	return result, nil
@@ -103,6 +114,7 @@ func (c *client) RemoveContainer(ctx context.Context, r *cri.RemoveContainerRequ
 	if err != nil && status.Code(err) != codes.NotFound {
 		return nil, err
 	}
+	c.labeled.Delete(r.ContainerId)
 	return result, c.files.forget(r.ContainerId)
 }
 
