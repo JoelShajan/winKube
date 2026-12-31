@@ -34,7 +34,7 @@ Keep the runtime available until `down` completes. winKube saves the original en
 | Feature | External CRI behavior |
 |---|---|
 | Node | One local worker. The profile sets CPU, memory and Pod slots for scheduling. Set container limits separately. |
-| Workloads | Init containers and multiple application containers share one sandbox. The runtime supplies a Pod IP and resolver. |
+| Workloads | Init containers, native sidecars and application containers share one sandbox. An [ephemeral container](pods.md#container-lifecycle) can join that sandbox. The runtime supplies a Pod IP and resolver. |
 | Commands | Exec probes and non-interactive `kubectl exec` use `ExecSync`. Commands have a 60-second timeout. Stdin and terminals are unavailable. |
 | Logs | The runtime writes CRI records under the profile's `cri-logs` directory. Configure rotation in the runtime. winKube retains the previous attempt separately. |
 | Metrics | Check `ResourceMetrics`. The worker probes `ContainerStats` for a missing ID. It enables metrics on a `NotFound` response. Usage needs two valid samples. |

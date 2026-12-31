@@ -46,6 +46,12 @@ func (w *worker) event(p *v1.Pod, c v1.Container, attempt uint32, kind, reason, 
 	field := ""
 	if c.Name != "" {
 		field = "spec.containers{" + c.Name + "}"
+		for _, debug := range p.Spec.EphemeralContainers {
+			if debug.Name == c.Name {
+				field = "spec.ephemeralContainers{" + c.Name + "}"
+				break
+			}
+		}
 		for _, init := range p.Spec.InitContainers {
 			if init.Name == c.Name {
 				field = "spec.initContainers{" + c.Name + "}"

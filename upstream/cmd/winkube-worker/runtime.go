@@ -284,45 +284,29 @@ func (w *worker) release(ctx context.Context, instances members, box string, gra
 }
 
 func (w *worker) releasePod(ctx context.Context, instances members, box string, grace int64, p *v1.Pod, prior *podSlot) error {
-	// All containers share one termination deadline.
-	hooks := map[string]v1.Container{}
 	if p != nil && grace > 0 {
-		for _, c := range p.Spec.Containers {
-			if prior != nil {
-				// The runtime may still report a stopped attempt as running.
-				// Retry removal without repeating its preStop command.
-				if s := prior.members[c.Name]; s != nil && s.stopping != "" && s.stopping == instances[c.Name].GetId() {
-					continue
-				}
-			}
-			if c.Lifecycle != nil && c.Lifecycle.PreStop != nil {
-				hooks[c.Name] = c
-			}
+		if err := w.stopMembers(ctx, p, instances, prior, p.DeletionTimestamp.Time); err != nil {
+			return err
 		}
 	}
 	var wg sync.WaitGroup
 	errs := make(chan error, len(instances))
 	for _, i := range instances {
 		wg.Go(func() {
-			if c, ok := hooks[i.GetMetadata().GetName()]; ok && i.State == cri.ContainerState_CONTAINER_RUNNING && i.Labels[contract.PodUID] == string(p.UID) && i.Labels[contract.Cluster] == w.owner && i.Labels[contract.Node] == w.name() {
-				if err := w.stopAttempt(ctx, p, c, i, p.DeletionTimestamp.Time); err != nil {
-					errs <- err
-					return
-				}
-				if _, err := w.backend.Runtime.RemoveContainer(ctx, &cri.RemoveContainerRequest{ContainerId: i.Id}); err != nil {
-					errs <- err
-				}
-				return
-			}
-			if err := w.remove(ctx, i, grace); err != nil {
+			if p != nil && grace > 0 {
+				_, err := w.backend.Runtime.RemoveContainer(ctx, &cri.RemoveContainerRequest{ContainerId: i.Id})
 				errs <- err
+			} else {
+				errs <- w.remove(ctx, i, grace)
 			}
 		})
 	}
 	wg.Wait()
 	close(errs)
-	if err := <-errs; err != nil {
-		return err
+	for err := range errs {
+		if err != nil {
+			return err
+		}
 	}
 	if box == "" {
 		return nil
@@ -337,6 +321,13 @@ func (w *worker) releasePod(ctx context.Context, instances members, box string, 
 
 func (w *worker) waitForStarts(ctx context.Context) error {
 	for _, s := range w.slots {
+		if f := s.finishing; f != nil && f.stopping != nil {
+			select {
+			case <-f.stopping:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 		if s.retiring != nil {
 			select {
 			case <-s.retiring:

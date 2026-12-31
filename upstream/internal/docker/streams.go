@@ -66,6 +66,26 @@ func (s *streamShutdown) finishInput() {
 	}
 }
 
+// A namespace holder has no application image. When the Pod declares no
+// TCP ports, preserve the image fallback used during container creation.
+// Resolve the owned attempt's immutable image ID, never a mutable tag.
+func (d *dockerRuntime) declaredPort(ctx context.Context, network inspection, image string, port int32) bool {
+	key := fmt.Sprintf("%d/tcp", port)
+	if len(network.NetworkSettings.Ports) > 0 {
+		_, ok := network.NetworkSettings.Ports[key]
+		return ok
+	}
+	if image == "" {
+		return false
+	}
+	im, err := d.inspectImage(ctx, image)
+	if err != nil || im.ID != image {
+		return false
+	}
+	ports, err := exposedPorts(&cri.PodSandboxConfig{}, im)
+	return err == nil && ports[key] != nil
+}
+
 // Dial connects to a port in the owned container's network namespace.
 func (b *bridgeProvider) Dial(ctx context.Context, id string, port int32) (net.Conn, error) {
 	d := b.engine
@@ -80,6 +100,7 @@ func (b *bridgeProvider) Dial(ctx context.Context, id string, port int32) (net.C
 		d.mu.Lock()
 		uid := d.owned[id]
 		d.mu.Unlock()
+		image := i.Image
 		if pause := d.pauseID(uid); pause != "" {
 			var box inspection
 			if err := d.call(ctx, "GET", "/containers/"+pause+"/json", nil, &box); err != nil {
@@ -87,7 +108,7 @@ func (b *bridgeProvider) Dial(ctx context.Context, id string, port int32) (net.C
 			}
 			i = box
 		}
-		if _, ok := i.NetworkSettings.Ports[fmt.Sprintf("%d/tcp", port)]; !ok {
+		if !d.declaredPort(ctx, i, image, port) {
 			return nil, fmt.Errorf("undeclared TCP port %d", port)
 		}
 		return d.bridgeDial(ctx, i.NetworkSettings.Networks[d.bridge.name].IPAddress, port)

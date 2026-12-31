@@ -34,16 +34,18 @@ const SharedSandbox = "io.winkube.shared-sandbox"
 // Features describes operations available to the worker. A zero value leaves
 // all optional operations disabled. Check support before starting a Pod.
 type Features struct {
-	ClusterEgress, PodDomain                                           bool
-	IdentityFiles                                                      bool
-	LiveFiles, SubPath, FileGroup, MemoryEmptyDir, ImageVolume         bool
-	TerminationFile                                                    bool
-	RuntimeDefaultSeccomp                                              bool
-	InteractiveExec, CRILogFiles                                       bool
-	NetworkPolicy                                                      bool
-	ResourceMetrics                                                    bool
-	MultiNode                                                          bool
-	NodeCapacity                                                       bool
+	ClusterEgress, PodDomain                                   bool
+	IdentityFiles                                              bool
+	LiveFiles, SubPath, FileGroup, MemoryEmptyDir, ImageVolume bool
+	TerminationFile                                            bool
+	RuntimeDefaultSeccomp                                      bool
+	InteractiveExec, CRILogFiles                               bool
+	NetworkPolicy                                              bool
+	ResourceMetrics                                            bool
+	MultiNode                                                  bool
+	NodeCapacity                                               bool
+	// ContainerTTY covers CRI terminal creation and the corresponding log format.
+	ContainerTTY                                                       bool
 	MultiContainer, InitContainers, PersistentVolumes                  bool
 	PodNetwork, Services, DNS                                          bool
 	TCP, Exec, Volume, Files, Resources, RegistryAuth, SecurityContext bool

@@ -362,3 +362,9 @@ Carry the [Pod subdomain](https://kubernetes.io/docs/concepts/services-networkin
 ## 057 · Reconcile metrics registration on startup conflicts
 
 The APIService controller can update status while the supervisor changes the worker port. On HTTP 409, use the next readiness pass to fetch the current object and verify ownership again. Keep the existing startup deadline. Preserve the resource version on updates and both deletion preconditions. Skip an update when the registration already has the requested specification.
+
+## 058 · Keep Pod lifecycle in the worker
+
+Use the Kubernetes [sidecar rules](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/) for init containers with `restartPolicy: Always`. A successful startup allows the next step to run. A later restart affects readiness and leaves completed steps intact. Stop sidecars in reverse order after the application stops. Use the Pod start time for [active deadline checks](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/active_deadline.go) across updates and worker recovery.
+
+Reserve a shared sandbox at Pod creation. An [ephemeral container](https://kubernetes.io/docs/concepts/workloads/pods/ephemeral-containers/) can join a running Pod without a change to its IP or application instance. Docker uses a namespace holder even for a single application container. This costs an additional helper where the application previously owned the namespace. The external CRI service manages its own sandbox. Validate each debugger independently and apply the same security checks as for application containers.

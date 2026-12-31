@@ -75,6 +75,23 @@ func TestDynamicPortMappings(t *testing.T) {
 		t.Fatal("host port override accepted")
 	}
 }
+func TestSharedNamespaceUsesApplicationImagePorts(t *testing.T) {
+	d := dockerRuntime{client: &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		if !strings.HasSuffix(req.URL.Path, "/images/app-id/json") {
+			t.Fatal(req.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"Id":"app-id","Config":{"ExposedPorts":{"2345/tcp":{},"123/udp":{}}}}`))}, nil
+	})}}
+	var holder inspection
+	if !d.declaredPort(t.Context(), holder, "app-id", 2345) || d.declaredPort(t.Context(), holder, "app-id", 123) {
+		t.Fatal("wrong image port selection")
+	}
+	holder.NetworkSettings.Ports = map[string][]struct{ HostIP, HostPort string }{"8888/tcp": nil}
+	if !d.declaredPort(t.Context(), holder, "app-id", 8888) || d.declaredPort(t.Context(), holder, "app-id", 2345) {
+		t.Fatal("image overrode declared Pod ports")
+	}
+}
+
 func TestIndexWithoutPlatformIsNotAnImage(t *testing.T) {
 	d := dockerRuntime{client: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"Id":"manifest-index"}`))}, nil

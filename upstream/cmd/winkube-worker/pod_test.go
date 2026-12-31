@@ -49,8 +49,13 @@ func TestMultiContainerGates(t *testing.T) {
 		c.SecurityContext = nil
 	}
 	p.Spec.InitContainers[0].RestartPolicy = ptr.To(v1.ContainerRestartPolicyAlways)
+	if err := validate(p, f); err != nil {
+		t.Fatal(err)
+	}
+	p.Spec.Containers = p.Spec.Containers[:1]
+	f.MultiContainer = false
 	if validate(p, f) == nil {
-		t.Fatal("restartable init containers are unsupported")
+		t.Fatal("accepted a sidecar without concurrent container support")
 	}
 }
 func TestMemberOutcomes(t *testing.T) {

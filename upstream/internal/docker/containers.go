@@ -193,6 +193,9 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		host["PidsLimit"] = d.options.PIDLimit
 	}
 	body := map[string]any{"Image": im.ID, "Labels": labels, "ExposedPorts": ports, "WorkingDir": cfg.WorkingDir, "Hostname": sandbox.Hostname, "Domainname": sandbox.Annotations[contract.PodDomain]}
+	if cfg.Tty || cfg.Stdin {
+		body["Tty"], body["OpenStdin"], body["StdinOnce"] = cfg.Tty, cfg.Stdin, cfg.StdinOnce
+	}
 	if len(cfg.Command) > 0 {
 		body["Entrypoint"] = cfg.Command
 		body["Cmd"] = []string{}

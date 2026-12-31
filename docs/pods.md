@@ -47,6 +47,26 @@ kubectl delete pvc wk-data
 kubectl wait "pv/$pv" --for=delete --timeout=60s
 ```
 
+## Container lifecycle
+
+These features require winKube v0.9.15 or later.
+
+Use an ordinary init container for a step that must finish before the next step starts. With `spec.restartPolicy: Never`, a failed step fails the Pod. Other Pod policies retry failed steps.
+
+For a companion that must keep running, put the container in `spec.initContainers` and set its own `restartPolicy` to `Always`. Add a startup probe if the application must wait for the companion to accept requests. A readiness probe controls Pod readiness. When the application finishes, the worker stops sidecars in reverse order. A sidecar can restart even when the Pod uses `Never`.
+
+To check the web server in the example, run this command while `wk-pair` is running. Use the Docker provider.
+
+```powershell
+kubectl debug wk-pair --profile=baseline --image=alpine:3.22 --container=inspect --attach=false -- wget -qO- http://127.0.0.1:8080/
+kubectl wait pod/wk-pair '--for=jsonpath={.status.ephemeralContainerStatuses[?(@.name=="inspect")].state.terminated.exitCode}=0'
+kubectl logs wk-pair -c inspect
+```
+
+Use `--profile=baseline` to avoid requesting extra capabilities. An ephemeral container runs once. Use a new name for the next check. Use `kubectl exec -c` to run commands in a live debugger. The worker does not support `kubectl attach` or `--target` process namespace sharing.
+
+Set `spec.activeDeadlineSeconds` to limit total active time on the node. A shorter limit applies from the original Pod start time. After expiry, the worker stops the containers and reports `Failed` with reason `DeadlineExceeded`.
+
 ## Storage limits
 
 The provisioner records the claim identity and finalizer in Kubernetes before requesting a disk. A Pod waits for the provider to confirm the disk. A pending volume can be retried after interruption. Do not remove the pending annotation or finalizer manually.
@@ -55,6 +75,5 @@ The provisioner records the claim identity and finalizer in Kubernetes before re
 - The requested size is used for binding. Docker stores the files in a local named volume without a size quota. Check free space in Docker Desktop. Back up data separately from the cluster database.
 - A normal shutdown keeps persistent data. Delete unwanted claims before resetting the cluster. A reset archives the database and can leave volumes in Docker. A new claim with the same name gets a new volume.
 - To keep the backing volume after claim deletion, set the bound PV's reclaim policy to `Retain` before deleting the claim. The PV enters `Released`. You must manage retained data yourself.
-- Use ordinary init containers. With `restartPolicy: Never`, a failed step fails the Pod. Other Pod policies retry failed steps. Use a regular container for a long-running companion. Restartable init containers and ephemeral debug containers are unsupported.
 - Use [file projections](volumes.md) for configuration and `emptyDir` for scratch space. A memory-backed `emptyDir` uses tmpfs in the Docker engine.
 - The local class supports new empty claims. Volume expansion, snapshots, raw block devices and host directory mounts are outside its scope.

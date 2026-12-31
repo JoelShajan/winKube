@@ -36,7 +36,7 @@ The executables are in `target/native`. Run `.\target\native\winkube.exe up` to 
 
 ## Worker checks
 
-Run `./scripts/test-hooks.ps1 -Bin <extracted-folder>` with Docker Desktop in Linux mode and PowerShell 7.4 or later. Reserve local ports 19530–19532. The check covers lifecycle hooks, termination messages, HTTPS requests and gRPC health transitions.
+Run `./scripts/test-hooks.ps1 -Bin <extracted-folder>` with Docker Desktop in Linux mode and PowerShell 7.4 or later. Reserve local ports 19530–19532. The check covers lifecycle hooks, termination messages, HTTPS requests and gRPC health transitions. It also checks sidecar restarts, shutdown order, active deadlines and ephemeral containers. Use the `lifecycle` group with the [upstream runner](#upstream-network-checks) to test these features against Kubernetes.
 
 Run `./scripts/test-worker-fields.ps1 -Bin <extracted-folder>` with PowerShell 7.4 or later and Docker Desktop in Linux mode. The test uses loopback ports 19510–19512. It checks process restrictions, Pod status, field expansion and Indexed Job cleanup in a temporary profile.
 

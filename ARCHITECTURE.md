@@ -116,7 +116,9 @@ The extension serves read-only JSON and Kubernetes protobuf. The Kubernetes cont
 
 ## Pod sandbox and storage
 
-The worker validates the complete Pod before it starts any member. A Pod slot owns one CRI sandbox. Each container name has its own attempt count, backoff and probes. The worker runs ordinary init containers in order. It then starts application containers independently and publishes a single Pod status.
+The worker checks all init and application containers before startup. A Pod slot owns one CRI sandbox. Each container name has its own attempt count, backoff and probes. The [Pod reconciler](upstream/cmd/winkube-worker/pod.go) waits for each ordinary init container to finish and each native sidecar to start. A sidecar readiness probe contributes to Pod readiness. The worker checks each new ephemeral container separately. It reports a rejected debugger in `ephemeralContainerStatuses` and keeps the application running.
+
+The [completion handler](upstream/cmd/winkube-worker/completion.go) stops new attempts when the workload finishes or the Pod exceeds its active deadline. It drains pending starts before stopping live members. Application containers stop before sidecars. All members share the same termination grace period. The worker confirms exits before reporting a terminal phase. It keeps the containers available for logs until deletion.
 
 The worker updates the Pod's stream routes before it writes the status to the API. A client can request logs as soon as a watch reports that a container has finished. Log and exec requests include the container name. Port forwarding selects the shared Pod network.
 
