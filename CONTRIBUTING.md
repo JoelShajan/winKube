@@ -72,6 +72,14 @@ Run `./scripts/test-nodes.ps1 -Bin <extracted-folder>` with ports 18980–18982 
 
 Run `./scripts/test-scheduling.ps1 -Bin <extracted-folder>` on Windows with the local Linux engine. Keep ports 18960–18962 free. The script creates a one-CPU lab. It checks the [scheduling examples](docs/scheduling.md) against engine capacity and the Kubernetes API. It also tests direct assignment, taints, eviction, affinity, priority preemption and drain. All node changes apply to the temporary lab.
 
+## Resize and preemption checks
+
+Run `test-scheduling.ps1` and `test-cri.ps1` with PowerShell 7.4 and a Linux engine using cgroup v2. These checks use the resize subresource and verify container identity. The scheduling suite also checks direct bindings and extended resource release.
+
+Run the `preemption` group with the [upstream runner](#upstream-network-checks) on ports 19440–19442. The `resize` group uses ports 19460–19462. For resize, place the verified [Linux amd64 test executable](https://dl.k8s.io/v1.37.4/kubernetes-test-linux-amd64.tar.gz) and [Linux kubectl](https://dl.k8s.io/v1.37.4/bin/linux/amd64/kubectl) in a dedicated `linux` subdirectory of the Windows test directory. Keep only `e2e.test` and `kubectl` there.
+
+The Windows test binary uses a [zero quota period](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/cm/helpers_unsupported.go). Run the cgroup assertions with the upstream Linux test binary. The runner checks both digests, uses a temporary container and verifies the Windows API server certificate. The control plane and worker stay on Windows.
+
 ## Logging release check
 
 Run `./scripts/test-logging.ps1 -Bin <extracted-folder>` on Windows with the local Linux engine. Keep ports 18870–18872 free. The test checks output from a failed container and its replacement. It verifies byte limits, time filters, event delivery, log rotation and cleanup. A disposable Secret checks that diagnostics and API audit metadata exclude its value.

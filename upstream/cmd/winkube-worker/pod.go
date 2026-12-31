@@ -81,6 +81,11 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 			previous[s.Name] = s
 		}
 	}
+	resize := pod.resize
+	admitted := p
+	if resize != nil {
+		admitted = pod.allocation.pod(p)
+	}
 	sync := func(c v1.Container, policy v1.RestartPolicy) (v1.ContainerStatus, error) {
 		if pod.members[c.Name] == nil {
 			pod.members[c.Name] = &slot{box: &pod.box}
@@ -89,9 +94,28 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 		if i != nil && i.State == cri.ContainerState_CONTAINER_EXITED && prev.ContainerID == w.engine+"://"+i.Id && prev.State.Terminated != nil && prev.Image == c.Image {
 			return prev, nil
 		}
-		return w.syncContainer(ctx, p, c, pod.members[c.Name], i, prev, policy)
+		member := pod.members[c.Name]
+		if task := member.resources.task; task != nil && (i.GetId() != task.id || i.GetState() != cri.ContainerState_CONTAINER_RUNNING || prev.Image != "" && prev.Image != c.Image) {
+			if !member.resources.drain() {
+				resize = resizing(nil)
+				return prev, nil
+			}
+		}
+		if admitted != p {
+			if resources, ok := pod.allocation[c.Name]; ok {
+				c.Resources = resources
+			}
+		}
+		result, err := w.syncContainer(ctx, admitted, c, member, i, prev, policy)
+		if err == nil {
+			if condition := w.syncResources(p, c, member, i, prev, &result); condition != nil && (resize == nil || resize.Type != v1.PodResizePending && condition.Reason != "") {
+				resize = condition
+			}
+		}
+		return result, err
 	}
 	next := p.Status
+	next.Conditions = nil
 	next.InitContainerStatuses = nil
 	next.ContainerStatuses = nil
 	next.EphemeralContainerStatuses = nil
@@ -202,6 +226,7 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 	if block == nil {
 		w.publishPodRoutes(p, &next, live)
 	}
+	setResizeCondition(p, &next, resize)
 	return w.report(ctx, p, next, initialized, ready, reason, message)
 }
 
@@ -231,6 +256,11 @@ func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initi
 		status.Phase, status.PodIP, status.PodIPs = next.Phase, next.PodIP, next.PodIPs
 		status.InitContainerStatuses, status.ContainerStatuses = next.InitContainerStatuses, next.ContainerStatuses
 		w.setConditions(current, &status, initialized, ready, reason, message)
+		for _, c := range next.Conditions {
+			if (c.Type == v1.PodResizePending || c.Type == v1.PodResizeInProgress) && next.Phase != v1.PodFailed && next.Phase != v1.PodSucceeded {
+				status.Conditions = append(status.Conditions, c)
+			}
+		}
 		if !reflect.DeepEqual(current.Status, status) {
 			update := *current
 			update.Status = status
@@ -248,7 +278,7 @@ func (w *worker) setConditions(p *v1.Pod, next *v1.PodStatus, initialized, ready
 	now := meta.Now()
 	conditions := []v1.PodCondition{}
 	for _, old := range p.Status.Conditions {
-		if old.Type != v1.PodReady && old.Type != v1.ContainersReady && old.Type != v1.PodInitialized {
+		if old.Type != v1.PodReady && old.Type != v1.ContainersReady && old.Type != v1.PodInitialized && old.Type != v1.PodResizePending && old.Type != v1.PodResizeInProgress {
 			conditions = append(conditions, old)
 		}
 	}

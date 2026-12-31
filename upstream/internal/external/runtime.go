@@ -81,6 +81,15 @@ func (c *client) CreateContainer(ctx context.Context, r *cri.CreateContainerRequ
 	return result, nil
 }
 
+// UpdateContainerResources forwards updates only for tracked attempts.
+// CRI v1 has no non-mutating capability probe for this method.
+func (c *client) UpdateContainerResources(ctx context.Context, r *cri.UpdateContainerResourcesRequest, opts ...grpc.CallOption) (*cri.UpdateContainerResourcesResponse, error) {
+	if c.files == nil || !c.files.owns(r.GetContainerId()) {
+		return nil, status.Error(codes.NotFound, "untracked container")
+	}
+	return c.RuntimeServiceClient.UpdateContainerResources(ctx, r, opts...)
+}
+
 // RemoveContainer forgets an attempt's log after removal or confirmed absence.
 func (c *client) RemoveContainer(ctx context.Context, r *cri.RemoveContainerRequest, opts ...grpc.CallOption) (*cri.RemoveContainerResponse, error) {
 	if !c.files.owns(r.ContainerId) {

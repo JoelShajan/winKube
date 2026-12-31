@@ -17,6 +17,8 @@ import (
 )
 
 type podSlot struct {
+	allocation   allocations
+	resize       *v1.PodCondition
 	box          sandboxRef
 	members      map[string]*slot
 	retiring     <-chan error
@@ -28,6 +30,7 @@ type podSlot struct {
 }
 
 type slot struct {
+	resources                 resourceState
 	refresh                   volumeRefresh
 	box                       *sandboxRef
 	pending                   <-chan *failure
@@ -63,6 +66,9 @@ func (s *podSlot) drainStarts(cancel bool, deletion *meta.Time) bool {
 	pending := false
 	for _, member := range s.members {
 		member.health.reset()
+		if !member.resources.drain() {
+			pending = true
+		}
 		if !member.refresh.drain() {
 			pending = true
 		}
@@ -176,7 +182,16 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 	}
 	var rejected map[string]v1.ResourceName
 	if budget != nil {
-		rejected = w.admission(pods, live, *budget)
+		for uid, items := range live {
+			if len(items) > 0 && pods[uid] != nil && w.slots[uid] == nil {
+				w.slots[uid] = &podSlot{box: sandboxRef{id: boxes[uid].GetId()}, members: map[string]*slot{}, admitted: true}
+			}
+		}
+		current, err := w.placementBudget(ctx, pods, *budget)
+		if err != nil {
+			return err
+		}
+		rejected = w.admission(pods, live, current)
 	}
 	for uid, s := range w.slots {
 		if pods[uid] != nil && pods[uid].DeletionTimestamp == nil {
@@ -264,6 +279,9 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 		}
 		if budget != nil && !finished(p) {
 			s.admitted = true
+			if s.allocation == nil {
+				s.allocation = resourcesOf(p)
+			}
 		}
 		features := w.features()
 		if _, ok := w.backend.Extensions.(contract.ProjectionUpdater); !ok {

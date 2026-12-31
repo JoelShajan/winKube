@@ -83,7 +83,7 @@ try {
         spec=@{automountServiceAccountToken=$false;terminationGracePeriodSeconds=1;securityContext=@{seccompProfile=@{type='RuntimeDefault'}}
             initContainers=@(@{name='init';image='alpine:3.22';command=@('sh','-c','echo preparing; echo initialized')},
                 @{name='companion';image='alpine:3.22';restartPolicy='Always';command=@('sleep','600')})
-            containers=@(@{name='app';image='alpine:3.22';ports=@(@{containerPort=8080});command=@('sh','-c','echo started; echo diagnostic >&2; exec sleep 600')
+            containers=@(@{name='app';image='alpine:3.22';resources=@{requests=@{cpu='100m'}};ports=@(@{containerPort=8080});command=@('sh','-c','echo started; echo diagnostic >&2; exec sleep 600')
                 env=@(@{name='POD_IP';valueFrom=@{fieldRef=@{fieldPath='status.podIP'}}})
                 lifecycle=@{postStart=@{exec=@{command=@('touch','/tmp/started-by-hook')}}}
                 readinessProbe=@{exec=@{command=@('test','-f','/tmp/started-by-hook')};periodSeconds=2}})}}
@@ -92,6 +92,11 @@ try {
     if (!$pod.status.podIP -or (Invoke-Kube exec sample -c app '--' printenv POD_IP) -ne $pod.status.podIP) {throw 'CRI sandbox address mismatch'}
     if((Invoke-Kube exec sample -c app '--' echo exec-ok) -ne 'exec-ok'){throw 'ExecSync failed'}
     if (!$pod.status.initContainerStatuses[1].started) {throw 'CRI sidecar did not start'}
+    Invoke-Kube patch pod sample --subresource=resize --type=strategic -p '{"spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"250m"},"limits":{"cpu":"500m"}}}]}}'
+    Invoke-Kube wait pod/sample '--for=jsonpath={.status.containerStatuses[0].resources.requests.cpu}=250m' --timeout=65s
+    $resized=Invoke-Kube get pod sample -o json | ConvertFrom-Json
+    if ($resized.status.containerStatuses[0].containerID -ne $pod.status.containerStatuses[0].containerID -or
+        (Invoke-Kube exec sample -c app '--' cat /sys/fs/cgroup/cpu.max) -ne '50000 100000') {throw 'CRI resize did not reach the same container'}
     $patch=@{spec=@{ephemeralContainers=@(@{name='inspect';image='alpine:3.22';command=@('sleep','600')})}} | ConvertTo-Json -Depth 10 -Compress
     Invoke-Kube patch pod sample --subresource=ephemeralcontainers --type=merge -p $patch
     Invoke-Kube wait pod/sample '--for=jsonpath={.status.ephemeralContainerStatuses[0].state.running}' --timeout=65s

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"text/tabwriter"
 	"time"
 
@@ -33,9 +34,12 @@ func requests(p *v1.Pod) v1.ResourceList {
 }
 
 func addResources(dst, src v1.ResourceList) {
-	for _, k := range placementResources {
+	for k, amount := range src {
+		if !slices.Contains(placementResources, k) && !extended(k) {
+			continue
+		}
 		q := dst[k]
-		q.Add(src[k])
+		q.Add(amount)
 		dst[k] = q
 	}
 }
@@ -67,12 +71,13 @@ func summarize(n *v1.Node, pods []v1.Pod) resourceReport {
 		addResources(r.Limits, podresource.PodLimits(p, podresource.PodResourcesOptions{}))
 	}
 	delete(r.Limits, v1.ResourcePods)
-	for _, k := range placementResources {
+	for _, k := range resourceNames(r.Allocatable, r.Requested) {
 		q := r.Allocatable[k].DeepCopy()
 		q.Sub(r.Requested[k])
-		if q.Sign() > 0 {
-			r.Remaining[k] = q
+		if q.Sign() < 0 {
+			q.Set(0)
 		}
+		r.Remaining[k] = q
 	}
 	return r
 }
@@ -84,7 +89,7 @@ func (r resourceReport) print(out io.Writer, asJSON bool) error {
 	tab := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintf(tab, "Node %s    Ready %t    Cordoned %t\n", r.Node, r.Ready, r.Cordoned)
 	fmt.Fprintln(tab, "RESOURCE\tCAPACITY\tALLOCATABLE\tREQUESTS\tLIMITS\tREMAINING")
-	for _, k := range placementResources {
+	for _, k := range resourceNames(r.Capacity, r.Allocatable, r.Requested, r.Limits) {
 		fmt.Fprint(tab, k)
 		for _, values := range []v1.ResourceList{r.Capacity, r.Allocatable, r.Requested, r.Limits, r.Remaining} {
 			q, ok := values[k]

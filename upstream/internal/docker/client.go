@@ -247,7 +247,7 @@ func CombinedFeatures() contract.Features {
 
 // Features describes the runtime, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{PodDomain: true, IdentityFiles: true, ImageVolume: true, LiveFiles: true, SubPath: true, FileGroup: true, MemoryEmptyDir: true, TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, ContainerTTY: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{PodDomain: true, IdentityFiles: true, ImageVolume: true, LiveFiles: true, SubPath: true, FileGroup: true, MemoryEmptyDir: true, TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, ContainerTTY: true, ContainerResize: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 
 // Version reports the adapter's CRI contract and Docker API version.

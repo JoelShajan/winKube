@@ -92,6 +92,7 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 | Share files and keep data when a Pod restarts | [Pods and storage](docs/pods.md) |
 | Test enrollment with a separate worker process | [Worker enrollment](docs/worker-enrollment.md) |
 | Move workloads between local nodes | [Node lifecycle](docs/nodes.md) |
+| Change CPU and memory on a running Pod | [In-place resize](docs/scheduling.md#resize-a-running-pod) |
 | Find out why a Pod stays Pending | [Scheduling](docs/scheduling.md) |
 | Check network support and connect Pods | [Services and DNS](docs/networking.md) |
 | Reach a Pod or Service through the API server | [API proxy](docs/networking.md#use-the-api-proxy) |

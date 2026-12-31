@@ -195,6 +195,7 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 func (w *worker) launch(s *slot, p *v1.Pod, c v1.Container, attempt uint32) {
 	ctx, cancel := context.WithTimeout(w.lifetime, 4*time.Minute)
 	done := make(chan *failure, 1)
+	s.resources.launched = c.Resources.DeepCopy()
 	s.cancel = cancel
 	s.pending = done
 	go func() { defer cancel(); done <- w.start(ctx, s.box, p, c, attempt) }()
@@ -336,6 +337,14 @@ func (w *worker) waitForStarts(ctx context.Context) error {
 			}
 		}
 		for _, s := range s.members {
+			if task := s.resources.task; task != nil {
+				task.cancel()
+				select {
+				case <-task.done:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
 			if !s.refresh.drain() {
 				select {
 				case <-s.refresh.done:

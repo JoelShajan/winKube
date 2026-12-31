@@ -126,6 +126,16 @@ func (w *worker) publish(ctx context.Context, capacity, allocatable v1.ResourceL
 			ready.LastTransitionTime = old.LastTransitionTime
 		}
 	}
+	if checkErr == nil {
+		// A conflict retry must not reuse a counter removed by the operator.
+		capacity = capacity.DeepCopy()
+		allocatable = allocatable.DeepCopy()
+		if maintenance {
+			extendedCapacity(n, capacity, nil)
+		} else {
+			extendedCapacity(n, capacity, allocatable)
+		}
+	}
 	n.Status.Capacity = capacity
 	n.Status.Allocatable = allocatable
 	n.Status.Conditions = []v1.NodeCondition{ready}

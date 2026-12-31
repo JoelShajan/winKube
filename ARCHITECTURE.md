@@ -104,6 +104,10 @@ A worker provider implements [capacity discovery](upstream/internal/contract/pro
 
 The upstream scheduler selects a node and tracks assigned Pod requests. The worker performs a [final fit check](upstream/cmd/winkube-worker/admission.go) for new bindings, including Pods that specify a node directly. It accounts for running workloads before considering new assignments. It leaves existing workloads in place if capacity drops. Controller-managed taint eviction and scheduler preemption remain upstream responsibilities.
 
+The [allocation logic](upstream/cmd/winkube-worker/allocation.go) separates the requested Pod spec from its admitted settings. It reserves increases before starting runtime work and retains earlier requests until a decrease takes effect. The [worker](upstream/cmd/winkube-worker/resize.go) sends live changes through CRI v1 and checks the same container ID before reporting the result. An explicit restart policy uses the existing shutdown and log paths.
+
+The worker preserves [extended resources](upstream/cmd/winkube-worker/extended.go) advertised in Node status. It checks current node counters before admitting new requests. These counters have no associated host device access.
+
 The [resource report](upstream/cmd/winkube-worker/resources.go) reads the Node and assigned Pods with the worker certificate. It uses upstream helpers to calculate effective requests and limits. The launcher invokes this read-only command without connecting it to an engine. See the [scheduling guide](docs/scheduling.md) for a worked example.
 
 ## Resource metrics and autoscaling

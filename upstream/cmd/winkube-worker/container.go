@@ -140,17 +140,23 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 				terminated.ExitCode = 1
 			}
 		}
-		if !restart(policy, terminated.ExitCode) {
+		restartForResize := s.resources.restart == i.Id
+		if !restartForResize && !restart(policy, terminated.ExitCode) {
 			status.State.Terminated = terminated
 			status.LastTerminationState.Terminated = s.last
 			return status, nil
 		}
-		if s.last == nil || s.last.ContainerID != status.ContainerID || s.failure == nil {
+		if restartForResize {
+			s.last = terminated
+			if !w.archived(s, p, c, i) {
+				return waiting("ContainerCreating", "Restarting after resize")
+			}
+		} else if s.last == nil || s.last.ContainerID != status.ContainerID || s.failure == nil {
 			s.last = terminated
 			w.event(p, c, i.Metadata.Attempt, v1.EventTypeWarning, "BackOff", fmt.Sprintf("Container exited with code %d. Delaying restart", terminated.ExitCode))
 			s.backoff("CrashLoopBackOff", fmt.Sprintf("container exited with code %d", terminated.ExitCode))
 		}
-		if !w.archived(s, p, c, i) || (s.failure != nil && time.Now().Before(s.retry)) {
+		if !restartForResize && (!w.archived(s, p, c, i) || (s.failure != nil && time.Now().Before(s.retry))) {
 			return waiting(s.failure.reason, s.failure.message)
 		}
 		if err := w.remove(ctx, i, 0); err != nil {

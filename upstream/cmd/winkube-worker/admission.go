@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"k8s.io/utils/ptr"
 	"sort"
 
 	v1 "k8s.io/api/core/v1"
@@ -13,17 +14,40 @@ import (
 // workloads retain their reservations across capacity changes.
 func (w *worker) admission(pods map[string]*v1.Pod, live map[string]members, allocatable v1.ResourceList) map[string]v1.ResourceName {
 	used := emptyResources()
-	var incoming []*v1.Pod
+	var incoming, existing []*v1.Pod
+	reservations := map[string]v1.ResourceList{}
 	for uid, p := range pods {
 		if finished(p) {
 			continue
 		}
 		s := w.slots[uid]
 		if p.DeletionTimestamp != nil || len(live[uid]) > 0 || (s != nil && s.admitted) {
-			addResources(used, requests(p))
+			if s != nil && p.DeletionTimestamp == nil {
+				held := s.reserved(p)
+				reservations[uid] = held
+				addResources(used, held)
+				existing = append(existing, p)
+			} else {
+				addResources(used, requests(p))
+			}
 			continue
 		}
 		incoming = append(incoming, p)
+	}
+	// The highest priority resize gets the first chance to reserve available capacity.
+	sort.Slice(existing, func(i, j int) bool {
+		a, b := existing[i], existing[j]
+		if left, right := ptr.Deref(a.Spec.Priority, 0), ptr.Deref(b.Spec.Priority, 0); left != right {
+			return left > right
+		}
+		if !a.CreationTimestamp.Equal(&b.CreationTimestamp) {
+			return a.CreationTimestamp.Before(&b.CreationTimestamp)
+		}
+		return a.UID < b.UID
+	})
+	for _, p := range existing {
+		uid := string(p.UID)
+		w.slots[uid].admitResize(p, reservations[uid], used, allocatable)
 	}
 	// Make the result independent of the order of a Kubernetes list or Go map.
 	sort.Slice(incoming, func(i, j int) bool {
@@ -36,9 +60,10 @@ func (w *worker) admission(pods map[string]*v1.Pod, live map[string]members, all
 	rejected := map[string]v1.ResourceName{}
 	for _, p := range incoming {
 		next := used.DeepCopy()
-		addResources(next, requests(p))
+		ask := requests(p)
+		addResources(next, ask)
 		uid := string(p.UID)
-		for _, k := range placementResources {
+		for _, k := range resourceNames(ask) {
 			q := next[k]
 			if q.Cmp(allocatable[k]) > 0 {
 				rejected[uid] = k

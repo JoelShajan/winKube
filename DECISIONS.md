@@ -374,3 +374,13 @@ Reserve a shared sandbox at Pod creation. An [ephemeral container](https://kuber
 A large Service update can take longer than the worker inventory freshness window. Keep the expiry rule from [decision 055](#055--route-api-server-cluster-traffic-through-the-network-provider). An expired entry cannot authorize a dial. A pending Service connection may wait for a new publication within the existing worker header timeout. Compare the Service UID as well as the address and port. Wake waiters on withdrawal. Keep immediate rejection for unknown destinations and expired direct Pod routes.
 
 Docker updates independent relay addresses concurrently. Use the [Go scheduler budget](https://pkg.go.dev/runtime#GOMAXPROCS) to bound parallel engine requests. More parallel requests can reduce publication delays but increase engine load. Stage new relay addresses in groups that fit the same budget. This lets the worker refresh existing routes between groups. All existing addresses and deletions are reconciled on each pass. A large burst can delay new listeners until later passes. Finish removals before creating relays. Wait for each operation to finish before publishing a plan or withdrawing it on failure.
+
+## 060 · Confirm container resource changes through CRI
+
+Use the Kubernetes [resize subresource](https://kubernetes.io/docs/tasks/configure-pod-container/resize-container-resources/) for per-container CPU and memory. Keep allocation decisions on the worker. An increase must fit before the worker sends it to the runtime. Use the same [Linux CPU conversions](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/cm/helpers_linux.go) for creation and update. Equivalent kernel settings can correspond to different Kubernetes quantities. Preserve the requested quantities in status after confirmation.
+
+Use [CRI v1](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/cri-api/pkg/apis/runtime/v1/api.proto) to check the runtime attempt before and after the change. Cancel and drain pending operations before cleanup. A failed readback must leave the last confirmed settings visible. Docker uses the [engine update operation](https://docs.docker.com/reference/cli/docker/container/update/) and preserves the existing swap allowance. Check current use before a memory decrease.
+
+## 061 · Treat advertised extended resources as scheduling counters
+
+Use the upstream [resource name rules](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/apis/core/v1/helper/helpers.go) and effective Pod request calculation. Preserve whole-unit counters on each Node during the capacity heartbeat. Check direct bindings against the same pool as scheduled Pods. Do not translate resource names into host device paths or runtime permissions.
