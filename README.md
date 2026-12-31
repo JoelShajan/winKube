@@ -107,4 +107,6 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 
 This release includes Kubernetes and kubectl v1.37.4 with etcd v3.7.0. Local nodes share one PC. Worker enrollment is experimental. Separate Windows hosts remain unverified. Docker Desktop runs Linux containers in its Linux environment. The [external CRI provider](docs/external-cri.md#supported-features) supports one worker and has a smaller feature set.
 
+See [Kubernetes conformance results](conformance.md) for the v0.9.19 development build. The [v0.9.4 compatibility report](docs/compatibility.md) covers the linked download.
+
 See [troubleshooting](docs/troubleshooting.md) for common problems. Read the [security policy](SECURITY.md) before reporting a vulnerability.

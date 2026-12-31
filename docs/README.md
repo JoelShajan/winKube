@@ -31,7 +31,8 @@ Use trusted images and test data in a local lab.
 | Compare resource metrics with upstream Metrics Server | [Metrics Server experiment](metrics-server.md) |
 | Run a separately enrolled worker | [Worker enrollment](worker-enrollment.md) |
 | Check the v0.9.4 test results and known limits | [Release candidate](candidate.md) |
-| Review the upstream Kubernetes v1.37.4 results and gaps | [Compatibility assessment](compatibility.md) · [Case index](compatibility.csv) |
+| Review the full Kubernetes v1.37.4 run on winKube v0.9.19 | [Conformance results](../conformance.md) |
+| Review the v0.9.4 compatibility tests | [Compatibility assessment](compatibility.md) · [Case index](compatibility.csv) |
 | Historical control-plane and worker tests | [Local test results](preview-review.md) |
 | Build and release checks | [Contributing](../CONTRIBUTING.md) |
 | Local startup time | [Startup measurements](startup.md) |
