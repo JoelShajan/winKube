@@ -4,9 +4,12 @@
 param(
     [Parameter(Mandatory)][string]$Group,
     [Parameter(Mandatory)][string]$TestBin,
-    [Parameter(Mandatory)][string]$Bin
+    [Parameter(Mandatory)][string]$Bin,
+    [ValidateRange('Positive')][int]$ConcurrentServices
 )
 $ErrorActionPreference = 'Stop'
+if ($ConcurrentServices -and $Group -ne 'admission') { throw 'Use -ConcurrentServices with -Group admission' }
+$load = $null
 $groups = Import-PowerShellDataFile "$PSScriptRoot/groups.psd1"
 if (!$groups.ContainsKey($Group) -and $Group -notin 'controls','jobs') { throw 'Unknown compatibility group' }
 $test = (Resolve-Path -LiteralPath $TestBin).Path
@@ -69,7 +72,7 @@ try {
     $plan = $groups[$Group]
     # Use the existing smoke-test concurrency for focused Service checks.
     if ($Group -in 'volumes','volumeModes') { $plan.Workers = $groups.state.Workers }
-    if ($Group -in 'apiExtensions','apiProxy') { $plan.Workers = $groups.traffic.Workers }
+    if ($Group -in 'admission','apiExtensions','apiProxy') { $plan.Workers = $groups.traffic.Workers }
     $plan.Workers ??= $groups.smoke.Workers
     $cases = @(& $e --list-tests | ForEach-Object {
         if ($_ -match '^\s+\S+\.go:\d+: (.*\[Conformance\].*)$') { $Matches[1].Trim() }
@@ -88,12 +91,36 @@ try {
         '--gather-resource-usage=false',"--report-dir=$results",'--dump-logs-on-failure=true')
     # Raw test output can include cluster details. Keep it private and export
     # only the matched case names, status and timings.
+    if ($ConcurrentServices) {
+        $load = Start-ThreadJob -FilePath "$PSScriptRoot/webhook-load.ps1" -ArgumentList $k,$config,$ConcurrentServices
+    }
     if ($plan.Workers -eq 1) {
         & $e --ginkgo.timeout=45m --ginkgo.no-color --ginkgo.silence-skips --ginkgo.seed=941 --ginkgo.focus=$focus @common *> "$state/suite.log"
     } else {
         & $g --procs=$($plan.Workers) --timeout=45m --no-color --silence-skips --seed=941 --focus=$focus $e -- @common *> "$state/suite.log"
     }
     $failed = $LASTEXITCODE -ne 0
+    if ($load) {
+        if ($load.State -eq 'Failed') { Receive-Job $load -ErrorAction Stop }
+        if ($load.State -ne 'Completed') { throw 'Service creation did not complete during the webhook test' }
+        Receive-Job $load -ErrorAction Stop
+        if (!$failed) {
+            # Use the network suite's readiness budget. A passing admission
+            # request must not hide dropped or permanently deferred Services.
+            $services = & $k --kubeconfig $config get services -n default -l winkube-test=background -o json | ConvertFrom-Json
+            if ($LASTEXITCODE -or $services.items.Count -ne $ConcurrentServices) { throw 'Incomplete Service inventory' }
+            $deadline = [DateTime]::UtcNow.AddSeconds(120)
+            do {
+                $active = docker ps --filter "label=io.winkube.cluster=$owner" --filter label=io.winkube.relay --format '{{.Label "io.winkube.relay"}}'
+                if ($LASTEXITCODE) { throw 'Cannot read relay inventory' }
+                $pending = @($services.items | Where-Object { $_.spec.clusterIP -notin $active })
+                if (!$pending.Count) { break }
+                Start-Sleep -Seconds 1
+            } while ([DateTime]::UtcNow -lt $deadline)
+            if ($pending.Count) { throw "Missing relays for $($pending.Count) Services" }
+            Write-Host "Verified all $ConcurrentServices Service relays"
+        }
+    }
     [xml]$report = Get-Content -LiteralPath "$results/junit_01.xml" -Raw
     $rows = @($report.testsuites.testsuite.testcase | ForEach-Object {
         $name = $_.name -replace '^\[It\] ', ''
@@ -107,6 +134,7 @@ try {
     $rows | Group-Object Status | Format-Table Count,Name
     Write-Host "Results in $csv"
 } finally {
+    if ($load) { Remove-Job $load -Force -ErrorAction Continue }
     $env:LOCALAPPDATA,$env:KUBECONFIG,$env:KUBECACHEDIR,$env:PATH,$env:NO_PROXY,$env:GOMAXPROCS = $save
     if ($owner) {
         & $w --state $state down

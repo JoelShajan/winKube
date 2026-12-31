@@ -98,6 +98,12 @@ Use the [Kubernetes v1.37.4 Windows amd64 test archive](https://dl.k8s.io/v1.37.
 
 Run the `apiExtensions` and `apiProxy` groups for changes to control-plane connections. They cover admission and conversion webhooks, the sample extension API server and HTTP verification through the API proxy. Run the [network check](#network-release-check) as well. It verifies the actual response to each HTTP method on both proxy subresources.
 
+Run the admission webhook under concurrent Service creation with the same upstream runner and extracted ZIP. The following command creates 36 unrelated Services when the upstream webhook registers. The check waits for all local relays before shutdown. Reduce the count on hosts with limited engine capacity.
+
+```powershell
+./scripts/compatibility/test.ps1 -Group admission -ConcurrentServices 36 -TestBin <test-directory> -Bin <extracted-winKube>
+```
+
 For an isolated IP allocation check, download [CNI plugins v1.9.1 for Linux amd64](https://github.com/containernetworking/plugins/releases/download/v1.9.1/cni-plugins-linux-amd64-v1.9.1.tgz). Pass the archive to `./scripts/test-cni-ipam.ps1 -Archive <path>`. The script verifies the [Kubernetes archive digest](https://github.com/kubernetes/kubernetes/blob/v1.37.4/cluster/gce/gci/configure.sh) and uses two temporary containers. It checks concurrent allocation, exhaustion and cleanup with an empty namespace reference. This exercises the host-local plugin in isolation. Full CNI validation requires a compatible runtime and its configured network.
 
 ## Network release check
