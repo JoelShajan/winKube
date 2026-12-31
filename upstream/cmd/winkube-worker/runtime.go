@@ -55,7 +55,8 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 		sb.Annotations[contract.NodeLoopback] = w.id.address()
 	}
 	var podIP string
-	if needsPodIP(c) || len(p.Spec.HostAliases) > 0 {
+	features := w.features()
+	if needsPodIP(c) || managedHosts(p, c, features) {
 		id, err := box.ensure(ctx, client, sb)
 		if err != nil {
 			return &failure{reason: "CreatePodSandboxError", message: "provider could not prepare the sandbox"}
@@ -72,7 +73,7 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 		}
 		return &failure{reason: "CreateContainerConfigError", message: err.Error()}
 	}
-	if err := addNetworkFiles(p, &c, plan, sb, podIP, w.features()); err != nil {
+	if err := addNetworkFiles(p, &c, plan, sb, podIP, features); err != nil {
 		return &failure{reason: "CreateContainerConfigError", message: err.Error()}
 	}
 	cfg := plan.config
@@ -118,7 +119,7 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	if batch, ok := w.backend.Extensions.(contract.ProjectionBatcher); ok {
 		var files []contract.Volume
 		for _, v := range plan.volumes {
-			if v.ReadOnly && v.ClaimUID == "" {
+			if v.ReadOnly && v.ClaimUID == "" && v.NodePath == nil {
 				files = append(files, v)
 			}
 		}
@@ -386,6 +387,11 @@ func (w *worker) cleanup(ctx context.Context) error {
 	for uid, box := range boxes {
 		if err := w.release(ctx, instances[uid], box.Id, 0); err != nil {
 			log.Printf("remove sandbox %s: %v", uid, err)
+			failures = append(failures, err)
+		}
+	}
+	if storage, ok := w.backend.Extensions.(contract.NodeStorage); ok {
+		if err := storage.ReleaseNodeStorage(ctx); err != nil {
 			failures = append(failures, err)
 		}
 	}

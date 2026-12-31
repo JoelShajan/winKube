@@ -73,6 +73,7 @@ try {
     }
     $caps=Invoke-Lab capabilities --engine cri | ConvertFrom-Json
     $f=$caps.features
+    if ($f.Privileged -or $f.HostPath -or 'kernel.shm_rmid_forced' -notin $f.Sysctls) {throw 'Unexpected CRI isolation capabilities'}
     if($caps.network -ne 'runtime' -or $caps.runtime -ne 'pipe-lab' -or !$f.CRILogFiles -or !$f.ResourceMetrics -or !$f.Exec -or $f.TCP -or $f.InteractiveExec -or $f.Volume -or $f.IdentityFiles -or $f.ClusterEgress -or $f.Services -or $f.NetworkPolicy -or $f.MultiNode){throw 'Wrong capabilities'}
     Invoke-Lab up --engine cri
     if(Invoke-Kube get storageclass winkube-local --ignore-not-found -o name){throw 'Unexpected local provisioner'}
@@ -80,7 +81,7 @@ try {
     if($node.nodeInfo.containerRuntimeVersion -ne 'pipe-lab://cri-v1' -or $node.allocatable.pods -ne 4){throw 'Incorrect runtime or node budget'}
     Invoke-Kube wait serviceaccount/default --for=create --timeout=30s
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='sample';labels=@{app='sample'}}
-        spec=@{automountServiceAccountToken=$false;terminationGracePeriodSeconds=1;securityContext=@{seccompProfile=@{type='RuntimeDefault'}}
+        spec=@{automountServiceAccountToken=$false;terminationGracePeriodSeconds=1;securityContext=@{seccompProfile=@{type='RuntimeDefault'};sysctls=@(@{name='kernel.shm_rmid_forced';value='1'})}
             initContainers=@(@{name='init';image='alpine:3.22';command=@('sh','-c','echo preparing; echo initialized')},
                 @{name='companion';image='alpine:3.22';restartPolicy='Always';command=@('sleep','600')})
             containers=@(@{name='app';image='alpine:3.22';resources=@{requests=@{cpu='100m'}};ports=@(@{containerPort=8080});command=@('sh','-c','echo started; echo diagnostic >&2; exec sleep 600')
@@ -91,6 +92,7 @@ try {
     $pod=Invoke-Kube get pod sample -o json | ConvertFrom-Json
     if (!$pod.status.podIP -or (Invoke-Kube exec sample -c app '--' printenv POD_IP) -ne $pod.status.podIP) {throw 'CRI sandbox address mismatch'}
     if((Invoke-Kube exec sample -c app '--' echo exec-ok) -ne 'exec-ok'){throw 'ExecSync failed'}
+    if ((Invoke-Kube exec sample -c app '--' cat /proc/sys/kernel/shm_rmid_forced) -ne '1') {throw 'CRI sandbox sysctl missing'}
     if (!$pod.status.initContainerStatuses[1].started) {throw 'CRI sidecar did not start'}
     Invoke-Kube patch pod sample --subresource=resize --type=strategic -p '{"spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"250m"},"limits":{"cpu":"500m"}}}]}}'
     Invoke-Kube wait pod/sample '--for=jsonpath={.status.containerStatuses[0].resources.requests.cpu}=250m' --timeout=65s
@@ -132,6 +134,14 @@ try {
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='storage'};spec=@{automountServiceAccountToken=$false;volumes=@(@{name='cache';emptyDir=@{}})
         containers=@(@{name='app';image='alpine:3.22';volumeMounts=@(@{name='cache';mountPath='/cache'})})}}
     Wait-Reason storage
+    Invoke-Kube delete pod storage --ignore-not-found
+    Submit-Object @{apiVersion='v1'; kind='Pod'; metadata=@{name='node-storage'}; spec=@{
+        automountServiceAccountToken=$false
+        volumes=@(@{name='local';hostPath=@{path='/tmp/fixture';type='DirectoryOrCreate'}})
+        containers=@(@{name='app';image='alpine:3.22';command=@('true')
+            volumeMounts=@(@{name='local';mountPath='/work'})})}}
+    Wait-Reason node-storage
+    Invoke-Kube delete pod node-storage
     Submit-Object @{apiVersion='networking.k8s.io/v1';kind='NetworkPolicy';metadata=@{name='block'};spec=@{podSelector=@{matchLabels=@{app='sample'}};policyTypes=@('Ingress')}}
     Wait-Reason sample
     if(docker ps -q --filter $label --filter "label=io.kubernetes.pod.uid=$($pod.metadata.uid)"){throw 'Selected member still running'}

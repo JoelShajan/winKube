@@ -150,7 +150,7 @@ func (d *dockerRuntime) PrepareFiles(ctx context.Context, uid string, volumes []
 	sources := map[string]string{}
 	var writes []volumeWrite
 	for _, v := range volumes {
-		if !safeID.MatchString(v.Name) || !safeID.MatchString(v.Container) || v.Container != volumes[0].Container || !v.ReadOnly || v.ClaimUID != "" || v.MemoryBytes != 0 || sources[v.Name] != "" {
+		if !safeID.MatchString(v.Name) || !safeID.MatchString(v.Container) || v.Container != volumes[0].Container || !v.ReadOnly || v.NodePath != nil || v.ClaimUID != "" || v.MemoryBytes != 0 || sources[v.Name] != "" {
 			return nil, errors.New("invalid file projection")
 		}
 		for _, rel := range v.SubPaths {

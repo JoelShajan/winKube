@@ -86,6 +86,8 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 | Task | Guide |
 |---|---|
 | Run a web server and forward a port | [Workloads](docs/workloads.md) |
+| Share a directory on one logical node | [Node storage](docs/volumes.md#use-a-node-directory) |
+| Check container privileges and Pod sysctls | [Isolation](docs/security.md#container-privileges) |
 | Update mounted configuration in a running Pod | [Volume projections](docs/volumes.md) |
 | Give a Pod access to the Kubernetes API | [Workload identity](docs/identity.md) |
 | Start a sidecar or debug a running Pod | [Container lifecycle](docs/pods.md#container-lifecycle) |

@@ -102,7 +102,7 @@ func (c *client) negotiate(ctx context.Context, cleanup bool) error {
 	if _, err := c.ImageStatus(ctx, &cri.ImageStatusRequest{Image: &cri.ImageSpec{Image: "example.invalid/winkube/probe:local"}}, grpc.WaitForReady(true)); err != nil && status.Code(err) != codes.NotFound {
 		return errors.New("CRI v1 image service did not answer ImageStatus")
 	}
-	c.features = contract.Features{RuntimeDefaultSeccomp: true, CRILogFiles: true, NodeCapacity: true, PodNetwork: true, Exec: true, ContainerTTY: true, ContainerResize: true, CustomDNS: true, MultiContainer: true, InitContainers: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	c.features = contract.Features{Sysctls: contract.SafeSysctls(""), RuntimeDefaultSeccomp: true, CRILogFiles: true, NodeCapacity: true, PodNetwork: true, Exec: true, ContainerTTY: true, ContainerResize: true, CustomDNS: true, MultiContainer: true, InitContainers: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 	// Ask about an absent ID. This checks the same RPC the collector
 	// uses without reading another application's usage.
 	_, err = c.ContainerStats(ctx, &cri.ContainerStatsRequest{ContainerId: "winkube-metrics-probe"})

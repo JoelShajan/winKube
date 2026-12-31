@@ -41,6 +41,13 @@ const NodeNetwork = "io.winkube.node-network"
 // Features describes operations available to the worker. A zero value leaves
 // all optional operations disabled. Check support before starting a Pod.
 type Features struct {
+	// HostPath resolves Linux paths only inside a provider-owned node filesystem.
+	HostPath     bool
+	ManagedHosts bool
+	// Privileged requires a dedicated host boundary. Neither shared adapter provides it.
+	Privileged bool
+	// Sysctls lists the safe, namespaced settings supported by this provider.
+	Sysctls                                                      []string
 	HostPort, NodeNetwork, ResolverFiles, HostAliases, CustomDNS bool
 	ClusterEgress, PodDomain                                     bool
 	IdentityFiles                                                bool
@@ -123,6 +130,8 @@ type ProjectionUpdater interface {
 
 // Volume is internal provider storage, never an arbitrary user host path.
 type Volume struct {
+	NodePath    *projection.NodePath
+	NodeTargets map[string]bool   // destination to read-only requirement for this node path
 	Sensitive   bool              // requires memory-backed staging and a read-only mount
 	SubPaths    map[string]string // container destination to relative path
 	FSGroup     *int64
@@ -138,6 +147,12 @@ type Volume struct {
 // start. Implementations must preserve shared volumes and active mounts.
 type PreparedVolumeReleaser interface {
 	DiscardPrepared(sandbox, container string, sources []string)
+}
+
+// NodeStorage owns the private filesystem of each logical node. Release it
+// after member teardown on cluster shutdown, never on individual Pod deletion.
+type NodeStorage interface {
+	ReleaseNodeStorage(context.Context) error
 }
 
 // PersistentStorage scopes opaque claim IDs to one cluster. Provision and

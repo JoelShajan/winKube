@@ -210,7 +210,7 @@ The Windows test suite ran Nginx, Apache HTTP Server, Redis, PostgreSQL, MySQL, 
 
 Run `winkube --cluster default capabilities --engine docker` to inspect Docker features. For another provider, see [External CRI](external-cri.md).
 
-- Use [init containers and native sidecars](pods.md#container-lifecycle) for setup and long-running companions. Privileged workloads and host paths are unsupported.
+- Use [init containers and native sidecars](pods.md#container-lifecycle) for setup and long-running companions. Privileged containers require a dedicated isolation boundary. Both current providers reject them. Use [node storage](volumes.md#use-a-node-directory) for a path on a local Docker node.
 - The Docker worker uses Linux x64 images and accepts up to 64 TCP port declarations for forwarding. Custom stop signals and TCP lifecycle hooks are unsupported.
 - Use `kubectl logs` for current output. Add `--previous` to read the [last attempt](logging.md) after a container restart in the same Pod.
 

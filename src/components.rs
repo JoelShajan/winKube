@@ -53,6 +53,8 @@ pub const SERVER: Component = Component {
         "--endpoint-reconciler-type=none",
         "--authorization-mode=Node,RBAC",
         "--enable-admission-plugins=NodeRestriction",
+        // Neither current provider isolates a privileged workload from the engine.
+        "--allow-privileged=false",
         "--anonymous-auth=false",
         "--client-ca-file=pki/ca.crt",
         "--tls-cert-file=pki/api.crt",

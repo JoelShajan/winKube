@@ -44,6 +44,7 @@ type Options struct {
 
 type dockerRuntime struct {
 	runtimeDefault atomic.Bool
+	sysctls        atomic.Pointer[[]string]
 	imageVolumes   atomic.Bool
 	sharedOwner    string
 	sameHost       bool
@@ -58,6 +59,7 @@ type dockerRuntime struct {
 	holderMu     sync.Mutex
 	published    map[string]projectedState
 	subPaths     map[mountKey]map[string]string
+	nodeMounts   map[mountKey]map[string]nodeGrant
 	mu           sync.Mutex
 	pauseMu      sync.Mutex
 	pauses       map[string]string
@@ -211,10 +213,12 @@ func (d *dockerRuntime) call(ctx context.Context, method, path string, body, res
 
 // Check verifies that the configured daemon runs Linux containers.
 func (d *dockerRuntime) Check(ctx context.Context) error {
-	var info struct{ Os, ApiVersion string }
+	var info struct{ Os, ApiVersion, KernelVersion string }
 	if err := d.call(ctx, "GET", "/version", nil, &info); err != nil {
 		return err
 	}
+	names := contract.SafeSysctls(info.KernelVersion)
+	d.sysctls.Store(&names)
 	// Docker Engine API history, v1.48: POST /containers/create accepts image mounts.
 	api, err := version.ParseGeneric(info.ApiVersion)
 	d.imageVolumes.Store(err == nil && api.AtLeast(version.MustParseGeneric("1.48")))
@@ -227,9 +231,13 @@ func (d *dockerRuntime) Check(ctx context.Context) error {
 // Capabilities reports the operations implemented by this adapter.
 func (d *dockerRuntime) Capabilities() contract.Features {
 	f := Features()
+	if names := d.sysctls.Load(); names != nil {
+		f.Sysctls = append([]string(nil), (*names)...)
+	}
 	f.RuntimeDefaultSeccomp = d.runtimeDefault.Load()
 	f.ImageVolume = d.imageVolumes.Load()
 	if d.sharedOwner != "" {
+		f.HostPath = false
 		f.HostPort = false
 		f.NodeNetwork = false
 		f.PersistentVolumes = false
@@ -250,7 +258,7 @@ func CombinedFeatures() contract.Features {
 
 // Features describes the runtime, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{HostPort: true, NodeNetwork: true, ResolverFiles: true, CustomDNS: true, HostAliases: true, PodDomain: true, IdentityFiles: true, ImageVolume: true, LiveFiles: true, SubPath: true, FileGroup: true, MemoryEmptyDir: true, TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, ContainerTTY: true, ContainerResize: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{Sysctls: contract.SafeSysctls(""), ManagedHosts: true, HostPath: true, HostPort: true, NodeNetwork: true, ResolverFiles: true, CustomDNS: true, HostAliases: true, PodDomain: true, IdentityFiles: true, ImageVolume: true, LiveFiles: true, SubPath: true, FileGroup: true, MemoryEmptyDir: true, TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, ContainerTTY: true, ContainerResize: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 
 // Version reports the adapter's CRI contract and Docker API version.

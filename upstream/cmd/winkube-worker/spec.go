@@ -39,6 +39,9 @@ func capability(ok bool, feature string) error {
 // A later unsupported member must not leave a partially running Pod.
 func validate(p *v1.Pod, f contract.Features) error {
 	s := &p.Spec
+	if err := validateSysctls(p, f); err != nil {
+		return err
+	}
 	if err := validateProfiles(p, f); err != nil {
 		return err
 	}
@@ -228,12 +231,27 @@ func validateVolumes(s *v1.PodSpec, f contract.Features) error {
 		if psc.SELinuxOptions != nil {
 			return errors.New("SELinux labels are unsupported")
 		}
-		if psc.SupplementalGroupsPolicy != nil || psc.FSGroupChangePolicy != nil || len(psc.SupplementalGroups) > 0 || psc.WindowsOptions != nil || len(psc.Sysctls) > 0 || psc.AppArmorProfile != nil {
+		if psc.SupplementalGroupsPolicy != nil || psc.FSGroupChangePolicy != nil || len(psc.SupplementalGroups) > 0 || psc.WindowsOptions != nil || psc.AppArmorProfile != nil {
 			return errors.New("unsupported Pod security context")
 		}
 	}
 	for _, v := range s.Volumes {
 		switch {
+		case v.HostPath != nil:
+			if !f.HostPath {
+				return capability(false, "isolated hostPath")
+			}
+			target := nodePath(v.HostPath, s.NodeName)
+			if !target.Valid() {
+				return errors.New("unsupported logical node path or file type")
+			}
+			for _, group := range [][]v1.Container{s.InitContainers, s.Containers} {
+				for _, c := range group {
+					if _, err := nodeMounts(c, v.Name); err != nil {
+						return err
+					}
+				}
+			}
 		case v.PersistentVolumeClaim != nil:
 			if s.SecurityContext != nil && s.SecurityContext.FSGroup != nil {
 				return errors.New("persistent volume ownership changes unsupported")
@@ -287,6 +305,9 @@ func enabled(p *bool) bool { return p != nil && *p }
 
 func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 	cfg := &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: string(p.UID), Name: p.Name, Namespace: p.Namespace}, Hostname: p.Spec.Hostname, Labels: map[string]string{contract.PodUID: string(p.UID)}}
+	if values := podSysctls(p); len(values) > 0 {
+		cfg.Linux = &cri.LinuxPodSandboxConfig{Sysctls: values}
+	}
 	if cfg.Hostname == "" {
 		cfg.Hostname = strings.TrimRight(p.Name[:min(63, len(p.Name))], ".-")
 	}
@@ -340,6 +361,10 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 }
 
 func securityContext(p *v1.Pod, c v1.Container, annotations map[string]string) (*cri.LinuxContainerSecurityContext, error) {
+	// Never downgrade a privileged request to an ordinary sandbox.
+	if c.SecurityContext != nil && enabled(c.SecurityContext.Privileged) {
+		return nil, errors.New("elevated privileges require a dedicated isolated provider")
+	}
 	sc := &cri.LinuxContainerSecurityContext{NoNewPrivs: true}
 	if err := applySeccomp(p, c, sc); err != nil {
 		return nil, err
