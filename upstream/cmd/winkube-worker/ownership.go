@@ -123,7 +123,7 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	views, pods, err := g.observe(ctx)
 	if err != nil {
 		if n := g.nodes[0].network; n != nil {
-			n.egress.Store(nil)
+			n.publishRoutes(nil)
 		}
 		// A failed snapshot cannot authorize any previously cached stream.
 		for _, w := range g.nodes {
@@ -186,7 +186,7 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 		networkErr = primary.syncNetwork(ctx, owned, pods, attachments)
 	}
 	if networkErr != nil && primary.network != nil {
-		primary.network.egress.Store(nil)
+		primary.network.publishRoutes(nil)
 	}
 	if primary.peer != nil && primary.sharedDNS != "" {
 		primary.publishMembers(views[0], owned, networkErr)

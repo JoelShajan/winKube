@@ -75,7 +75,7 @@ func (w *worker) publishPodRoutes(p *v1.Pod, status *v1.PodStatus, live members)
 		w.routes = make(map[string]route)
 	}
 	delete(w.routes, prefix)
-	for _, group := range [][]v1.ContainerStatus{status.InitContainerStatuses, status.ContainerStatuses} {
+	for _, group := range [][]v1.ContainerStatus{status.EphemeralContainerStatuses, status.InitContainerStatuses, status.ContainerStatuses} {
 		for _, c := range group {
 			r := route{container: c.Name, uid: string(p.UID)}
 			if t := c.LastTerminationState.Terminated; t != nil {
@@ -119,7 +119,7 @@ func (w *worker) authorizeRoute(parent context.Context, req *http.Request, runni
 	if err != nil || p.Namespace != ns || p.Name != name || string(p.UID) != r.uid || p.Spec.NodeName != w.name() || p.DeletionTimestamp != nil {
 		return route{}, false
 	}
-	for _, group := range [][]v1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+	for _, group := range [][]v1.ContainerStatus{p.Status.EphemeralContainerStatuses, p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
 		for _, current := range group {
 			if current.Name != r.container {
 				continue

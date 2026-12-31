@@ -11,6 +11,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	podutil "k8s.io/kubernetes/pkg/api/v1/pod"
 	"k8s.io/utils/ptr"
 )
 
@@ -60,14 +61,18 @@ func addPorts(out *network.Direction, base network.Rule, ports []netv1.NetworkPo
 				out.Allow = append(out.Allow, rule)
 			}
 		case destination != nil:
-			for _, c := range destination.Spec.Containers {
+			podutil.VisitContainers(&destination.Spec, podutil.InitContainers|podutil.Containers, func(c *v1.Container, kind podutil.ContainerType) bool {
+				if kind == podutil.InitContainers && !podutil.IsRestartableInitContainer(c) {
+					return true
+				}
 				for _, port := range c.Ports {
 					if port.Name == p.Port.StrVal && port.Protocol == proto {
 						rule.First, rule.Last = port.ContainerPort, port.ContainerPort
 						out.Allow = append(out.Allow, rule)
 					}
 				}
-			}
+				return true
+			})
 		}
 	}
 }

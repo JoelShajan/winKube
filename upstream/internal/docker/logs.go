@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -32,7 +33,56 @@ func (d *dockerRuntime) Logs(ctx context.Context, id string, o contract.LogOptio
 		return err
 	}
 	defer rc.Close()
-	return readLogFrames(rc, emit)
+	return readDockerLogs(rc, emit)
+}
+
+// Docker returns a single raw stream for a TTY. With timestamps enabled,
+// each raw record starts with the year, while a framed stream starts with
+// the binary stdout or stderr tag. This also works after worker recovery.
+func readDockerLogs(in io.Reader, emit contract.LogSink) error {
+	r := bufio.NewReader(in)
+	first, err := r.Peek(1)
+	if err == io.EOF {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if first[0] < '0' || first[0] > '9' {
+		return readLogFrames(r, emit)
+	}
+	rec := contract.LogRecord{Stream: "stdout"}
+	for {
+		line, err := r.ReadSlice('\n')
+		if err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+			return err
+		}
+		if len(line) == 0 {
+			return nil
+		}
+		if rec.Time.IsZero() {
+			stamp, data, ok := bytes.Cut(line, []byte(" "))
+			if !ok {
+				return errors.New("missing terminal log timestamp")
+			}
+			t, e := time.Parse(time.RFC3339Nano, string(stamp))
+			if e != nil {
+				return errors.New("invalid terminal log timestamp")
+			}
+			rec.Time = t
+			line = data
+		}
+		rec.Data = line
+		if e := emit(rec); e != nil {
+			return e
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err == nil {
+			rec.Time = time.Time{}
+		}
+	}
 }
 
 // Docker multiplexes timestamped lines in stdout/stderr frames. Stream

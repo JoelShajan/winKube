@@ -39,7 +39,16 @@ function Wait-Replicas([int]$Count) {
                 if ($id -notin $ids -or $pod.spec.nodeName -ne 'winkube-local') {throw 'Pod backend mismatch'}
                 $info=(docker inspect $id | ConvertFrom-Json)[0]
                 if ($info.Config.Labels.'io.winkube.pod' -ne $pod.metadata.uid -or !$info.State.Running -or
-                    $info.NetworkSettings.Ports.'80/tcp' -or $info.NetworkSettings.Networks."winkube-$owner".IPAddress -ne $pod.status.podIP) {throw 'Container owner or port mismatch'}
+                    $info.NetworkSettings.Ports.'80/tcp' -or $info.HostConfig.NetworkMode -notmatch '^container:([a-f0-9]{64})$') {
+                    throw 'Container owner, port or network mode mismatch'
+                }
+                # The sandbox holds the Pod IP so a debugger can join without replacing nginx.
+                $holder=(docker inspect --type container $Matches[1] | ConvertFrom-Json)[0]
+                if ($LASTEXITCODE -or !$holder.State.Running -or $holder.Config.Labels.'io.winkube.cluster' -ne $owner -or
+                    $holder.Config.Labels.'io.winkube.sandbox' -ne $pod.metadata.uid -or $holder.NetworkSettings.Ports.'80/tcp' -or
+                    !$pod.status.podIP -or $holder.NetworkSettings.Networks."winkube-$owner".IPAddress -ne $pod.status.podIP) {
+                    throw 'Pod sandbox ownership, address or port mismatch'
+                }
             }
             Write-Host "Verified $Count ready Pods and matching Docker containers"
             return

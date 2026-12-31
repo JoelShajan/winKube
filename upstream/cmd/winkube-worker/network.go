@@ -83,12 +83,17 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 			addAddress(plan.Records, strings.ReplaceAll(addr, ".", "-")+"."+pods[uid].Namespace+".pod."+network.Domain+".", addr)
 		}
 	}
+	// Stage only listener creation. DNS and environment variables still
+	// describe all Services. Egress grants follow the applied listeners.
+	if stager, ok := w.binding.Plane.(network.ServiceStager); ok {
+		stager.StageServices(plan.Services)
+	}
 	if err := w.binding.Plane.ApplyNetwork(ctx, plan); err != nil {
 		return err
 	}
 	// Only publish links for a successfully applied snapshot. Member starts
 	// run concurrently with the next network reconciliation.
-	w.network.egress.Store(newClusterRoutes(plan))
+	w.network.publishRoutes(newClusterRoutes(plan, svcs.Items))
 	w.network.services.Store(svcs)
 	return nil
 }

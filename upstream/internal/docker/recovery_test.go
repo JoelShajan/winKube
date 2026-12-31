@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/network"
@@ -126,6 +129,81 @@ func TestRelayRefresh(t *testing.T) {
 	old.sent = time.Now().Add(-relayRefresh)
 	d.bridge.configs[h.ID] = old
 	check(2)
+}
+
+func TestStageServices(t *testing.T) {
+	b := &bridgeProvider{engine: &dockerRuntime{bridge: &bridge{}}}
+	limit := runtime.GOMAXPROCS(0)
+	// A full wave of empty Services competes with a routable webhook.
+	desired := map[string][]network.Listener{
+		"active":  {{Port: 80}},
+		"webhook": {{Port: 443, Destinations: []string{"10.0.0.1:8443"}}},
+	}
+	for i := range limit {
+		desired[fmt.Sprint(i)] = []network.Listener{{Port: 80}}
+	}
+	first := maps.Clone(desired)
+	b.StageServices(first)
+	if len(first) != len(desired) {
+		t.Fatal("dropped listeners during adoption")
+	}
+	b.engine.bridge.active = map[string]bool{"active": true, "obsolete": true}
+	first = maps.Clone(desired)
+	b.StageServices(first)
+	if len(first) != limit+1 || first["active"] == nil || first["webhook"] == nil || first["obsolete"] != nil {
+		t.Fatal("wrong first batch")
+	}
+	retry := maps.Clone(desired)
+	b.StageServices(retry)
+	for ip := range first {
+		if retry[ip] == nil {
+			t.Fatal("advanced before successful publication")
+		}
+		b.engine.bridge.active[ip] = true
+	}
+	next := maps.Clone(desired)
+	b.StageServices(next)
+	if len(next) != len(desired) {
+		t.Fatal("deferred listeners did not converge")
+	}
+}
+
+func TestConcurrentRelayPublication(t *testing.T) {
+	if runtime.GOMAXPROCS(0) < 2 {
+		t.Skip("concurrent engine calls require parallel execution")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		d := dockerRuntime{bridge: &bridge{configs: map[string]publishedConfig{}}}
+		helpers := map[string]helper{}
+		public := map[string][]network.Listener{}
+		for _, ip := range []string{"10.0.0.3", "10.0.0.4"} {
+			helpers[ip] = helper{ID: ip, State: "running", Labels: map[string]string{"io.winkube.ports": protocolVersion + ":80/tcp:0"}}
+			public[ip] = []network.Listener{{Protocol: "tcp", Port: 80}}
+		}
+		started := make(chan string, len(public))
+		resume := make(chan struct{})
+		d.client = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+			started <- req.URL.Path
+			<-resume
+			if strings.Contains(req.URL.Path, "10.0.0.3") {
+				return engineReply(500, ""), nil
+			}
+			return engineReply(200, ""), nil
+		})}
+		done := make(chan error, 1)
+		go func() { done <- d.applyRelays(t.Context(), public, helpers) }()
+		synctest.Wait()
+		if len(started) != len(public) || len(done) != 0 {
+			t.Error("relay updates must overlap and finish before return")
+		}
+		close(resume)
+		if err := <-done; err == nil || !strings.Contains(err.Error(), "10.0.0.3") {
+			t.Fatal("lost relay failure", err)
+		}
+		if _, ok := d.bridge.configs["10.0.0.4"]; !ok || len(d.bridge.configs) != 1 {
+			t.Fatal("unexpected cache after mixed result")
+		}
+	})
 }
 
 func TestFailedPlanWithdrawsRelays(t *testing.T) {

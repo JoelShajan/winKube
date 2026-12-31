@@ -10,6 +10,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+	podutil "k8s.io/kubernetes/pkg/api/v1/pod"
 	nodestatus "k8s.io/kubernetes/pkg/kubelet/status"
 )
 
@@ -44,11 +45,38 @@ func outcome(statuses []v1.ContainerStatus) (v1.PodPhase, bool) {
 	}
 }
 
-// Advance init containers in sequence. Only after they succeed can application
-// containers progress independently. Publish their states in one Pod update.
+func hasSidecar(p *v1.Pod) bool {
+	return slices.ContainsFunc(p.Spec.InitContainers, func(c v1.Container) bool { return podutil.IsRestartableInitContainer(&c) })
+}
+
+func wasInitialized(p *v1.Pod) bool {
+	_, cond := podutil.GetPodCondition(&p.Status, v1.PodInitialized)
+	return cond != nil && cond.Status == v1.ConditionTrue
+}
+
+// A sidecar gates the next init step on startup, not readiness. Once the
+// next step starts, a sidecar restart cannot undo that progress.
+// Only the current sandbox provides evidence of progress. The API can
+// still report Initialized and container IDs from a replaced sandbox.
+func (pod *podSlot) initProgress(p *v1.Pod, live members) int {
+	for _, c := range p.Spec.Containers {
+		if live[c.Name] != nil || pod.members[c.Name] != nil {
+			return len(p.Spec.InitContainers)
+		}
+	}
+	for n := len(p.Spec.InitContainers) - 1; n >= 0; n-- {
+		c := p.Spec.InitContainers[n]
+		if live[c.Name] != nil || pod.members[c.Name] != nil {
+			return n
+		}
+	}
+	return 0
+}
+
+// Publish the states of all members in one Pod update.
 func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live members, block error) error {
 	previous := map[string]v1.ContainerStatus{}
-	for _, group := range [][]v1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+	for _, group := range [][]v1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses, p.Status.EphemeralContainerStatuses} {
 		for _, s := range group {
 			previous[s.Name] = s
 		}
@@ -66,6 +94,7 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 	next := p.Status
 	next.InitContainerStatuses = nil
 	next.ContainerStatuses = nil
+	next.EphemeralContainerStatuses = nil
 	next.PodIP = ""
 	next.PodIPs = nil
 	needsAddress := slices.ContainsFunc(p.Spec.Containers, needsPodIP) || slices.ContainsFunc(p.Spec.InitContainers, needsPodIP)
@@ -89,19 +118,31 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 	if initPolicy == v1.RestartPolicyAlways {
 		initPolicy = v1.RestartPolicyOnFailure
 	}
-	for _, c := range p.Spec.InitContainers {
+	progress := pod.initProgress(p, live)
+	sidecarsReady := true
+	for n, c := range p.Spec.InitContainers {
 		s := waitingStatus(c, reason, message)
 		if initialized {
 			var err error
-			s, err = sync(c, initPolicy)
+			policy := initPolicy
+			sidecar := podutil.IsRestartableInitContainer(&c)
+			if sidecar {
+				policy = v1.RestartPolicyAlways
+			}
+			s, err = sync(c, policy)
 			if err != nil {
 				return err
 			}
-			t := s.State.Terminated
-			initialized = t != nil && t.ExitCode == 0
-			s.Ready = initialized
-			if t != nil && t.ExitCode != 0 {
-				next.Phase = v1.PodFailed
+			if sidecar {
+				initialized = n < progress || enabled(s.Started)
+				sidecarsReady = sidecarsReady && s.Ready
+			} else {
+				t := s.State.Terminated
+				initialized = t != nil && t.ExitCode == 0
+				s.Ready = initialized
+				if t != nil && t.ExitCode != 0 {
+					next.Phase = v1.PodFailed
+				}
 			}
 		}
 		next.InitContainerStatuses = append(next.InitContainerStatuses, s)
@@ -120,6 +161,7 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 	ready := false
 	if initialized {
 		next.Phase, ready = outcome(next.ContainerStatuses)
+		ready = ready && sidecarsReady
 		reason = "ContainersNotReady"
 		if ready {
 			reason = "ContainersReady"
@@ -127,6 +169,33 @@ func (w *worker) syncPod(ctx context.Context, p *v1.Pod, pod *podSlot, live memb
 		if next.Phase == v1.PodSucceeded || next.Phase == v1.PodFailed {
 			reason = string(next.Phase)
 		}
+	}
+	terminal := next.Phase == v1.PodSucceeded || next.Phase == v1.PodFailed
+	for _, e := range p.Spec.EphemeralContainers {
+		c := v1.Container(e.EphemeralContainerCommon)
+		s := previous[c.Name]
+		if s.Name == "" {
+			s = waitingStatus(c, reason, message)
+		}
+		if block == nil && !terminal && s.State.Terminated == nil {
+			if err := validateDebugger(p, e, w.features()); err != nil {
+				s = waitingStatus(c, "UnsupportedSpec", err.Error())
+				if old := previous[c.Name].State.Waiting; old == nil || old.Reason != "UnsupportedSpec" {
+					w.event(p, c, 0, v1.EventTypeWarning, "UnsupportedSpec", "Unsupported ephemeral container setting")
+				}
+			} else if len(live) > 0 {
+				var err error
+				s, err = sync(c, v1.RestartPolicyNever)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		next.EphemeralContainerStatuses = append(next.EphemeralContainerStatuses, s)
+	}
+	if terminal && (len(p.Spec.EphemeralContainers) > 0 || hasSidecar(p)) {
+		pod.complete(p, next, initialized)
+		return w.finishPod(ctx, p, pod, live)
 	}
 	// A watch can expose this status before UpdateStatus returns. Make the
 	// matching routes available before a client can observe the new attempt.
@@ -150,12 +219,15 @@ func (w *worker) report(ctx context.Context, p *v1.Pod, next v1.PodStatus, initi
 			if fresh.UID != p.UID || fresh.Generation != p.Generation || fresh.Spec.NodeName != w.name() ||
 				fresh.DeletionTimestamp != nil || finished(fresh) ||
 				!reflect.DeepEqual(fresh.Status.ContainerStatuses, p.Status.ContainerStatuses) ||
+				!reflect.DeepEqual(fresh.Status.EphemeralContainerStatuses, p.Status.EphemeralContainerStatuses) ||
 				!reflect.DeepEqual(fresh.Status.InitContainerStatuses, p.Status.InitContainerStatuses) {
 				return nil
 			}
 			current = fresh
 		}
 		status := current.Status
+		status.Reason, status.Message = next.Reason, next.Message
+		status.EphemeralContainerStatuses = next.EphemeralContainerStatuses
 		status.Phase, status.PodIP, status.PodIPs = next.Phase, next.PodIP, next.PodIPs
 		status.InitContainerStatuses, status.ContainerStatuses = next.InitContainerStatuses, next.ContainerStatuses
 		w.setConditions(current, &status, initialized, ready, reason, message)
@@ -202,7 +274,7 @@ func (w *worker) setConditions(p *v1.Pod, next *v1.PodStatus, initialized, ready
 			}
 		}
 		if !ready && v.Reason == "ContainersNotReady" {
-			v.Message = nodestatus.GenerateContainersReadyCondition(p, &p.Status, next.ContainerStatuses, next.Phase).Message
+			v.Message = nodestatus.GenerateContainersReadyCondition(p, &p.Status, slices.Concat(next.InitContainerStatuses, next.ContainerStatuses), next.Phase).Message
 		}
 		if ready {
 			v.Status = v1.ConditionTrue

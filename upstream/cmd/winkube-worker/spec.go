@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+	podutil "k8s.io/kubernetes/pkg/api/v1/pod"
 	"k8s.io/kubernetes/third_party/forked/golang/expansion"
 )
 
@@ -43,8 +45,8 @@ func validate(p *v1.Pod, f contract.Features) error {
 	if s.Resources != nil {
 		return errors.New("use per-container CPU and memory resources")
 	}
-	if len(s.Containers) == 0 || len(s.EphemeralContainers) > 0 {
-		return errors.New("expected regular containers without ephemeral containers")
+	if len(s.Containers) == 0 {
+		return errors.New("expected at least one application container")
 	}
 	if len(s.Containers) > 1 && !f.MultiContainer {
 		return capability(false, "multi-container Pod")
@@ -52,8 +54,15 @@ func validate(p *v1.Pod, f contract.Features) error {
 	if len(s.InitContainers) > 0 && !f.InitContainers {
 		return capability(false, "init container")
 	}
-	for _, group := range [][]v1.Container{s.InitContainers, s.Containers} {
-		for _, c := range group {
+	for group, containers := range [][]v1.Container{s.InitContainers, s.Containers} {
+		for _, c := range containers {
+			if group == 0 && podutil.IsRestartableInitContainer(&c) {
+				if !f.MultiContainer {
+					return capability(false, "concurrent Pod containers")
+				}
+				// The worker owns the restart policy. Validate all other fields.
+				c.RestartPolicy = nil
+			}
 			if _, err := securityContext(p, c, nil); err != nil {
 				return fmt.Errorf("%s: %w", c.Name, err)
 			}
@@ -77,6 +86,28 @@ func validate(p *v1.Pod, f contract.Features) error {
 	return validateVolumes(s, f)
 }
 
+// Debug containers are appended to an existing Pod. Reject only the new
+// member so a bad debugging request cannot tear down a running workload.
+func validateDebugger(p *v1.Pod, e v1.EphemeralContainer, f contract.Features) error {
+	if !f.MultiContainer {
+		return capability(false, "multi-container Pod")
+	}
+	if e.TargetContainerName != "" {
+		return errors.New("target process namespaces are unsupported")
+	}
+	c := v1.Container(e.EphemeralContainerCommon)
+	if _, err := securityContext(p, c, nil); err != nil {
+		return err
+	}
+	if c.Stdin || c.TTY || c.StdinOnce {
+		if !f.ContainerTTY {
+			return capability(false, "container terminal")
+		}
+		c.Stdin, c.TTY, c.StdinOnce = false, false, false
+	}
+	return validateContainer(c, f)
+}
+
 func validateContainer(c v1.Container, f contract.Features) error {
 	if needsPodIP(c) && !f.PodNetwork {
 		return capability(false, "Pod address")
@@ -93,7 +124,7 @@ func validateContainer(c v1.Container, f contract.Features) error {
 	if err := validateHooks(c, f); err != nil {
 		return err
 	}
-	if c.Stdin || c.TTY || len(c.VolumeDevices) > 0 || len(c.Resources.Claims) > 0 {
+	if c.Stdin || c.TTY || c.StdinOnce || len(c.VolumeDevices) > 0 || len(c.Resources.Claims) > 0 {
 		return errors.New("attached consoles and devices are unsupported")
 	}
 	for _, port := range c.Ports {
@@ -242,13 +273,10 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 	if cfg.Hostname == "" {
 		cfg.Hostname = strings.TrimRight(p.Name[:min(63, len(p.Name))], ".-")
 	}
-	if len(p.Spec.Containers) > 1 || len(p.Spec.InitContainers) > 0 || (len(p.Spec.Containers) == 1 && needsPodIP(p.Spec.Containers[0])) {
-		cfg.Annotations = map[string]string{contract.SharedSandbox: "true"}
-	}
+	// An ephemeral container can join after the first application starts.
+	// Reserve the same namespace for the lifetime of the sandbox.
+	cfg.Annotations = map[string]string{contract.SharedSandbox: "true"}
 	if p.Spec.Subdomain != "" {
-		if cfg.Annotations == nil {
-			cfg.Annotations = map[string]string{}
-		}
 		cfg.Annotations[contract.PodDomain] = p.Spec.Subdomain + "." + p.Namespace + ".svc." + network.Domain
 	}
 	seen := map[int32]bool{}
@@ -258,7 +286,7 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 			seen[n] = true
 		}
 	}
-	for _, c := range p.Spec.Containers {
+	for _, c := range slices.Concat(p.Spec.InitContainers, p.Spec.Containers) {
 		if c.Lifecycle != nil {
 			for _, h := range []*v1.LifecycleHandler{c.Lifecycle.PostStart, c.Lifecycle.PreStop} {
 				if h != nil && h.HTTPGet != nil {
@@ -353,7 +381,7 @@ func containerConfig(p *v1.Pod, c v1.Container, attempt uint32, env map[string]s
 	if err != nil {
 		return nil, err
 	}
-	cfg := &cri.ContainerConfig{Metadata: &cri.ContainerMetadata{Name: c.Name, Attempt: attempt},
+	cfg := &cri.ContainerConfig{Stdin: c.Stdin, StdinOnce: c.StdinOnce, Tty: c.TTY, Metadata: &cri.ContainerMetadata{Name: c.Name, Attempt: attempt},
 		Image: &cri.ImageSpec{Image: c.Image}, WorkingDir: c.WorkingDir, Labels: map[string]string{contract.PodUID: string(p.UID)},
 		Annotations: annotations, Linux: &cri.LinuxContainerConfig{Resources: res, SecurityContext: sc}}
 	expand := expansion.MappingFuncFor(env)

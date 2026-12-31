@@ -21,6 +21,13 @@ type Provider interface {
 	CloseNetwork(context.Context) error
 }
 
+// ServiceStager lets a provider defer new listeners when provisioning a
+// burst would delay updates to existing routes. Only remove new addresses
+// from the supplied map. The next reconciliation rebuilds it from the API.
+type ServiceStager interface {
+	StageServices(map[string][]Listener)
+}
+
 // PodAddress identifies the verified IPv4 address in container annotations.
 const PodAddress = "io.winkube.pod-ip"
 

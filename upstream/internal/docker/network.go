@@ -15,9 +15,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/network"
@@ -37,7 +39,11 @@ type bridge struct {
 	tunnel           bridgeTunnel
 	name, image, dns string
 	pool             netip.Prefix
-	configs          map[string]publishedConfig
+	active           map[string]bool
+	// Service jobs can read and update the cache concurrently. Only the
+	// reconciliation owner traverses it, outside the parallel phase.
+	configMu sync.Mutex
+	configs  map[string]publishedConfig
 }
 
 // Renew in the background of regular reconciliation. Allow a full two-minute
@@ -345,7 +351,9 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg relayco
 	b := d.bridge
 	signature := protocolVersion + ":" + strings.Join(shape, ",")
 	if h.ID != "" && (h.State != "running" || h.Labels["io.winkube.ports"] != signature) {
+		b.configMu.Lock()
 		delete(b.configs, h.ID)
+		b.configMu.Unlock()
 		if err := d.removeHelper(ctx, h); err != nil {
 			return err
 		}
@@ -356,7 +364,10 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg relayco
 		return err
 	}
 	now := time.Now()
-	if prev, ok := b.configs[h.ID]; ok && bytes.Equal(prev.data, data) && (cfg.DNS || now.Sub(prev.sent) < relayRefresh) {
+	b.configMu.Lock()
+	prev, ok := b.configs[h.ID]
+	b.configMu.Unlock()
+	if ok && bytes.Equal(prev.data, data) && (cfg.DNS || now.Sub(prev.sent) < relayRefresh) {
 		return nil
 	}
 	wire := data
@@ -393,7 +404,9 @@ func (d *dockerRuntime) ensureHelper(ctx context.Context, ip string, cfg relayco
 			return err
 		}
 	}
+	b.configMu.Lock()
 	b.configs[h.ID] = publishedConfig{data, now, cfg.DNS}
+	b.configMu.Unlock()
 	return nil
 }
 
@@ -432,6 +445,46 @@ func frontends(dns string, services map[string][]network.Listener) map[string][]
 	return out
 }
 
+// StageServices adds one parallel wave of new relay addresses per pass.
+// Always reconcile existing listeners and deletions. After worker recovery,
+// adopt the full inventory before staging so live relays survive the restart.
+// The worker serializes planning and application for a bridge.
+func (b *bridgeProvider) StageServices(services map[string][]network.Listener) {
+	active := b.engine.bridge.active
+	if active == nil {
+		return
+	}
+	var pending []string
+	for ip := range services {
+		if !active[ip] {
+			pending = append(pending, ip)
+		}
+	}
+	limit := runtime.GOMAXPROCS(0)
+	if len(pending) <= limit {
+		return
+	}
+	// Give addresses with ready backends priority over empty Services.
+	ready := func(ip string) bool {
+		for _, l := range services[ip] {
+			if l.APIPort != 0 || len(l.Destinations) > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	sort.Slice(pending, func(i, j int) bool {
+		a, b := pending[i], pending[j]
+		if ready(a) != ready(b) {
+			return ready(a)
+		}
+		return a < b
+	})
+	for _, ip := range pending[limit:] {
+		delete(services, ip)
+	}
+}
+
 // ApplyNetwork reconciles the lab's helpers and Pod rules with a complete plan.
 func (b *bridgeProvider) ApplyNetwork(ctx context.Context, plan network.Plan) (err error) {
 	d := b.engine
@@ -464,21 +517,76 @@ func (b *bridgeProvider) ApplyNetwork(ctx context.Context, plan network.Plan) (e
 			delete(d.bridge.configs, id)
 		}
 	}
+	obsolete := map[string]helper{}
 	for ip, h := range helpers {
 		if ip != dns && public[ip] == nil {
-			if err := d.removeHelper(ctx, h); err != nil {
-				return err
-			}
-			delete(d.bridge.configs, h.ID)
+			obsolete[ip] = h
 		}
 	}
-	var failures []error
-	for ip, ports := range public {
+	if err := d.removeRelays(ctx, obsolete); err != nil {
+		return err
+	}
+	if err := d.applyRelays(ctx, public, helpers); err != nil {
+		return err
+	}
+	d.bridge.active = make(map[string]bool, len(plan.Services))
+	for ip := range plan.Services {
+		d.bridge.active[ip] = true
+	}
+	return nil
+}
+
+// Each virtual IP owns a distinct helper. Bound engine calls by the Go
+// scheduler budget and join every update before publishing or withdrawing
+// a plan. The DNS and policy stages must finish before any relay starts.
+func (d *dockerRuntime) applyRelays(ctx context.Context, public map[string][]network.Listener, helpers map[string]helper) error {
+	return eachRelay(public, func(ip string, ports []network.Listener) error {
 		if err := d.ensureHelper(ctx, ip, relayconfig.Config{Listeners: ports}, helpers[ip]); err != nil {
-			failures = append(failures, fmt.Errorf("service %s: %w", ip, err))
+			return fmt.Errorf("service %s: %w", ip, err)
 		}
+		return nil
+	})
+}
+
+func (d *dockerRuntime) removeRelays(ctx context.Context, rows map[string]helper) error {
+	return eachRelay(rows, func(_ string, h helper) error {
+		if err := d.removeHelper(ctx, h); err != nil {
+			return err
+		}
+		if d.bridge != nil {
+			d.bridge.configMu.Lock()
+			delete(d.bridge.configs, h.ID)
+			d.bridge.configMu.Unlock()
+		}
+		return nil
+	})
+}
+
+// Finish the entire phase before a later phase can inspect the cache,
+// withdraw grants or remove the bridge. Never hold a lock over engine I/O.
+func eachRelay[T any](rows map[string]T, apply func(string, T) error) error {
+	if len(rows) == 0 {
+		return nil
 	}
-	return errors.Join(failures...)
+	slots := make(chan struct{}, min(len(rows), runtime.GOMAXPROCS(0)))
+	failures := make(chan error, len(rows))
+	var updates sync.WaitGroup
+	for key, value := range rows {
+		slots <- struct{}{}
+		updates.Go(func() {
+			defer func() { <-slots }()
+			if err := apply(key, value); err != nil {
+				failures <- err
+			}
+		})
+	}
+	updates.Wait()
+	close(failures)
+	var errs []error
+	for err := range failures {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 // withdrawRelays uses a fresh cleanup deadline even if the caller timed out.
@@ -487,25 +595,21 @@ func (b *bridgeProvider) ApplyNetwork(ctx context.Context, plan network.Plan) (e
 func (d *dockerRuntime) withdrawRelays(helpers map[string]helper) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ids := make(map[string]bool)
+	ids := make(map[string]helper)
 	for ip, h := range helpers {
 		if ip != d.bridge.dns {
-			ids[h.ID] = true
+			ids[h.ID] = h
 		}
 	}
 	for id, cfg := range d.bridge.configs {
 		if !cfg.dns {
-			ids[id] = true
+			ids[id] = helper{ID: id}
 		}
 	}
-	var failures []error
-	for id := range ids {
-		if err := d.removeHelper(ctx, helper{ID: id}); err != nil {
-			failures = append(failures, fmt.Errorf("withdraw service relay: %w", err))
-		}
-		delete(d.bridge.configs, id)
+	if err := d.removeRelays(ctx, ids); err != nil {
+		return fmt.Errorf("withdraw service relay: %w", err)
 	}
-	return errors.Join(failures...)
+	return nil
 }
 
 // CloseNetwork releases the network resources owned by this lab.
@@ -521,10 +625,8 @@ func (b *bridgeProvider) CloseNetwork(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, h := range rows {
-		if err := d.removeHelper(ctx, h); err != nil {
-			return err
-		}
+	if err := d.removeRelays(ctx, rows); err != nil {
+		return err
 	}
 	if m, err := d.inspectBridge(ctx); err == nil {
 		if d.sharedOwner == "" && m.Driver == "bridge" {

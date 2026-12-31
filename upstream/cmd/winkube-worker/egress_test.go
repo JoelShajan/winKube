@@ -10,9 +10,12 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/network"
+	v1 "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
@@ -53,9 +56,13 @@ func routePlan() network.Plan {
 	}
 }
 
+func testRoutes(plan network.Plan) *clusterRoutes {
+	return newClusterRoutes(plan, []v1.Service{{ObjectMeta: meta.ObjectMeta{UID: "service"}, Spec: v1.ServiceSpec{ClusterIP: "10.0.0.2"}}})
+}
+
 func TestClusterRoutes(t *testing.T) {
 	p := routePlan()
-	route := newClusterRoutes(p)
+	route := testRoutes(p)
 	addr := netip.MustParseAddrPort("10.0.1.1:8080")
 	if v, ok := route.target(addr); !ok || v.PodUID != "uid" || v.Attachment != p.Attachments["uid"] || v.Address != addr {
 		t.Fatal("Pod attachment lost")
@@ -83,12 +90,12 @@ func TestClusterRoutes(t *testing.T) {
 		p := routePlan()
 		p.Policies = map[string]network.Policy{}
 		change(p)
-		if _, ok := newClusterRoutes(p).target(addr); ok {
+		if _, ok := testRoutes(p).target(addr); ok {
 			t.Fatal("unverified attachment accepted")
 		}
 	}
 	p.Services["10.0.0.2"][0].BySource = map[string][]string{}
-	if _, ok := newClusterRoutes(p).target(svc); ok {
+	if _, ok := testRoutes(p).target(svc); ok {
 		t.Fatal("isolated Service accepted")
 	}
 }
@@ -101,13 +108,13 @@ func (f clusterDialFunc) DialCluster(ctx context.Context, t network.ClusterTarge
 
 func TestEgressRetiresDuringDial(t *testing.T) {
 	w := &worker{network: &networking{}}
-	w.network.egress.Store(newClusterRoutes(routePlan()))
+	w.network.publishRoutes(testRoutes(routePlan()))
 	server, other := net.Pipe()
 	defer other.Close()
 	w.binding.Cluster = clusterDialFunc(func(_ context.Context, dest network.ClusterTarget) (net.Conn, error) {
 		next := routePlan()
 		next.Attachments["uid"] = network.Attachment{Sandbox: "box", Instance: "replacement"}
-		w.network.egress.Store(newClusterRoutes(next))
+		w.network.publishRoutes(testRoutes(next))
 		return server, nil
 	})
 	if _, err := w.dialCluster(t.Context(), netip.MustParseAddrPort("10.0.1.1:80")); err != errNoRoute {
@@ -116,6 +123,81 @@ func TestEgressRetiresDuringDial(t *testing.T) {
 	other.SetDeadline(time.Now().Add(workerHeaderTimeout))
 	if _, err := other.Read(make([]byte, 1)); err != io.EOF {
 		t.Fatal("connection leaked", err)
+	}
+}
+
+func TestExpiredServiceWaitsForPublication(t *testing.T) {
+	for _, scenario := range []string{"renew", "withdraw", "replaced", "removed", "cancel", "timeout"} {
+		t.Run(scenario, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				n := &networking{}
+				r := testRoutes(routePlan())
+				r.at = time.Time{}
+				n.publishRoutes(r)
+				addr := netip.MustParseAddrPort("10.0.0.2:80")
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				// Unknown ports and expired direct Pod routes fail immediately.
+				for _, raw := range []string{"10.0.0.2:81", "10.0.1.1:80"} {
+					if _, ok := n.resolveTarget(ctx, netip.MustParseAddrPort(raw)); ok {
+						t.Fatal("unverified route used")
+					}
+				}
+				done := make(chan bool, 1)
+				go func() { _, ok := n.resolveTarget(ctx, addr); done <- ok }()
+				synctest.Wait()
+				if len(done) > 0 {
+					t.Fatal("expired Service did not wait for publication")
+				}
+				next := testRoutes(routePlan())
+				switch scenario {
+				case "renew":
+					n.publishRoutes(next)
+				case "withdraw":
+					n.publishRoutes(nil)
+				case "replaced":
+					next.services[addr] = "another"
+					n.publishRoutes(next)
+				case "removed":
+					delete(next.services, addr)
+					n.publishRoutes(next)
+				case "cancel":
+					cancel()
+				case "timeout":
+					time.Sleep(workerHeaderTimeout)
+				}
+				synctest.Wait()
+				select {
+				case ok := <-done:
+					if ok != (scenario == "renew") {
+						t.Fatal("wrong grant after refresh", ok)
+					}
+				default:
+					t.Fatal("waiter remained blocked")
+				}
+			})
+		})
+	}
+}
+
+func TestServiceReplacedDuringDial(t *testing.T) {
+	w := &worker{network: &networking{}}
+	w.network.publishRoutes(testRoutes(routePlan()))
+	left, right := net.Pipe()
+	defer right.Close()
+	addr := netip.MustParseAddrPort("10.0.0.2:80")
+	w.binding.Cluster = clusterDialFunc(func(context.Context, network.ClusterTarget) (net.Conn, error) {
+		next := testRoutes(routePlan())
+		next.services[addr] = "replacement"
+		w.network.publishRoutes(next)
+		return left, nil
+	})
+	if _, err := w.dialCluster(t.Context(), addr); err != errNoRoute {
+		t.Fatal("replacement Service authorized", err)
+	}
+	right.SetReadDeadline(time.Now().Add(workerHeaderTimeout))
+	if _, err := right.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatal("stale Service connection leaked")
 	}
 }
 
@@ -137,7 +219,7 @@ func TestClusterGatewaySelection(t *testing.T) {
 // must close both sides even when the tunnel has an idle reader.
 func TestClusterTunnel(t *testing.T) {
 	w := &worker{network: &networking{}}
-	w.network.egress.Store(newClusterRoutes(routePlan()))
+	w.network.publishRoutes(testRoutes(routePlan()))
 	inside, outside := net.Pipe()
 	defer outside.Close()
 	w.binding.Cluster = clusterDialFunc(func(_ context.Context, t network.ClusterTarget) (net.Conn, error) { return inside, nil })

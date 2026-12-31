@@ -50,7 +50,7 @@ func messageTail(s string, limit int) string {
 // Read only the terminating attempt. Never surface provider diagnostics or
 // hook output in Pod status. Share the Pod limit across all members.
 func (w *worker) terminationMessage(ctx context.Context, p *v1.Pod, c v1.Container, state *cri.ContainerStatus) string {
-	count := max(1, len(p.Spec.Containers)+len(p.Spec.InitContainers))
+	count := max(1, len(p.Spec.Containers)+len(p.Spec.InitContainers)+len(p.Spec.EphemeralContainers))
 	limit := min(kubecontainer.MaxContainerTerminationMessageLength, kubecontainer.MaxPodTerminationMessageLogLength/count)
 	if w.backend.Extensions == nil {
 		return ""

@@ -81,7 +81,8 @@ try {
     Invoke-Kube wait serviceaccount/default --for=create --timeout=30s
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='sample';labels=@{app='sample'}}
         spec=@{automountServiceAccountToken=$false;terminationGracePeriodSeconds=1;securityContext=@{seccompProfile=@{type='RuntimeDefault'}}
-            initContainers=@(@{name='init';image='alpine:3.22';command=@('sh','-c','echo preparing; echo initialized')})
+            initContainers=@(@{name='init';image='alpine:3.22';command=@('sh','-c','echo preparing; echo initialized')},
+                @{name='companion';image='alpine:3.22';restartPolicy='Always';command=@('sleep','600')})
             containers=@(@{name='app';image='alpine:3.22';ports=@(@{containerPort=8080});command=@('sh','-c','echo started; echo diagnostic >&2; exec sleep 600')
                 env=@(@{name='POD_IP';valueFrom=@{fieldRef=@{fieldPath='status.podIP'}}})
                 lifecycle=@{postStart=@{exec=@{command=@('touch','/tmp/started-by-hook')}}}
@@ -90,6 +91,11 @@ try {
     $pod=Invoke-Kube get pod sample -o json | ConvertFrom-Json
     if (!$pod.status.podIP -or (Invoke-Kube exec sample -c app '--' printenv POD_IP) -ne $pod.status.podIP) {throw 'CRI sandbox address mismatch'}
     if((Invoke-Kube exec sample -c app '--' echo exec-ok) -ne 'exec-ok'){throw 'ExecSync failed'}
+    if (!$pod.status.initContainerStatuses[1].started) {throw 'CRI sidecar did not start'}
+    $patch=@{spec=@{ephemeralContainers=@(@{name='inspect';image='alpine:3.22';command=@('sleep','600')})}} | ConvertTo-Json -Depth 10 -Compress
+    Invoke-Kube patch pod sample --subresource=ephemeralcontainers --type=merge -p $patch
+    Invoke-Kube wait pod/sample '--for=jsonpath={.status.ephemeralContainerStatuses[0].state.running}' --timeout=65s
+    if ((Invoke-Kube exec sample -c inspect '--' echo debug-ok) -ne 'debug-ok') {throw 'CRI debugger exec failed'}
     # Readiness and log delivery are independent. Check tail order with
     # stdout only. Docker may multiplex stdout and stderr in either order.
     $until=[DateTime]::UtcNow.AddSeconds(15)

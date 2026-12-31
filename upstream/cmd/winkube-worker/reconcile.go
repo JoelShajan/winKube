@@ -20,6 +20,7 @@ type podSlot struct {
 	box          sandboxRef
 	members      map[string]*slot
 	retiring     <-chan error
+	finishing    *completion
 	stoppedBox   string
 	rejected     bool
 	admitted     bool
@@ -200,7 +201,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 		if p := pods[uid]; p != nil {
 			deletion = p.DeletionTimestamp
 		}
-		if s.drainStarts(true, deletion) {
+		if s.finishing.busy() || s.drainStarts(true, deletion) {
 			// Refresh the provider inventory once the cancelled start ends.
 			delete(boxes, uid)
 			delete(pods, uid)
@@ -246,6 +247,21 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			w.slots[uid] = &podSlot{members: map[string]*slot{}, box: sandboxRef{id: boxes[uid].GetId()}}
 		}
 		s := w.slots[uid]
+		if s.finishing == nil && !finished(p) && pastDeadline(p, time.Now()) {
+			next := p.Status
+			next.Phase = v1.PodFailed
+			next.Reason = "DeadlineExceeded"
+			next.Message = "Pod was active on the node longer than the specified deadline"
+			w.event(p, v1.Container{}, 0, v1.EventTypeNormal, next.Reason, next.Message)
+			s.complete(p, next, wasInitialized(p))
+		}
+		if s.finishing != nil && !finished(p) {
+			if err := statusError(p, w.finishPod(ctx, p, s, i)); err != nil {
+				return err
+			}
+			retained[uid] = true
+			continue
+		}
 		if budget != nil && !finished(p) {
 			s.admitted = true
 		}
@@ -322,7 +338,7 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 
 func (w *worker) retire(p *v1.Pod, i members, box string, prior *podSlot) error {
 	grace := max(int64(0), int64(time.Until(p.DeletionTimestamp.Time).Seconds()+0.99))
-	ctx, cancel := context.WithTimeout(w.lifetime, time.Duration(grace)*time.Second+20*time.Second)
+	ctx, cancel := context.WithDeadline(w.lifetime, cleanupDeadline(p.DeletionTimestamp.Time))
 	defer cancel()
 	for name, instance := range i {
 		if instance.State == cri.ContainerState_CONTAINER_RUNNING {

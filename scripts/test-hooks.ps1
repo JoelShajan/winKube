@@ -105,6 +105,7 @@ try {
     Write-Host 'Bounded sleep and custom destination rejection passed'
 
     & "$PSScriptRoot/hook-network.ps1"
+    & "$PSScriptRoot/hook-members.ps1"
 } catch {
     if (Test-Path "$state/ready") {
         & $k get pods -o wide
