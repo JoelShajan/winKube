@@ -1,6 +1,6 @@
 # winKube milestones
 
-The [0.9.x preview](docs/candidate.md) targets local development on Windows 11 x64. The [compatibility report](docs/compatibility.md) lists the results for Kubernetes v1.37.4.
+The [0.9.x preview](docs/candidate.md) targets local development on Windows 11 x64. The [conformance report](conformance.md) covers the full Kubernetes v1.37.4 suite on winKube v0.9.19.
 
 | Release | Changes |
 |---|---|
