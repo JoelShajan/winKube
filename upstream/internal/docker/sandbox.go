@@ -21,6 +21,9 @@ func (d *dockerRuntime) RunPodSandbox(ctx context.Context, r *cri.RunPodSandboxR
 	if !safeID.MatchString(uid) {
 		return nil, errors.New("invalid Pod UID")
 	}
+	if r.Config.GetLinux().GetSecurityContext().GetSelinuxOptions() != nil {
+		return nil, errors.New("Docker adapter cannot enforce SELinux labels")
+	}
 	shared := r.Config.Annotations[contract.SharedSandbox] == "true"
 	if shared || len(d.options.fixedIPs) > 0 {
 		if err := d.ensurePause(ctx, uid, r.Config, shared); err != nil {

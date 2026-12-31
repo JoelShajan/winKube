@@ -29,7 +29,9 @@ type client struct {
 	config   Config
 	cluster  string
 	features contract.Features
-	files    *logFiles
+	// Remember labeled attempts until removal so a start retry rechecks policy.
+	labeled sync.Map
+	files   *logFiles
 }
 
 var identifier = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
@@ -95,7 +97,8 @@ func (c *client) negotiate(ctx context.Context, cleanup bool) error {
 	if cleanup {
 		return nil
 	}
-	if _, err := c.Status(ctx, &cri.StatusRequest{}); err != nil {
+	health, err := c.Status(ctx, &cri.StatusRequest{})
+	if err != nil {
 		return err
 	}
 	// Probe the image service separately. No image is pulled by discovery.
@@ -103,6 +106,7 @@ func (c *client) negotiate(ctx context.Context, cleanup bool) error {
 		return errors.New("CRI v1 image service did not answer ImageStatus")
 	}
 	c.features = contract.Features{Sysctls: contract.SafeSysctls(""), RuntimeDefaultSeccomp: true, CRILogFiles: true, NodeCapacity: true, PodNetwork: true, Exec: true, ContainerTTY: true, ContainerResize: true, CustomDNS: true, MultiContainer: true, InitContainers: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	c.features.SELinux = enforcing(health)
 	// Ask about an absent ID. This checks the same RPC the collector
 	// uses without reading another application's usage.
 	_, err = c.ContainerStats(ctx, &cri.ContainerStatsRequest{ContainerId: "winkube-metrics-probe"})

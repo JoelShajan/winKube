@@ -42,6 +42,13 @@ func (s *sandboxRef) ensure(ctx context.Context, client cri.RuntimeServiceClient
 }
 
 func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Container, attempt uint32) *failure {
+	features := w.features()
+	if err := checkLabel(sandboxLabel(p), features); err != nil {
+		return &failure{reason: "UnsupportedSpec", message: err.Error()}
+	}
+	if err := validateMemberLabel(p, &c, features); err != nil {
+		return &failure{reason: "UnsupportedSpec", message: err.Error()}
+	}
 	client := w.backend.Runtime
 	sb := sandbox(p)
 	sb.Labels[contract.Node] = w.name()
@@ -55,7 +62,6 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 		sb.Annotations[contract.NodeLoopback] = w.id.address()
 	}
 	var podIP string
-	features := w.features()
 	if needsPodIP(c) || managedHosts(p, c, features) {
 		id, err := box.ensure(ctx, client, sb)
 		if err != nil {
@@ -77,6 +83,7 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 		return &failure{reason: "CreateContainerConfigError", message: err.Error()}
 	}
 	cfg := plan.config
+	relabel := cfg.GetLinux().GetSecurityContext().GetSelinuxOptions() != nil
 	cfg.Labels[contract.Cluster] = w.owner
 	cfg.Labels[contract.Node] = w.name()
 	ref := cfg.Image
@@ -156,7 +163,7 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 			}
 			prepared[mount.Name] = src
 		}
-		cfg.Mounts = append(cfg.Mounts, &cri.Mount{ContainerPath: mount.MountPath, HostPath: prepared[mount.Name], Readonly: mount.ReadOnly || vol.ReadOnly})
+		cfg.Mounts = append(cfg.Mounts, &cri.Mount{ContainerPath: mount.MountPath, HostPath: prepared[mount.Name], SelinuxRelabel: relabel, Readonly: mount.ReadOnly || vol.ReadOnly})
 	}
 	created, err := client.CreateContainer(ctx, &cri.CreateContainerRequest{PodSandboxId: id, Config: cfg, SandboxConfig: sb})
 	if err != nil {

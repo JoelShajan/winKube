@@ -9,6 +9,34 @@ import (
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
 
+// Direct CRI requests must also fail before an engine call. The zero
+// client deliberately has no transport.
+func TestSELinuxRequiresEnforcement(t *testing.T) {
+	d := dockerRuntime{sandboxes: map[string]*cri.PodSandboxConfig{}}
+	label := &cri.SELinuxOption{Level: "s0"}
+	sb := &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: "demo"}, Linux: &cri.LinuxPodSandboxConfig{SecurityContext: &cri.LinuxSandboxSecurityContext{SelinuxOptions: label}}}
+	if _, err := d.RunPodSandbox(t.Context(), &cri.RunPodSandboxRequest{Config: sb}); err == nil || len(d.sandboxes) != 0 {
+		t.Fatal("accepted sandbox label")
+	}
+	d.sandboxes["demo"] = sb
+	sc := &cri.LinuxContainerSecurityContext{NoNewPrivs: true}
+	cfg := &cri.ContainerConfig{Metadata: &cri.ContainerMetadata{Name: "app"}, Image: &cri.ImageSpec{Image: "lab"}, Linux: &cri.LinuxContainerConfig{SecurityContext: sc}}
+	req := &cri.CreateContainerRequest{PodSandboxId: "demo", SandboxConfig: sb, Config: cfg}
+	if _, err := d.CreateContainer(t.Context(), req); err == nil {
+		t.Fatal("ignored sandbox label")
+	}
+	sb.Linux = nil
+	sc.SelinuxOptions = label
+	if _, err := d.CreateContainer(t.Context(), req); err == nil {
+		t.Fatal("ignored container label")
+	}
+	sc.SelinuxOptions = nil
+	cfg.Mounts = []*cri.Mount{{SelinuxRelabel: true}}
+	if _, err := d.CreateContainer(t.Context(), req); err == nil {
+		t.Fatal("ignored volume relabel")
+	}
+}
+
 func TestBuiltinSeccomp(t *testing.T) {
 	const ok = "name=seccomp,profile=builtin"
 	if !hasBuiltinSeccomp([]string{"name=cgroupns", ok}) {

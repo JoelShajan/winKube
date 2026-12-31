@@ -52,6 +52,20 @@ Enable `ContainerResize` for the CRI v1 live update path. Return the running con
 
 See [scheduling](scheduling.md) for the profile options and [resource tests](../upstream/cmd/winkube-worker/resources_test.go) for a provider that uses the generated CRI clients without Docker.
 
+## SELinux enforcement
+
+The worker uses [Kubernetes security context precedence](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/securitycontext/util.go). It sends the Pod label in `LinuxSandboxSecurityContext.selinux_options` and the effective member label in `LinuxContainerSecurityContext.selinux_options`. Preserve both when the runtime handler configures namespaces.
+
+[CRI v1](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/cri-api/pkg/apis/runtime/v1/api.proto) permits optional runtime conditions. The following condition is specific to winKube.
+
+```json
+{"type":"winkube.local/SELinuxEnforcing","status":true}
+```
+
+Return this condition once in `StatusResponse.status.conditions` only when every handler, including the default, enforces requested labels. Omit it when SELinux is permissive or disabled. Reject an operation if enforcement becomes unavailable. The client checks the condition on connection and again for labeled requests, including container start. The runtime remains responsible for enforcement between checks and during execution.
+
+A provider that implements `SELinuxRelabel` must honor the CRI mount flag `selinux_relabel` on private volumes and preserve labels when files change. Neither current adapter advertises this capability. The external adapter cannot stage volumes. The Docker adapter refuses label and relabel requests before it creates a sandbox or workload.
+
 ## Pod fields and security
 
 When a container reads its Pod IP at startup, `PodSandboxStatus` must return the current ready sandbox, its Pod UID and the cluster and node labels supplied by the worker. The worker uses the sandbox IPv4 address before it expands command arguments. A missing address or identity mismatch blocks that container.

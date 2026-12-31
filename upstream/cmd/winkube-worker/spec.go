@@ -12,6 +12,7 @@ import (
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/network"
+	"github.com/JoelShajan/winKube/internal/selinux"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
@@ -42,6 +43,9 @@ func validate(p *v1.Pod, f contract.Features) error {
 	if err := validateSysctls(p, f); err != nil {
 		return err
 	}
+	if err := checkLabel(sandboxLabel(p), f); err != nil {
+		return err
+	}
 	if err := validateProfiles(p, f); err != nil {
 		return err
 	}
@@ -65,6 +69,9 @@ func validate(p *v1.Pod, f contract.Features) error {
 				}
 				// The worker owns the restart policy. Validate all other fields.
 				c.RestartPolicy = nil
+			}
+			if err := validateMemberLabel(p, &c, f); err != nil {
+				return err
 			}
 			if _, err := securityContext(p, c, nil); err != nil {
 				return fmt.Errorf("%s: %w", c.Name, err)
@@ -102,6 +109,9 @@ func validateDebugger(p *v1.Pod, e v1.EphemeralContainer, f contract.Features) e
 		return errors.New("target process namespaces are unsupported")
 	}
 	c := v1.Container(e.EphemeralContainerCommon)
+	if err := validateMemberLabel(p, &c, f); err != nil {
+		return err
+	}
 	if _, err := securityContext(p, c, nil); err != nil {
 		return err
 	}
@@ -201,7 +211,7 @@ func validateContainer(c v1.Container, f contract.Features) error {
 		if sc.SeccompProfile != nil && !f.RuntimeDefaultSeccomp {
 			return capability(false, "RuntimeDefault seccomp")
 		}
-		if enabled(sc.Privileged) || enabled(sc.AllowPrivilegeEscalation) || sc.SELinuxOptions != nil || sc.WindowsOptions != nil || sc.ProcMount != nil || sc.AppArmorProfile != nil || (sc.Capabilities != nil && len(sc.Capabilities.Add) > 0) {
+		if enabled(sc.Privileged) || enabled(sc.AllowPrivilegeEscalation) || sc.WindowsOptions != nil || sc.ProcMount != nil || sc.AppArmorProfile != nil || (sc.Capabilities != nil && len(sc.Capabilities.Add) > 0) {
 			return errors.New("unsupported security context or elevated privileges")
 		}
 		if !f.SecurityContext {
@@ -227,9 +237,6 @@ func validateVolumes(s *v1.PodSpec, f contract.Features) error {
 	if psc := s.SecurityContext; psc != nil {
 		if psc.FSGroup != nil && (!f.FileGroup || !contract.ValidLinuxID(psc.FSGroup)) {
 			return errors.New("unsupported volume group")
-		}
-		if psc.SELinuxOptions != nil {
-			return errors.New("SELinux labels are unsupported")
 		}
 		if psc.SupplementalGroupsPolicy != nil || psc.FSGroupChangePolicy != nil || len(psc.SupplementalGroups) > 0 || psc.WindowsOptions != nil || psc.AppArmorProfile != nil {
 			return errors.New("unsupported Pod security context")
@@ -308,6 +315,12 @@ func sandbox(p *v1.Pod) *cri.PodSandboxConfig {
 	if values := podSysctls(p); len(values) > 0 {
 		cfg.Linux = &cri.LinuxPodSandboxConfig{Sysctls: values}
 	}
+	if opts := sandboxLabel(p); opts != nil {
+		if cfg.Linux == nil {
+			cfg.Linux = &cri.LinuxPodSandboxConfig{}
+		}
+		cfg.Linux.SecurityContext = &cri.LinuxSandboxSecurityContext{SelinuxOptions: opts}
+	}
 	if cfg.Hostname == "" {
 		cfg.Hostname = strings.TrimRight(p.Name[:min(63, len(p.Name))], ".-")
 	}
@@ -365,7 +378,10 @@ func securityContext(p *v1.Pod, c v1.Container, annotations map[string]string) (
 	if c.SecurityContext != nil && enabled(c.SecurityContext.Privileged) {
 		return nil, errors.New("elevated privileges require a dedicated isolated provider")
 	}
-	sc := &cri.LinuxContainerSecurityContext{NoNewPrivs: true}
+	sc := &cri.LinuxContainerSecurityContext{NoNewPrivs: true, SelinuxOptions: memberLabel(p, &c)}
+	if err := selinux.Check(sc.SelinuxOptions); err != nil {
+		return nil, err
+	}
 	if err := applySeccomp(p, c, sc); err != nil {
 		return nil, err
 	}

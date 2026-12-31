@@ -12,6 +12,22 @@ The API server rejects `securityContext.privileged: true`. For example, creating
 
 The worker rejects `hostPID` and `hostIPC`. A local Docker Pod can share the [logical node network](networking.md#share-a-logical-node-network). A [node path](volumes.md#use-a-node-directory) refers to the filesystem of that logical node. Other workloads on that node can request the same path, including workloads in another namespace. Keep credentials in Secrets.
 
+## SELinux
+
+From v0.9.19, the worker accepts `seLinuxOptions` for Linux processes when a trusted [external CRI service](external-cri.md#supported-features) guarantees enforcement. Check the selected profile first.
+
+```powershell
+winkube --cluster lab capabilities --engine cri
+```
+
+Check `features.SELinux`. The service must report the [winKube enforcement condition](runtime.md#selinux-enforcement). Standard CRI readiness alone leaves this feature disabled. The worker trusts the service to enforce the label on Linux. It cannot inspect the Linux kernel from Windows.
+
+Set the label in the Pod security context. A container can replace the entire label. This applies to init containers, sidecars and ephemeral containers. Use the [Kubernetes Baseline](https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline) types and omit custom users and roles. The worker accepts a sensitivity such as `s0` and optional categories such as `s0:c0,c1`. The runtime checks its local policy.
+
+`features.SELinuxRelabel` covers private volume contents. Both current adapters report `false`. The external adapter requires a Pod without volumes. Disable automatic token mounting only for workloads that do not need Kubernetes API credentials.
+
+With Docker or a CRI service that cannot guarantee enforcement, the Pod stays Pending. Run `kubectl describe pod NAME` and check the waiting message under `UnsupportedSpec`. The worker starts no container in that Pod. An unsupported ephemeral container added later leaves the running application in place.
+
 ## Pod sysctls
 
 From v0.9.18, set supported [namespaced sysctls](https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/) in the Pod security context. The following setting applies to the Pod's private IPC namespace.

@@ -46,6 +46,9 @@ type Features struct {
 	ManagedHosts bool
 	// Privileged requires a dedicated host boundary. Neither shared adapter provides it.
 	Privileged bool
+	// SELinux requires enforcement for both the sandbox and its members.
+	// SELinuxRelabel also covers private volume contents and later updates.
+	SELinux, SELinuxRelabel bool
 	// Sysctls lists the safe, namespaced settings supported by this provider.
 	Sysctls                                                      []string
 	HostPort, NodeNetwork, ResolverFiles, HostAliases, CustomDNS bool

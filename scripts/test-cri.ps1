@@ -73,7 +73,7 @@ try {
     }
     $caps=Invoke-Lab capabilities --engine cri | ConvertFrom-Json
     $f=$caps.features
-    if ($f.Privileged -or $f.HostPath -or 'kernel.shm_rmid_forced' -notin $f.Sysctls) {throw 'Unexpected CRI isolation capabilities'}
+    if ($f.Privileged -or $f.SELinux -or $f.SELinuxRelabel -or $f.HostPath -or 'kernel.shm_rmid_forced' -notin $f.Sysctls) {throw 'Unexpected CRI isolation capabilities'}
     if($caps.network -ne 'runtime' -or $caps.runtime -ne 'pipe-lab' -or !$f.CRILogFiles -or !$f.ResourceMetrics -or !$f.Exec -or $f.TCP -or $f.InteractiveExec -or $f.Volume -or $f.IdentityFiles -or $f.ClusterEgress -or $f.Services -or $f.NetworkPolicy -or $f.MultiNode){throw 'Wrong capabilities'}
     Invoke-Lab up --engine cri
     if(Invoke-Kube get storageclass winkube-local --ignore-not-found -o name){throw 'Unexpected local provisioner'}
@@ -130,6 +130,14 @@ try {
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='identity'};spec=@{
         containers=@(@{name='app';image='alpine:3.22';command=@('true')})}}
     Wait-Reason identity
+    Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='selinux'};spec=@{
+        automountServiceAccountToken=$false
+        securityContext=@{seLinuxOptions=@{level='s0'}}
+        containers=@(@{name='app';image='example.invalid/unavailable:test';imagePullPolicy='Never'})}}
+    Wait-Reason selinux
+    $reason=Invoke-Kube get pod selinux -o jsonpath='{.status.containerStatuses[0].state.waiting.message}'
+    if ($reason -notmatch 'SELinux') {throw 'Missing SELinux diagnostic'}
+    Invoke-Kube delete pod selinux
     Invoke-Kube delete pod identity
     Submit-Object @{apiVersion='v1';kind='Pod';metadata=@{name='storage'};spec=@{automountServiceAccountToken=$false;volumes=@(@{name='cache';emptyDir=@{}})
         containers=@(@{name='app';image='alpine:3.22';volumeMounts=@(@{name='cache';mountPath='/cache'})})}}

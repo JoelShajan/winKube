@@ -21,13 +21,18 @@ type fakeRuntime struct {
 	version   string
 	ready     bool
 	failImage bool
+	enforcing bool
 }
 
 func (f *fakeRuntime) Version(context.Context, *cri.VersionRequest) (*cri.VersionResponse, error) {
 	return &cri.VersionResponse{RuntimeName: "lab", RuntimeApiVersion: f.version}, nil
 }
 func (f *fakeRuntime) Status(context.Context, *cri.StatusRequest) (*cri.StatusResponse, error) {
-	return &cri.StatusResponse{Status: &cri.RuntimeStatus{Conditions: []*cri.RuntimeCondition{{Type: "RuntimeReady", Status: true}, {Type: "NetworkReady", Status: f.ready}}}, RuntimeHandlers: []*cri.RuntimeHandler{{Name: "lab"}}}, nil
+	conditions := []*cri.RuntimeCondition{{Type: "RuntimeReady", Status: true}, {Type: "NetworkReady", Status: f.ready}}
+	if f.enforcing {
+		conditions = append(conditions, &cri.RuntimeCondition{Type: "winkube.local/SELinuxEnforcing", Status: true})
+	}
+	return &cri.StatusResponse{Status: &cri.RuntimeStatus{Conditions: conditions}, RuntimeHandlers: []*cri.RuntimeHandler{{Name: "lab"}}}, nil
 }
 func (f *fakeRuntime) ImageStatus(context.Context, *cri.ImageStatusRequest) (*cri.ImageStatusResponse, error) {
 	if f.failImage {
@@ -50,13 +55,17 @@ func TestLocalEndpointSyntax(t *testing.T) {
 }
 func TestHandshake(t *testing.T) {
 	for _, tc := range []struct {
-		version, handler     string
-		ready, failImage, ok bool
+		version, handler                string
+		ready, failImage, ok, enforcing bool
 	}{
-		{"v1", "lab", true, false, true}, {"v1alpha2", "", true, false, false}, {"v1", "", false, false, false},
-		{"v1", "unknown", true, false, false}, {"v1", "", true, true, false},
+		{version: "v1", handler: "lab", ready: true, ok: true},
+		{version: "v1", handler: "lab", ready: true, ok: true, enforcing: true},
+		{version: "v1alpha2", ready: true},
+		{version: "v1"},
+		{version: "v1", handler: "unknown", ready: true},
+		{version: "v1", ready: true, failImage: true},
 	} {
-		f := &fakeRuntime{version: tc.version, ready: tc.ready, failImage: tc.failImage}
+		f := &fakeRuntime{version: tc.version, ready: tc.ready, failImage: tc.failImage, enforcing: tc.enforcing}
 		p, err := windows.GetCurrentProcessToken().GetTokenUser()
 		if err != nil {
 			t.Fatal(err)
@@ -77,7 +86,7 @@ func TestHandshake(t *testing.T) {
 		if client != nil {
 			features := client.Capabilities()
 			client.Close()
-			if features.ResourceMetrics || features.NetworkPolicy || features.PersistentVolumes || features.MultiNode || !features.CRILogFiles {
+			if features.SELinux != tc.enforcing || features.SELinuxRelabel || features.ResourceMetrics || features.NetworkPolicy || features.PersistentVolumes || features.MultiNode || !features.CRILogFiles {
 				t.Fatal(features)
 			}
 		}

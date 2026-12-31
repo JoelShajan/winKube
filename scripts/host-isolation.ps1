@@ -3,7 +3,7 @@ if (!$owner -or (Invoke-Kube config view --minify -o 'jsonpath={.clusters[0].clu
     throw 'Expected the worker fields test profile'
 }
 $features = (& $w --state $state capabilities --engine docker | ConvertFrom-Json).features
-if ($LASTEXITCODE -or $features.Privileged -or !$features.HostPath -or 'kernel.shm_rmid_forced' -notin $features.Sysctls) {
+if ($LASTEXITCODE -or $features.Privileged -or $features.SELinux -or $features.SELinuxRelabel -or !$features.HostPath -or 'kernel.shm_rmid_forced' -notin $features.Sysctls) {
     throw 'Unexpected isolation capabilities'
 }
 
@@ -27,6 +27,12 @@ function Test-BlockedPod($Name,$Extra,$Reason) {
     if ($LASTEXITCODE -or $objects) { throw "Created a sandbox for $Name" }
     Invoke-Kube delete pod $Name --timeout=45s
 }
+Test-BlockedPod selinux-label @{securityContext=@{seLinuxOptions=@{level='s0'}}} UnsupportedSpec
+Test-BlockedPod selinux-storage @{
+    securityContext=@{seLinuxOptions=@{level='s0:c0,c1'};seLinuxChangePolicy='Recursive'}
+    volumes=@(@{name='scratch';emptyDir=@{}})
+} UnsupportedSpec
+Test-Rejection selinux-member @{seLinuxOptions=@{type='container_t';level='s0'}}
 Test-BlockedPod host-pid @{hostPID=$true} UnsupportedSpec
 Test-BlockedPod host-ipc @{hostIPC=$true} UnsupportedSpec
 Test-BlockedPod block-sysctl @{securityContext=@{sysctls=@(@{name='kernel.msgmax';value='1'})}} SysctlForbidden

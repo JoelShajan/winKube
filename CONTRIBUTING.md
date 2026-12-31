@@ -36,6 +36,8 @@ The executables are in `target/native`. Run `.\target\native\winkube.exe up` to 
 
 ## Worker checks
 
+Run `test-cri.ps1` and `test-worker-fields.ps1 -IsolationOnly` to check SELinux rejection. The Go tests cover label inheritance, CRI forwarding and loss of the enforcement condition. To verify kernel behavior, use an enforcing Linux runtime that meets the [CRI contract](docs/runtime.md#selinux-enforcement). Check the actual process context in `/proc/self/attr/current` and verify enforcing mode on the Linux node. Record these results separately from the protocol checks.
+
 Run `./scripts/test-worker-fields.ps1 -IsolationOnly -Bin <extracted-folder>` for the focused isolation checks. They use the same disposable two-node profile as the full worker fields suite. The checks cover API rejection, Pod sysctls, node directory sharing and isolation, read-only mounts and Job failure policies with ordinary containers. Run the `hostIsolation` group with the [upstream runner](#upstream-network-checks) for managed hosts files and sysctls.
 
 Run `./scripts/test-hooks.ps1 -Bin <extracted-folder>` with Docker Desktop in Linux mode and PowerShell 7.4 or later. Reserve local ports 19530–19532. The check covers lifecycle hooks, termination messages, HTTPS requests and gRPC health transitions. It also checks sidecar restarts, shutdown order, active deadlines and ephemeral containers. Use the `lifecycle` group with the [upstream runner](#upstream-network-checks) to test these features against Kubernetes.
