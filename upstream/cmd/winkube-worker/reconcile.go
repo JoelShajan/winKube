@@ -288,6 +288,20 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			features.LiveFiles = false
 		}
 		invalid := validate(p, features)
+		if errors.Is(invalid, errSysctl) && !finished(p) && p.Status.Phase != v1.PodRunning && boxes[uid] == nil && len(i) == 0 && !s.drainStarts(true, nil) {
+			rejected := failedPod(p, "SysctlForbidden", errSysctl.Error())
+			if _, err := w.client.Pods(p.Namespace).UpdateStatus(ctx, rejected, meta.UpdateOptions{}); err != nil {
+				if err := statusError(p, err); err != nil {
+					return err
+				}
+			} else {
+				w.event(p, v1.Container{}, 0, v1.EventTypeWarning, "SysctlForbidden", errSysctl.Error())
+			}
+			continue
+		}
+		if errors.Is(invalid, errSysctl) && finished(p) {
+			continue
+		}
 		if invalid == nil {
 			invalid = w.validateNodePorts(p)
 		}

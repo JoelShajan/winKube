@@ -162,6 +162,11 @@ func (d *dockerRuntime) RemovePodSandbox(ctx context.Context, r *cri.RemovePodSa
 	}
 	d.mu.Lock()
 	delete(d.sandboxes, r.PodSandboxId)
+	for key := range d.nodeMounts {
+		if key.pod == r.PodSandboxId {
+			delete(d.nodeMounts, key)
+		}
+	}
 	for k := range d.mounts {
 		if k.pod == r.PodSandboxId {
 			delete(d.mounts, k)

@@ -398,3 +398,17 @@ Use upstream scheduler port conflict rules for direct bindings. Register NodePor
 In a Docker lab, use the upstream API server's endpoint reconciler. Advertise the DNS helper address already reserved by the bridge layout. That helper forwards the secure port to the loopback API server. Clients still authenticate the API server directly over TLS.
 
 Send resolver settings through CRI. Docker's embedded DNS can replace requested nameservers in `resolv.conf`. Use the existing read-only file projection mechanism when the Pod needs an explicit resolver file or [host aliases](https://kubernetes.io/docs/tasks/network/customize-hosts-file-for-pods/). These files stay within the Pod's storage lifecycle.
+
+## 064 · Require a dedicated boundary for privileged containers
+
+Keep privileged mode disabled in the upstream API server. Docker Desktop shares its Linux engine across local nodes. A CRI connection alone cannot establish that a runtime has a dedicated isolation boundary. Neither current provider can grant [privileged mode](https://kubernetes.io/docs/concepts/security/linux-kernel-security-constraints/#privileged-containers) safely. Reject the request before execution. Never silently remove it. UID 0 remains subject to container security controls.
+
+## 065 · Scope hostPath to a logical node
+
+Use a real Linux filesystem per local node. A named volume keeps node data across Pod replacements and isolates it from Windows paths and the engine filesystem. The data belongs to the active node session. Use a persistent claim for data that must survive cluster shutdown.
+
+Follow the [upstream hostPath type checks and creation modes](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/volume/hostpath/host_path.go) for regular files and directories. Use [os.Root](https://pkg.go.dev/os#Root) in the disconnected writer and mount only verified volume subpaths. Reject symbolic links, special files and ambiguous paths. Preserve explicit hosts mounts and generate ordinary Pod entries from the [kubelet hosts file format](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/kubelet_pods.go).
+
+## 066 · Validate sysctls against the workload kernel
+
+Upstream kernel discovery runs on Linux. The Windows worker uses the [kubelet allowlist](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/sysctl/safe_sysctls.go) and the upstream kernel version constants. Omit version-gated names when the provider cannot report its Linux kernel. Normalize names before duplicate checks. Require an isolated namespace for the affected setting. Never change the Windows host or the engine's global settings.

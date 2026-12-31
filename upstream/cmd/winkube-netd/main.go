@@ -21,7 +21,7 @@ var applyFilter func(network.Policy) error
 var volumeTask func(string) error
 
 func main() {
-	if len(os.Args) == 2 && (os.Args[1] == "project" || os.Args[1] == "directories") {
+	if len(os.Args) == 2 && (os.Args[1] == "project" || os.Args[1] == "directories" || os.Args[1] == "node-path") {
 		if volumeTask == nil || volumeTask(os.Args[1]) != nil {
 			os.Exit(1)
 		}

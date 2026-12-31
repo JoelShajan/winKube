@@ -118,6 +118,14 @@ The supervisor registers `metrics.k8s.io` v1 and v1beta1 through Kubernetes API 
 
 The extension serves read-only JSON and Kubernetes protobuf. The Kubernetes controller manager runs the standard [HorizontalPodAutoscaler](docs/metrics.md). The worker has no scaling loop.
 
+## Host isolation
+
+The native API server explicitly disables privileged containers. The worker checks container security before starting any Pod member. Both adapters check the translated Linux security context. The worker uses the upstream kubelet sysctl admission rules with the provider's safe list. Only the sandbox owner sets sysctls. The Docker provider uses the engine kernel release for Linux version gates.
+
+Each local Docker node has a [private filesystem](upstream/internal/docker/node_storage.go) backed by an owned volume. The [volume writer](upstream/internal/projection/node_files.go) runs without a network and uses a confined filesystem root. It checks the object type and prepares requested files or directories under a lock. The adapter checks node and volume ownership before mounting each subpath. A Pod deletion releases its access. Cluster shutdown releases the volume.
+
+The worker projects a managed hosts file for ordinary Pods. An explicit mount at `/etc/hosts` takes precedence. A local host-network Pod inherits the logical node file unless it requests private aliases.
+
 ## Pod sandbox and storage
 
 The worker checks all init and application containers before startup. A Pod slot owns one CRI sandbox. Each container name has its own attempt count, backoff and probes. The [Pod reconciler](upstream/cmd/winkube-worker/pod.go) waits for each ordinary init container to finish and each native sidecar to start. A sidecar readiness probe contributes to Pod readiness. The worker checks each new ephemeral container separately. It reports a rejected debugger in `ephemeralContainerStatuses` and keeps the application running.

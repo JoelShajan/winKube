@@ -38,6 +38,13 @@ func writePayload(dir, action string, raw json.RawMessage) error {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
+	if action == "node-path" {
+		var request projection.NodePath
+		if err := json.Unmarshal(raw, &request); err != nil {
+			return err
+		}
+		return projection.PrepareNodePath(dir, request)
+	}
 	if action == "directories" {
 		var names []string
 		if err := json.Unmarshal(raw, &names); err != nil {

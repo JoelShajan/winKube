@@ -98,6 +98,9 @@ func (d *dockerRuntime) Prepare(ctx context.Context, uid, _ string, v contract.V
 	if !safeID.MatchString(uid) || !safeID.MatchString(v.Name) || !safeID.MatchString(v.Container) {
 		return "", errors.New("invalid volume identity")
 	}
+	if v.NodePath != nil {
+		return d.prepareNodePath(ctx, uid, v)
+	}
 	if v.ReadOnly && v.ClaimUID == "" {
 		names, err := d.PrepareFiles(ctx, uid, []contract.Volume{v})
 		return names[v.Name], err

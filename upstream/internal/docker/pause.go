@@ -44,6 +44,12 @@ func (d *dockerRuntime) ensurePause(ctx context.Context, uid string, cfg *cri.Po
 		return err
 	}
 	host := map[string]any{"IpcMode": "shareable", "SecurityOpt": []string{"no-new-privileges"}, "CapDrop": []string{"ALL"}, "ReadonlyRootfs": true, "PidsLimit": 32}
+	if values := cfg.GetLinux().GetSysctls(); len(values) > 0 {
+		if err := contract.CheckSysctls(values, d.Capabilities().Sysctls, cfg.Annotations[contract.NodeNetwork] == "true"); err != nil {
+			return err
+		}
+		host["Sysctls"] = values
+	}
 	d.networkSettings(cfg, host)
 	bindings := map[string]any{}
 	for _, mapping := range cfg.PortMappings {

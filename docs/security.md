@@ -4,6 +4,32 @@ Use a Windows account you trust. Keep the cluster directory and Docker context p
 
 Use trusted images and manifests. The control plane and worker run under your Windows account. The selected runtime runs the Linux workloads. This preview is intended for a single user. With Docker, use [NetworkPolicy](network-policy.md) to restrict Pod traffic. All local nodes share a host. This preview cannot isolate hostile tenants.
 
+## Container privileges
+
+Running as root and running in privileged mode are separate choices. `runAsUser: 0` selects the root user inside the container. The runtime still enforces the container's capabilities and security settings. A Pod or container that requires `runAsNonRoot: true` cannot use UID 0.
+
+The API server rejects `securityContext.privileged: true`. For example, creating a Job with a privileged container returns an error on `spec.template.spec.containers[0].securityContext.privileged`. The rejected Job has no Pods or logs. Correct the manifest only if the workload can run with ordinary permissions. There is no privileged mode on the shared Docker engine or the current external CRI connection.
+
+The worker rejects `hostPID` and `hostIPC`. A local Docker Pod can share the [logical node network](networking.md#share-a-logical-node-network). A [node path](volumes.md#use-a-node-directory) refers to the filesystem of that logical node. Other workloads on that node can request the same path, including workloads in another namespace. Keep credentials in Secrets.
+
+## Pod sysctls
+
+From v0.9.18, set supported [namespaced sysctls](https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/) in the Pod security context. The following setting applies to the Pod's private IPC namespace.
+
+```yaml
+spec:
+  securityContext:
+    sysctls:
+      - name: kernel.shm_rmid_forced
+        value: "1"
+```
+
+Read the value with `kubectl exec <pod> -- cat /proc/sys/kernel/shm_rmid_forced` if the image includes `cat`. Containers in the same Pod share the setting. A network sysctl requires a private network namespace.
+
+Use `winkube capabilities --engine docker` to see the base `Sysctls` list. The Docker worker also checks the engine's Linux kernel version for version-dependent safe settings. The external CRI client uses the base list. The runtime can impose further restrictions.
+
+The API server can reject invalid combinations before scheduling. If the worker denies a sysctl, the Pod fails with reason `SysctlForbidden`. Check `kubectl describe pod <pod>` for the event.
+
 ## RuntimeDefault seccomp
 
 In v0.9.5, set `securityContext.seccompProfile.type` to `RuntimeDefault` at Pod or container level. The Pod setting applies to both init and application containers. The worker checks every member before starting the first one. It rejects `Unconfined`, local profiles and legacy profile annotations.

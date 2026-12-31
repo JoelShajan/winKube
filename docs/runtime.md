@@ -112,6 +112,10 @@ Enable `IdentityFiles` only with live file support. Keep each `Sensitive` volume
 
 The worker sends relative subpaths by container destination. Enable `SubPath` only when the provider can confine the mount to its volume. The provider must keep the original subpath binding during file updates. `MemoryEmptyDir` requires a shared memory filesystem that survives individual container exits. `FileGroup` adds the requested group to the container and applies group ownership to supported ephemeral volumes.
 
+For `HostPath`, resolve a canonical Linux path below the assigned node's private filesystem. Never pass the requested string as an engine bind source. Use the prepared mount handle and authorize each destination and read-only requirement. Implement `NodeStorage` to release these files at cluster shutdown. A worker replacement must be able to recover the same node storage.
+
+The worker checks `Sysctls` before creating a sandbox. Apply them once in the Pod namespaces through `LinuxPodSandboxConfig`. The provider must verify the values it receives against its current support and reject network settings in a shared network namespace.
+
 For `ImageVolume`, the worker resolves the reference with the CRI image service and supplies the resolved ID in the read-only CRI mount. Image volumes have no Windows host path. Check the installed engine and its image store before using this feature.
 
 ## Network policies

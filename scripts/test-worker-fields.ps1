@@ -1,6 +1,6 @@
 #Requires -Version 7.4
 # Verify the packaged worker using an isolated profile and the bundled kubectl.
-param([string]$Bin=(Join-Path $PSScriptRoot '../target/native'))
+param([string]$Bin=(Join-Path $PSScriptRoot '../target/native'),[switch]$IsolationOnly)
 $ErrorActionPreference='Stop'
 if ((docker context show) -ne 'desktop-linux' -or $env:DOCKER_HOST) { throw 'Use Docker Desktop in Linux mode' }
 $base=(Resolve-Path "$PSScriptRoot/../target").Path
@@ -68,6 +68,8 @@ try {
     & $w --state $state up --engine docker
     if ($LASTEXITCODE) {throw 'Startup failed'}
     Invoke-Kube wait --for=create serviceaccount/default --timeout=40s
+    & "$PSScriptRoot/host-isolation.ps1"
+    if ($IsolationOnly) { return }
     Invoke-Kube create service clusterip fixture --tcp=8080:8080
     $vip=Invoke-Kube get svc fixture -o 'jsonpath={.spec.clusterIP}'
     $envs=foreach ($pair in @(

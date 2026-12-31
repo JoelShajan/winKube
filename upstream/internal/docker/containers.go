@@ -72,7 +72,7 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 		}
 		d.mu.Lock()
 		if d.sandboxes[uid] == nil {
-			d.sandboxes[uid] = &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: uid}}
+			d.sandboxes[uid] = &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: uid}, Labels: map[string]string{contract.Node: row.Labels[contract.Node]}}
 		}
 		d.mu.Unlock()
 	}
@@ -106,7 +106,7 @@ func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainer
 			d.messages[c.ID] = name
 		}
 		if d.sandboxes[uid] == nil {
-			d.sandboxes[uid] = &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: uid}}
+			d.sandboxes[uid] = &cri.PodSandboxConfig{Metadata: &cri.PodSandboxMetadata{Uid: uid}, Labels: map[string]string{contract.Node: c.Labels[contract.Node]}}
 		}
 		d.mu.Unlock()
 		if f := r.Filter; f != nil && (f.Id != "" && f.Id != c.ID || f.PodSandboxId != "" && f.PodSandboxId != uid || f.State != nil && f.State.State != state) {
@@ -278,7 +278,8 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 			hasImage = true
 			continue
 		}
-		if !d.allowedMount(uid, cfg.Metadata.Name, m.HostPath, m.Readonly) {
+		nodeStorageMount := strings.HasPrefix(m.HostPath, "winkube-node-")
+		if !nodeStorageMount && !d.allowedMount(uid, cfg.Metadata.Name, m.HostPath, m.Readonly) {
 			return nil, errors.New("only owned volumes are allowed")
 		}
 		if claim, ok := strings.CutPrefix(m.HostPath, "winkube-pvc-"+d.owner+"-"); ok {
@@ -290,6 +291,21 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		d.mu.Lock()
 		rel := d.subPaths[mountKey{uid, cfg.Metadata.Name, m.HostPath}][m.ContainerPath]
 		d.mu.Unlock()
+		if nodeStorageMount {
+			rel, err = d.nodeGrant(mountKey{uid, cfg.Metadata.Name, m.HostPath}, m.ContainerPath, m.Readonly)
+			if err != nil {
+				return nil, err
+			}
+			node := cfg.Labels[contract.Node]
+			if !safeID.MatchString(node) || node != sandbox.Labels[contract.Node] || m.HostPath != d.nodeVolume(node) {
+				return nil, errors.New("invalid node mount")
+			}
+			labels := d.nodeLabels(node)
+			if err := d.volume(ctx, m.HostPath, labels, false); err != nil {
+				return nil, err
+			}
+			mount["VolumeOptions"].(map[string]any)["Labels"] = labels
+		}
 		if rel != "" {
 			mount["VolumeOptions"].(map[string]any)["Subpath"] = rel
 		}

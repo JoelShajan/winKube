@@ -10,6 +10,7 @@ import (
 
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/network"
+	"github.com/JoelShajan/winKube/internal/projection"
 	v1 "k8s.io/api/core/v1"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
 )
@@ -95,22 +96,35 @@ func podDNS(p *v1.Pod, dns string) *cri.DNSConfig {
 	return cfg
 }
 
-// Providers with an embedded resolver need an explicit file for custom
-// nameservers. Use the same private read-only subpaths as file projections.
-func addNetworkFiles(p *v1.Pod, c *v1.Container, plan *plan, sb *cri.PodSandboxConfig, ip string, f contract.Features) error {
-	writeDNS := f.ResolverFiles && (p.Spec.DNSConfig != nil || p.Spec.HostNetwork && p.Spec.DNSPolicy == v1.DNSClusterFirstWithHostNet) && len(sb.GetDnsConfig().GetServers()) != 0
-	if len(p.Spec.HostAliases) == 0 && !writeDNS {
-		return nil
+func managedHosts(p *v1.Pod, c v1.Container, f contract.Features) bool {
+	if slices.ContainsFunc(c.VolumeMounts, func(m v1.VolumeMount) bool { return m.MountPath == "/etc/hosts" }) {
+		return false
 	}
-	name := "winkube-network"
+	return f.ManagedHosts || len(p.Spec.HostAliases) > 0
+}
+
+func networkVolumeName(p *v1.Pod, base string) string {
+	name := base
 	for index := range p.Spec.Volumes {
 		if !slices.ContainsFunc(p.Spec.Volumes, func(v v1.Volume) bool { return v.Name == name }) {
 			break
 		}
-		name = "winkube-network-" + strconv.Itoa(index)
+		name = base + "-" + strconv.Itoa(index)
 	}
+	return name
+}
+
+// Providers with an embedded resolver need an explicit file for custom
+// nameservers. Use the same private read-only subpaths as file projections.
+func addNetworkFiles(p *v1.Pod, c *v1.Container, plan *plan, sb *cri.PodSandboxConfig, ip string, f contract.Features) error {
+	writeDNS := f.ResolverFiles && (p.Spec.DNSConfig != nil || p.Spec.HostNetwork && p.Spec.DNSPolicy == v1.DNSClusterFirstWithHostNet) && len(sb.GetDnsConfig().GetServers()) != 0
+	writeHosts := managedHosts(p, *c, f)
+	if !writeHosts && !writeDNS {
+		return nil
+	}
+	name := networkVolumeName(p, "winkube-network")
 	c.VolumeMounts = slices.Clone(c.VolumeMounts)
-	volume := contract.Volume{Name: name, Container: c.Name, ReadOnly: true, SubPaths: map[string]string{}}
+	volume := contract.Volume{Name: name, Container: c.Name, ReadOnly: true, SubPaths: map[string]string{}, FSGroup: groupFor(p)}
 	add := func(file, data string) error {
 		target := "/etc/" + file
 		if slices.ContainsFunc(c.VolumeMounts, func(m v1.VolumeMount) bool { return m.MountPath == target }) || c.TerminationMessagePath == target {
@@ -121,17 +135,43 @@ func addNetworkFiles(p *v1.Pod, c *v1.Container, plan *plan, sb *cri.PodSandboxC
 		c.VolumeMounts = append(c.VolumeMounts, v1.VolumeMount{Name: name, MountPath: target, ReadOnly: true})
 		return nil
 	}
-	if len(p.Spec.HostAliases) > 0 {
+	// A host-network Pod inherits the node file. HostAliases require a
+	// private copy so per-Pod additions cannot change another Pod's view.
+	if writeHosts && p.Spec.HostNetwork && f.HostPath && len(p.Spec.HostAliases) == 0 {
+		if c.TerminationMessagePath == "/etc/hosts" {
+			return errors.New("node hosts file conflicts with termination file")
+		}
+		hostName := networkVolumeName(p, "winkube-hosts")
+		plan.volumes[hostName] = contract.Volume{Name: hostName, Container: c.Name, ReadOnly: true,
+			NodePath:    &projection.NodePath{Node: p.Spec.NodeName, Path: "/etc/hosts", Type: "File"},
+			NodeTargets: map[string]bool{"/etc/hosts": true}}
+		c.VolumeMounts = append(c.VolumeMounts, v1.VolumeMount{Name: hostName, MountPath: "/etc/hosts", ReadOnly: true})
+		writeHosts = false
+	}
+	if writeHosts {
 		if ip == "" {
 			return errors.New("missing address for hosts file")
 		}
 		var out strings.Builder
-		out.WriteString("127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n")
-		fmt.Fprintf(&out, "%s\t", ip)
-		if domain := sb.Annotations[contract.PodDomain]; domain != "" {
-			fmt.Fprintf(&out, "%s.%s\t", sb.Hostname, domain)
+		// Match the pinned kubelet's managedHostsFileContent format.
+		if p.Spec.HostNetwork {
+			out.WriteString("# Kubernetes-managed hosts file (host network).\n")
+		} else {
+			out.WriteString("# Kubernetes-managed hosts file.\n")
 		}
-		fmt.Fprintln(&out, sb.Hostname)
+		out.WriteString("127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\nfe00::0\tip6-localnet\nfe00::0\tip6-mcastprefix\nfe00::1\tip6-allnodes\nfe00::2\tip6-allrouters\n")
+		if p.Spec.HostNetwork {
+			fmt.Fprintf(&out, "%s\t%s\n", ip, p.Spec.NodeName)
+		} else {
+			fmt.Fprintf(&out, "%s\t", ip)
+			if domain := sb.Annotations[contract.PodDomain]; domain != "" {
+				fmt.Fprintf(&out, "%s.%s\t", sb.Hostname, domain)
+			}
+			fmt.Fprintln(&out, sb.Hostname)
+		}
+		if len(p.Spec.HostAliases) > 0 {
+			out.WriteString("\n# Entries added by HostAliases.\n")
+		}
 		for _, alias := range p.Spec.HostAliases {
 			fmt.Fprintf(&out, "%s\t%s\n", alias.IP, strings.Join(alias.Hostnames, "\t"))
 		}
@@ -154,6 +194,8 @@ func addNetworkFiles(p *v1.Pod, c *v1.Container, plan *plan, sb *cri.PodSandboxC
 			return err
 		}
 	}
-	plan.volumes[name] = volume
+	if len(volume.Files) > 0 {
+		plan.volumes[name] = volume
+	}
 	return nil
 }

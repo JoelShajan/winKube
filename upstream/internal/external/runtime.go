@@ -24,7 +24,11 @@ func (c *client) configure(sb *cri.PodSandboxConfig) error {
 	// CRI port mappings request host publication. A containerPort declaration
 	// is only metadata. The external runtime owns its network namespace.
 	sb.PortMappings = nil
-	sb.Linux = &cri.LinuxPodSandboxConfig{SecurityContext: &cri.LinuxSandboxSecurityContext{NamespaceOptions: namespaces()}}
+	values := sb.GetLinux().GetSysctls()
+	if err := contract.CheckSysctls(values, c.features.Sysctls, false); err != nil {
+		return err
+	}
+	sb.Linux = &cri.LinuxPodSandboxConfig{Sysctls: values, SecurityContext: &cri.LinuxSandboxSecurityContext{NamespaceOptions: namespaces()}}
 	return nil
 }
 

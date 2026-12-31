@@ -124,6 +124,10 @@ func (w *worker) volumes(ctx context.Context, p *v1.Pod, c v1.Container, paths m
 		spec := contract.Volume{Name: v.Name, Container: c.Name, SubPaths: paths[v.Name], FSGroup: groupFor(p)}
 		var err error
 		switch {
+		case v.HostPath != nil:
+			spec.NodePath = nodePath(v.HostPath, w.name())
+			spec.FSGroup = nil
+			spec.NodeTargets, err = nodeMounts(c, v.Name)
 		case v.PersistentVolumeClaim != nil:
 			spec.ClaimUID, err = w.claim(ctx, p.Namespace, v.PersistentVolumeClaim.ClaimName)
 			spec.ReadOnly = v.PersistentVolumeClaim.ReadOnly

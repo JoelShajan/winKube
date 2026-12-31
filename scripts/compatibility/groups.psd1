@@ -24,6 +24,7 @@
     resize = @{ Ids = @(299,300,301) }
     lifecycle = @{ Ids = @(263,264,265,266,282,283,309) }
     admission = @{ Ids = @(11) }
+    hostIsolation = @{ Ids = @(294,347) }
     nodeNetwork = @{ Ids = @(155,210,219,229,234,235,247,252,293) }
     hostPortConflict = @{ Ids = @(366) }
     apiExtensions = @{ Ids = @(3,4,5,6,9,10,11,12,13,15,16,17,18,19,20,21,24,29,30,31,38) }
