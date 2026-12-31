@@ -37,17 +37,17 @@
     <div class="desktop">
     <section class="hero wrap" aria-labelledby="title">
       <div>
-        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.9.4">v0.9.4 <span>Release candidate</span> ↗</a>
+        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.9.20">v0.9.20 <span>Public preview</span> ↗</a>
         <h1 id="title">Kubernetes<br>on <em>Windows.</em></h1>
-        <p>Run the Kubernetes control plane as four Windows processes. Explore the API with kubectl, without WSL or a virtual machine.</p>
+        <p>Explore Kubernetes with kubectl on Windows. The control plane runs as four native processes without Docker, WSL or a virtual machine.</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64-setup.exe">
+          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.9.20/winKube-0.9.20-windows-x64-setup.exe">
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             Download installer
           </a>
           <a class="guide" href="#architecture">How it works <span aria-hidden="true">↓</span></a>
         </div>
-        <p class="meta">Windows 11 x64 <span>·</span> <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64.zip">Portable ZIP</a> <span>·</span> <a href="#requirements">Requirements</a></p>
+        <p class="meta">Windows 11 x64 <span>·</span> <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.20/winKube-0.9.20-windows-x64.zip">Portable ZIP</a> <span>·</span> <a href="#requirements">Requirements</a></p>
       </div>
         <div class="window" data-running="true" role="group" aria-label="Interactive demo. No commands run on your device.">
           <div class="titlebar">
@@ -145,7 +145,7 @@
       <dl class="needs">
         <div><dt>System</dt><dd>Windows 11 x64. Use PowerShell for the examples.</dd></div>
         <div><dt>Disk space</dt><dd>Allow 1 GiB for a fresh install. Keep extra space for lab data and container images.</dd></div>
-        <div><dt>Memory</dt><dd>The four control-plane processes used about 445–542 MiB in a <a href="https://github.com/JoelShajan/winKube/blob/main/docs/candidate.md#control-plane-exercise">local test</a>. Allow extra memory for Windows and your workloads.</dd></div>
+        <div><dt>Memory</dt><dd>The four control-plane processes used about 416–542 MiB in a <a href="https://github.com/JoelShajan/winKube/blob/main/docs/preview-review.md#control-plane-exercise">local test</a>. Allow extra memory for Windows and your workloads.</dd></div>
         <div><dt>Local TCP ports</dt><dd>The default lab uses <code>16443</code> for the API and <code>12379</code> and <code>12380</code> for etcd.</dd></div>
         <div><dt>Linux Pods</dt><dd>Use Docker Desktop in Linux container mode or a <a href="https://github.com/JoelShajan/winKube/blob/main/docs/external-cri.md">compatible CRI v1 runtime</a>.</dd></div>
       </dl>
@@ -153,8 +153,8 @@
     <section id="start" class="section wrap">
       <div>
         <h2>Get started</h2>
-        <p>The preview is unsigned. Verify the <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64-setup.exe">Windows installer</a> against <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/SHA256SUMS">SHA256SUMS</a>, then run it once.</p>
-        <p>Setup adds winKube and kubectl to your user PATH.</p>
+        <p>The preview is unsigned. Verify the <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.20/winKube-0.9.20-windows-x64-setup.exe">Windows installer</a> against <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.20/SHA256SUMS">SHA256SUMS</a>, then run it once.</p>
+        <p>Setup adds winKube and kubectl to your user PATH. <a href="https://github.com/JoelShajan/winKube/blob/main/docs/quick-start.md#upgrade-an-older-lab">Upgrade an existing lab ↗</a></p>
       </div>
       <div class="steps">
         <h3>Open a new PowerShell window</h3>
@@ -167,11 +167,13 @@
       <div>
         <h2>Explore your lab</h2>
         <p>Start with a web server. Then see how Kubernetes routes requests and replaces a Pod when it stops.</p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/candidate.md">Release tests and known limits ↗</a></p>
+        <p>A local v0.9.20 build passed 440 of 462 Kubernetes conformance cases with Docker Desktop.</p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/main/conformance.md">Test results and known limits ↗</a></p>
       </div>
       <ul class="guides">
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/workloads.md#deploy-an-application">Deploy your first application</a></li>
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/networking.md">Connect Pods through a Service</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/pods.md#container-lifecycle">Run a sidecar or debug a Pod</a></li>
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/external-cri.md">Connect a local CRI runtime</a></li>
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/metrics.md">Scale a Deployment under load</a></li>
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/troubleshooting.md">Troubleshoot a lab</a></li>
@@ -180,7 +182,7 @@
   </main>
   <footer class="wrap">
     <a class="brand" href="./index.html"><img src="mark.svg" width="27" height="27" alt="">winKube</a>
-    <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64-setup.exe">Offline installer</a>
+    <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.20/winKube-0.9.20-windows-x64-setup.exe">Offline installer</a>
     <a href="https://github.com/JoelShajan/winKube/tree/main/docs">Docs</a>
     <a href="https://github.com/JoelShajan/winKube/releases">Releases</a>
     <a href="https://github.com/JoelShajan/winKube/issues">Issues</a>

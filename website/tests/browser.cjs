@@ -44,6 +44,11 @@ async function check() {
     const zip = await page.locator('.meta a[href$=".zip"]').getAttribute('href');
     assert.equal(zip, url.replace('-setup.exe', '.zip'));
     assert.ok(guide.includes(`winKube-${version}-windows-x64.zip`));
+    const manifest = url.replace(/winKube-[^/]+-setup\.exe$/, 'SHA256SUMS');
+    assert.equal(await page.locator('a[href$="/SHA256SUMS"]').getAttribute('href'), manifest);
+    assert.ok(guide.includes(manifest));
+    assert.equal(await page.locator('a[href$="/conformance.md"]').getAttribute('href'),
+      'https://github.com/JoelShajan/winKube/blob/main/conformance.md');
     const requirements = page.locator('#requirements');
     assert.equal(await page.locator('.meta a[href="#requirements"]').count(), 1);
     assert.equal(await requirements.getByRole('heading', { name: 'Requirements' }).count(), 1);

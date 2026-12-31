@@ -1,10 +1,12 @@
 # winKube
 
-winKube runs the Kubernetes control plane directly on Windows 11 x64. Use the standard `kubectl` client to deploy applications and see how Kubernetes responds when a Pod stops.
+winKube runs the Kubernetes control plane directly on Windows 11 x64. Use standard `kubectl` commands to deploy an application, scale it and watch Kubernetes replace a failed Pod.
 
 The API server, controller manager, scheduler and etcd run as Windows processes. You can use the control plane without Docker, WSL or a virtual machine.
 
-[Download v0.9.4](https://github.com/JoelShajan/winKube/releases/tag/v0.9.4) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.9.20](https://github.com/JoelShajan/winKube/releases/tag/v0.9.20) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Conformance](conformance.md) · [Apache License 2.0](LICENSE)
+
+**Public preview for learning and local development.** Run trusted workloads on a single PC. See the [release notes](https://github.com/JoelShajan/winKube/releases/tag/v0.9.20) for changes since v0.9.4.
 
 ## Requirements
 
@@ -17,9 +19,9 @@ See [setup and resource notes](docs/quick-start.md#requirements) for disk usage,
 
 ## Install
 
-Download the [offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64-setup.exe) or extract [`winKube-0.9.4-windows-x64.zip`](https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64.zip). Compare the file hash with [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.4/SHA256SUMS). The [release candidate](docs/candidate.md) is unsigned. Use trusted images and test data in a single-user lab.
+Download the [offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.20/winKube-0.9.20-windows-x64-setup.exe) or extract [`winKube-0.9.20-windows-x64.zip`](https://github.com/JoelShajan/winKube/releases/download/v0.9.20/winKube-0.9.20-windows-x64.zip). Compare the file hash with [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.20/SHA256SUMS). The preview is unsigned.
 
-For an upgrade, [stop the previous workers and control plane](docs/quick-start.md#upgrade-an-older-lab) first. Keep `winkube-netd` with the other files when you extract the ZIP.
+Before upgrading, [review Pending Pods and stop the old workers and clusters](docs/quick-start.md#upgrade-an-older-lab). Keep `winkube-netd` with the other files when you extract the ZIP.
 
 ## Start the control plane
 
@@ -107,6 +109,6 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 
 This release includes Kubernetes and kubectl v1.37.4 with etcd v3.7.0. Local nodes share one PC. Worker enrollment is experimental. Separate Windows hosts remain unverified. Docker Desktop runs Linux containers in its Linux environment. The [external CRI provider](docs/external-cri.md#supported-features) supports one worker and has a smaller feature set.
 
-See [Kubernetes conformance results](conformance.md) for the v0.9.19 development build. The [v0.9.4 compatibility report](docs/compatibility.md) covers the linked download.
+The v0.9.20 build passed 440 of 462 upstream Kubernetes conformance cases in one run on Windows with Docker Desktop. The [test report](conformance.md) covers the 22 failures and the separate OpenAPI retry. winKube has no Kubernetes conformance certification.
 
-See [troubleshooting](docs/troubleshooting.md) for common problems. Read the [security policy](SECURITY.md) before reporting a vulnerability.
+See [troubleshooting](docs/troubleshooting.md) for common problems. Read the [security policy](SECURITY.md) before reporting a vulnerability. See [Contributing](CONTRIBUTING.md) to build winKube from source.

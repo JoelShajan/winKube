@@ -6,8 +6,8 @@ Use Windows 11 x64. The release includes kubectl and the control-plane binaries.
 
 | Resource | What to plan for |
 |---|---|
-| Storage | Allow 1 GiB free for a fresh install. The v0.9.4 ZIP expands to about 445 MiB. Setup also needs temporary space. An upgrade keeps one previous installation for rollback. Allow extra space for the cluster database, logs, images and volumes. |
-| Memory | The four native control-plane processes used about 445 MiB at baseline and 542 MiB at the highest sample in the [v0.9.4 exercise](candidate.md#control-plane-exercise). These measurements exclude Windows and the workload runtime. A minimum RAM configuration has not been established. |
+| Storage | Allow 1 GiB free for a fresh install. The v0.9.20 ZIP expands to about 487 MiB. Setup also needs temporary space. An upgrade keeps one previous installation for rollback. Allow extra space for the cluster database, logs, images and volumes. |
+| Memory | The four native control-plane processes used about 416 MiB at baseline and 542 MiB at the highest sample in the [v0.9.20 exercise](preview-review.md#control-plane-exercise). These measurements exclude Windows and the workload runtime. A minimum RAM configuration has not been established. |
 | Local ports | The default API uses TCP `16443`. The etcd client and peer listeners use TCP `12379` and `12380`. These listeners use loopback. If a port is busy, [create a separate lab](#use-a-separate-lab) with an available port range. |
 
 ### To run Linux Pods
@@ -18,7 +18,7 @@ If you already have a [compatible CRI v1 runtime](external-cri.md), use its loca
 
 ## Install
 
-1. Download the Windows x64 installer and `SHA256SUMS` from [Releases](https://github.com/JoelShajan/winKube/releases).
+1. Download the Windows x64 installer and `SHA256SUMS` from the [v0.9.20 public preview](https://github.com/JoelShajan/winKube/releases/tag/v0.9.20).
 2. Compare the installer SHA-256 value with the matching entry in `SHA256SUMS`. Use `Get-FileHash` in PowerShell.
 3. Run the installer under your Windows account.
 4. Open a new PowerShell window.
@@ -29,7 +29,7 @@ For a portable installation, extract the ZIP. Keep all executables and the exten
 ## Upgrade an older lab
 
 1. Check the active lab with `winkube list`. The examples below use the default lab.
-2. While the old lab is running, review its workloads with `winkube --cluster default kubectl get pods -A`. The new worker can run images that older versions rejected.
+2. While the old lab is running, review its workloads with `winkube --cluster default kubectl get pods -A`. The new worker can run Pods that older versions rejected. Review ServiceAccount permissions. The Docker worker mounts a [bound token](identity.md) by default.
 3. Check `winkube --cluster default kubectl get networkpolicy -A`. The Docker worker enforces [NetworkPolicy](network-policy.md).
 4. Stop any enrolled workers before the control plane. Use the previous build to finish cleanup. Older workers do not record the endpoint needed for offline cleanup.
 5. Stop the old lab with `winkube --cluster default down`. Stop any other running labs before installing the new version.
