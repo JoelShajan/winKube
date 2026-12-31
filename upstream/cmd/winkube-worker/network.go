@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	dedup "slices"
@@ -37,7 +38,7 @@ type networking struct {
 
 // Build the next plan only after reading both Services and EndpointSlices.
 // A failed list must not look like the removal of every endpoint.
-func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods map[string]*v1.Pod, attachments map[string]network.Attachment) error {
+func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods map[string]*v1.Pod, attachments map[string]network.Attachment, hosts map[string]*v1.Pod) error {
 	if w.network == nil {
 		return nil
 	}
@@ -49,30 +50,11 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	if err != nil {
 		return fmt.Errorf("list EndpointSlices: %w", err)
 	}
-	// Only controller-managed endpoints on approved peers can extend the
-	// forwarding table. Keep remote identities out of cleanup and local policy.
-	destinations, participants := owned, owned
 	if w.verified != nil {
 		slices.Items = currentSlices(svcs.Items, slices.Items)
-		destinations, participants = w.verified.endpoints(owned, w.network.podRange, slices.Items)
-		// Shared node IPs cannot prove ownership of a peer Pod.
-		reserved := map[string]bool{}
-		for _, ip := range w.network.nodes {
-			reserved[ip] = true
-		}
-		for uid, ip := range participants {
-			if reserved[ip] {
-				delete(participants, uid)
-				delete(destinations, uid)
-			}
-		}
 	}
 	resolveLocalEndpoints(svcs.Items, slices.Items, owned, pods, attachments)
-	plan := w.network.plan(svcs.Items, slices.Items, destinations)
-	plan.Attachments = attachments
-	w.network.revision++
-	plan.Revision = w.network.revision
-	plan.Addresses = owned
+	var policies map[string]network.Policy
 	if w.network.policies != nil && w.binding.Policy {
 		rules, err := w.network.policies.List(ctx, meta.ListOptions{})
 		if err != nil {
@@ -87,8 +69,27 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 			for _, ns := range spaces.Items {
 				inventory.namespaces[ns.Name] = ns.Labels
 			}
-			plan.Policies = inventory.compile(rules.Items)
-			plan.FilterServices(participants)
+			policies = inventory.compile(rules.Items)
+		}
+	}
+	w.network.isolatedHosts = map[string]bool{}
+	for uid, policy := range policies {
+		if pod := pods[uid]; pod != nil && pod.Spec.HostNetwork && policy.Isolated() {
+			w.network.isolatedHosts[uid] = true
+			delete(hosts, uid)
+		}
+	}
+	destinations, participants, nodes := w.serviceInventory(owned, attachments, hosts, slices.Items)
+	plan := w.network.plan(svcs.Items, slices.Items, destinations, hosts)
+	plan.Attachments = attachments
+	w.network.revision++
+	plan.Revision = w.network.revision
+	plan.Addresses = owned
+	plan.Policies = policies
+	plan.FilterServices(participants)
+	for _, svc := range svcs.Items {
+		if svc.Spec.InternalTrafficPolicy != nil && *svc.Spec.InternalTrafficPolicy == v1.ServiceInternalTrafficPolicyLocal {
+			plan.RestrictClusterIP(svc.Spec.ClusterIP, nodes)
 		}
 	}
 	for uid, addr := range owned {
@@ -101,12 +102,6 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	if stager, ok := w.binding.Plane.(network.ServiceStager); ok {
 		stager.StageServices(plan.Services)
 	}
-	w.network.isolatedHosts = map[string]bool{}
-	for uid, policy := range plan.Policies {
-		if pod := pods[uid]; pod != nil && pod.Spec.HostNetwork && policy.Isolated() {
-			w.network.isolatedHosts[uid] = true
-		}
-	}
 	plan.NodeListeners = w.network.nodeListeners(plan, pods)
 	if err := w.binding.Plane.ApplyNetwork(ctx, plan); err != nil {
 		return err
@@ -116,6 +111,58 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	w.network.publishRoutes(newClusterRoutes(plan, svcs.Items))
 	w.network.services.Store(svcs)
 	return nil
+}
+
+// Resolve each address from one inventory snapshot. Only the Service planner
+// receives shared node addresses. Pod proxies continue to use private IPs.
+func (w *worker) serviceInventory(owned map[string]string, attachments map[string]network.Attachment, hosts map[string]*v1.Pod, slices []discovery.EndpointSlice) (map[string]string, map[string]string, map[string]string) {
+	// Only controller-managed endpoints on approved peers can extend the
+	// forwarding table. Keep remote identities out of cleanup and local policy.
+	destinations, participants := owned, owned
+	nodes := make(map[string]string)
+	for uid, addr := range owned {
+		if a, ok := attachments[uid]; ok && addr != "" {
+			nodes[addr] = a.Node
+		}
+	}
+	if w.verified != nil {
+		local := owned
+		if len(hosts) > 0 {
+			local = make(map[string]string, len(owned)+len(hosts))
+			maps.Copy(local, owned)
+			for uid, p := range hosts {
+				local[uid] = w.network.nodes[p.Spec.NodeName]
+			}
+		}
+		var peerNodes map[string]string
+		destinations, participants, peerNodes = w.verified.endpoints(local, w.network.podRange, slices)
+		maps.Copy(nodes, peerNodes)
+		// Shared node IPs cannot prove ownership of a peer Pod.
+		reserved := map[string]bool{}
+		for _, ip := range w.network.nodes {
+			reserved[ip] = true
+		}
+		for uid, ip := range participants {
+			if reserved[ip] {
+				delete(nodes, ip)
+				delete(participants, uid)
+				delete(destinations, uid)
+			}
+		}
+	}
+	// Shared addresses are eligible only for validated Service ports.
+	// Never put them in the Pod address map used by proxies and filters.
+	if len(hosts) > 0 {
+		all := make(map[string]string, len(participants)+len(hosts))
+		maps.Copy(all, participants)
+		participants = all
+		for uid, p := range hosts {
+			ip := w.network.nodes[p.Spec.NodeName]
+			participants[uid] = ip
+			nodes[ip] = p.Spec.NodeName
+		}
+	}
+	return destinations, participants, nodes
 }
 
 // Service and EndpointSlice lists can straddle deletion and name reuse.
@@ -171,7 +218,7 @@ func addLocation(records map[string]network.Record, key, host string, port int32
 
 // Only route to live instances owned by this lab. User-supplied slices
 // cannot redirect traffic to the host or to another cluster.
-func (n *networking) plan(services []v1.Service, slices []discovery.EndpointSlice, owned map[string]string) network.Plan {
+func (n *networking) plan(services []v1.Service, slices []discovery.EndpointSlice, owned map[string]string, hosts map[string]*v1.Pod) network.Plan {
 	p := network.Plan{Records: map[string]network.Record{}, Services: map[string][]network.Listener{}}
 	grouped := map[string][]*discovery.EndpointSlice{}
 	for i := range slices {
@@ -227,7 +274,11 @@ func (n *networking) plan(services []v1.Service, slices []discovery.EndpointSlic
 					continue
 				}
 				for _, addr := range ep.Addresses {
-					if addr == "" || owned[string(ep.TargetRef.UID)] != addr {
+					hostPod := hosts[string(ep.TargetRef.UID)]
+					if addr == "" || (hostPod == nil && owned[string(ep.TargetRef.UID)] != addr) {
+						continue
+					}
+					if hostPod != nil && !n.matchesNodeEndpoint(&svc, slice, &ep, hostPod, addr) {
 						continue
 					}
 					host := strings.ReplaceAll(addr, ".", "-") + "." + name
@@ -245,6 +296,9 @@ func (n *networking) plan(services []v1.Service, slices []discovery.EndpointSlic
 						proto := ptr.Deref(port.Protocol, v1.ProtocolTCP)
 						for _, sp := range svc.Spec.Ports {
 							if sp.Name != ptr.Deref(port.Name, "") || proto != sp.Protocol {
+								continue
+							}
+							if hostPod != nil && !matchesTargetPort(hostPod, &sp, *port.Port) {
 								continue
 							}
 							if headless {

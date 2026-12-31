@@ -418,3 +418,15 @@ Upstream kernel discovery runs on Linux. The Windows worker uses the [kubelet al
 Use the pinned Kubernetes [Baseline SELinux check](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/pod-security-admission/policy/check_seLinuxOptions.go) and [container override rules](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/securitycontext/util.go). Keep process labeling independent of private volume relabeling. A runtime can support one without access to a shared mount store.
 
 [CRI v1](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/cri-api/pkg/apis/runtime/v1/api.proto) carries labels and permits optional runtime conditions. It has no standard enforcement condition. Require the [winKube condition](docs/runtime.md#selinux-enforcement) from a trusted external runtime. Reject missing, duplicate or false reports. Only the runtime can enforce policy at execution time. Never infer enforcement from a runtime name or from the presence of a Linux kernel.
+
+## 068 · Keep Service selection separate from Pod address ownership
+
+Apply [internal traffic policy](https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/) to ClusterIP requests after NetworkPolicy filtering. Derive client and destination nodes from the runtime inventory. Preserve NodePort routing when the Service requests local ClusterIP endpoints.
+
+A node address can belong to multiple host-networked Pods. Require a live member and the current Service controller reference. Verify the selector and resolve the target port with [Kubernetes FindPort](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/endpointslice/utils.go). Keep manual endpoint inference and direct Pod proxy access limited to private addresses.
+
+## 069 · Overlap initialization while preserving readiness checks
+
+Prepare the runtime and local network while the API starts. Keep the egress socket reserved until the supervisor verifies API readiness and grants. Close the worker startup pipe without a grant on failure. The worker must finish its first reconciliation before the launcher reports readiness.
+
+Docker can assign independent sandbox addresses concurrently. Use the Go scheduler budget for the [Kubernetes keyed locks](https://pkg.go.dev/k8s.io/utils/keymutex) so simultaneous sandbox creation scales with available execution capacity. Inventory reads, fixed address allocation and removal require exclusive access. Hold a shared policy lock for unfiltered starts and an exclusive lock when filters can change.

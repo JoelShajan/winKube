@@ -15,7 +15,7 @@ import (
 )
 
 func waitingStatus(c v1.Container, reason, message string) v1.ContainerStatus {
-	return v1.ContainerStatus{Name: c.Name, Image: c.Image, State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: reason, Message: message}}}
+	return v1.ContainerStatus{Name: c.Name, Image: c.Image, Started: new(bool), State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: reason, Message: message}}}
 }
 
 func outcome(statuses []v1.ContainerStatus) (v1.PodPhase, bool) {

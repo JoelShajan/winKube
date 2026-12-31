@@ -7,7 +7,27 @@ import (
 	v1 "k8s.io/api/core/v1"
 	discovery "k8s.io/api/discovery/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/endpointslice"
 )
+
+// A shared node address cannot prove which Pod owns a port. Accept only
+// a live local Pod selected by this Service and a current controller slice.
+// A manual slice must never authorize a listener in the node namespace.
+func (n *networking) matchesNodeEndpoint(svc *v1.Service, slice *discovery.EndpointSlice, ep *discovery.Endpoint, pod *v1.Pod, addr string) bool {
+	ref := ep.TargetRef
+	owner := meta.GetControllerOfNoCopy(slice)
+	return pod.Spec.HostNetwork && pod.Spec.NodeName != "" && addr != "" && n.nodes[pod.Spec.NodeName] == addr &&
+		ep.NodeName != nil && *ep.NodeName == pod.Spec.NodeName && len(ep.Addresses) == 1 &&
+		ref != nil && ref.Kind == "Pod" && ref.UID != "" && ref.UID == pod.UID && ref.Namespace == pod.Namespace && ref.Name == pod.Name &&
+		owner != nil && owner.Kind == "Service" && matchesOwner(slice, svc) && slice.Labels[discovery.LabelManagedBy] == "endpointslice-controller.k8s.io" &&
+		svc.Namespace == pod.Namespace && len(svc.Spec.Selector) > 0 && labels.SelectorFromSet(svc.Spec.Selector).Matches(labels.Set(pod.Labels))
+}
+
+func matchesTargetPort(pod *v1.Pod, port *v1.ServicePort, target int32) bool {
+	resolved, err := endpointslice.FindPort(pod, port)
+	return err == nil && resolved == int(target)
+}
 
 // A selectorless Service can use EndpointSlices with only an address.
 // Resolve unambiguous local addresses in this snapshot before planning.

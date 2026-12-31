@@ -144,7 +144,7 @@ func (w *worker) finishPod(ctx context.Context, p *v1.Pod, s *podSlot, live memb
 			if i == nil {
 				if status.State.Running != nil {
 					status.State = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{Reason: "ContainerLost", ExitCode: 137, ContainerID: status.ContainerID}}
-					status.Ready, status.Started = false, nil
+					status.Ready, status.Started = false, new(bool)
 				}
 				continue
 			}

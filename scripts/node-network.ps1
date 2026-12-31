@@ -46,6 +46,7 @@ assert s.recv(200)==b'hello:$name'
     $response = Invoke-WebRequest -NoProxy -TimeoutSec 5 "http://${loop}:$port/"
     if ($response.Content -ne $name) { throw "Windows listener crossed node boundaries for $name" }
 }
+& "$PSScriptRoot/service-locality.ps1"
 New-PortPod conflict winkube-local
 Invoke-Kube wait pod/conflict '--for=jsonpath={.status.phase}=Failed' --timeout=30s
 $failed = Invoke-Kube get pod conflict -o json | ConvertFrom-Json

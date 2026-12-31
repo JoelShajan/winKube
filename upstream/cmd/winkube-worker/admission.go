@@ -106,7 +106,7 @@ func failedPod(p *v1.Pod, reason, message string) *v1.Pod {
 	for _, group := range [][]v1.ContainerStatus{s.InitContainerStatuses, s.ContainerStatuses, s.EphemeralContainerStatuses} {
 		for i := range group {
 			c := &group[i]
-			c.Ready, c.Started = false, nil
+			c.Ready, c.Started = false, new(bool)
 			if c.State.Terminated == nil {
 				c.ContainerID = ""
 				c.State = v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: reason, Message: message}}

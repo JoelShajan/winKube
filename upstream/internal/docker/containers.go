@@ -27,6 +27,8 @@ func (d *dockerRuntime) filter() string {
 // ListContainers rebuilds ownership from lab labels. Members that share
 // a network namespace report the namespace holder's address.
 func (d *dockerRuntime) ListContainers(ctx context.Context, r *cri.ListContainersRequest) (*cri.ListContainersResponse, error) {
+	d.pauseGate.Lock()
+	defer d.pauseGate.Unlock()
 	d.pauseMu.Lock()
 	defer d.pauseMu.Unlock()
 	var rows []struct {
@@ -329,8 +331,8 @@ func (d *dockerRuntime) CreateContainer(ctx context.Context, r *cri.CreateContai
 		mounts = append(mounts, mount)
 	}
 	host["Mounts"] = mounts
-	d.guards.Lock()
-	defer d.guards.Unlock()
+	unlock := d.guards.lockStart()
+	defer unlock()
 	if d.bridge == nil {
 		return nil, errors.New("Pod network not initialized")
 	} else if sandbox.Annotations[contract.SharedSandbox] == "true" || d.guards.desired[uid].Isolated() || d.pauseID(uid) != "" {
@@ -406,8 +408,8 @@ func (d *dockerRuntime) StartContainer(ctx context.Context, r *cri.StartContaine
 }
 
 func (d *dockerRuntime) startOwned(ctx context.Context, id string) error {
-	d.guards.Lock()
-	defer d.guards.Unlock()
+	unlock := d.guards.lockStart()
+	defer unlock()
 	d.mu.Lock()
 	uid := d.owned[id]
 	d.mu.Unlock()

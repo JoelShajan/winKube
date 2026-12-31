@@ -425,7 +425,7 @@ func frontends(dns string, services map[string][]network.Listener) map[string][]
 	for ip, ports := range services {
 		for _, l := range ports {
 			if l.NodePort != 0 {
-				local := l
+				local := l.ForNodePort()
 				local.Port = l.NodePort
 				node = append(node, local)
 				l.NodePort = 0

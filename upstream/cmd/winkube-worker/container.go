@@ -22,7 +22,9 @@ func (w *worker) syncContainer(ctx context.Context, p *v1.Pod, c v1.Container, s
 	if s.last == nil {
 		s.last = prev.LastTerminationState.Terminated
 	}
-	status := v1.ContainerStatus{Name: c.Name, Image: c.Image, RestartCount: prev.RestartCount}
+	// As in kubelet's prober manager, a non-running member has an
+	// explicit false startup verdict, including while init is pending.
+	status := v1.ContainerStatus{Name: c.Name, Image: c.Image, RestartCount: prev.RestartCount, Started: new(bool)}
 	waiting := func(reason, message string) (v1.ContainerStatus, error) {
 		status.State.Waiting = &v1.ContainerStateWaiting{Reason: reason, Message: message}
 		status.LastTerminationState.Terminated = s.last

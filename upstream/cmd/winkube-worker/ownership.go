@@ -147,15 +147,22 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 	// Publish policy before launching new Pods. Do not start a workload
 	// on a partial policy snapshot.
 	owned, attachments := map[string]string{}, map[string]network.Attachment{}
+	hosts := map[string]*v1.Pod{}
 	for _, view := range views {
 		for uid, items := range view.live {
 			p := pods[uid]
 			// A shared node address cannot identify an individual Pod or authorize
 			// a Pod proxy request to another listener in that namespace.
-			if p == nil || p.Spec.HostNetwork || finished(p) || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
+			if p == nil || finished(p) || p.DeletionTimestamp != nil || view.boxes[uid].GetState() != cri.PodSandboxState_SANDBOX_READY {
 				continue
 			}
 			if i := networkMember(items); i != nil {
+				if p.Spec.HostNetwork {
+					if n := primary.network; n != nil && n.nodes[p.Spec.NodeName] != "" && n.nodes[p.Spec.NodeName] == i.Annotations[network.PodAddress] {
+						hosts[uid] = p
+					}
+					continue
+				}
 				owned[uid] = i.Annotations[network.PodAddress]
 				attachments[uid] = network.Attachment{Node: p.Spec.NodeName, Sandbox: i.PodSandboxId, Instance: i.Id}
 			}
@@ -175,6 +182,7 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 					for _, policy := range list.Items {
 						if policy.Namespace == p.Namespace && matches(&policy.Spec.PodSelector, p.Labels) {
 							views[i].unsupportedPolicy[uid] = true
+							delete(hosts, uid)
 							delete(owned, uid)
 							delete(attachments, uid)
 							break
@@ -185,7 +193,7 @@ func (g *workerGroup) reconcile(ctx context.Context) error {
 		}
 	}
 	if networkErr == nil {
-		networkErr = primary.syncNetwork(ctx, owned, pods, attachments)
+		networkErr = primary.syncNetwork(ctx, owned, pods, attachments, hosts)
 	}
 	if networkErr != nil && primary.network != nil {
 		primary.network.publishRoutes(nil)

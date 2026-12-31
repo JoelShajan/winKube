@@ -57,12 +57,12 @@ func TestServiceReplacement(t *testing.T) {
 			}
 			services := []v1.Service{svc}
 			filtered := currentSlices(services, []discovery.EndpointSlice{*sl})
-			plan := n.plan(services, []discovery.EndpointSlice{*sl}, owned)
+			plan := n.plan(services, []discovery.EndpointSlice{*sl}, owned, nil)
 			if (len(filtered) != 0) != tc.want || (len(plan.Services[svc.Spec.ClusterIP][0].Destinations) != 0) != tc.want {
 				t.Fatal("wrong generation in forwarding plan")
 			}
 			services[0].Spec.ClusterIP = v1.ClusterIPNone
-			if (len(n.plan(services, []discovery.EndpointSlice{*sl}, owned).Records["store.sales.svc.cluster.local."].Addresses) != 0) != tc.want {
+			if (len(n.plan(services, []discovery.EndpointSlice{*sl}, owned, nil).Records["store.sales.svc.cluster.local."].Addresses) != 0) != tc.want {
 				t.Fatal("wrong generation in headless DNS")
 			}
 		})
@@ -71,7 +71,7 @@ func TestServiceReplacement(t *testing.T) {
 
 func TestEndpointSelection(t *testing.T) {
 	n, s, sl, owned := testPlan()
-	build := func() network.Plan { return n.plan([]v1.Service{s}, []discovery.EndpointSlice{sl, sl}, owned) }
+	build := func() network.Plan { return n.plan([]v1.Service{s}, []discovery.EndpointSlice{sl, sl}, owned, nil) }
 	check := func(want ...string) {
 		t.Helper()
 		l := build().Services[s.Spec.ClusterIP][0]
@@ -107,7 +107,7 @@ func TestHeadlessAndSRV(t *testing.T) {
 	n, s, sl, owned := testPlan()
 	s.Spec.ClusterIP = v1.ClusterIPNone
 	sl.Endpoints[1].Hostname = ptr.To("shard")
-	p := n.plan([]v1.Service{s}, []discovery.EndpointSlice{sl}, owned)
+	p := n.plan([]v1.Service{s}, []discovery.EndpointSlice{sl}, owned, nil)
 	name := "store.sales.svc.cluster.local."
 	if len(p.Services) != 0 || len(p.Records[name].Addresses) != 2 || p.Records["shard."+name].Addresses[0] != owned["first"] {
 		t.Fatal(p)
@@ -117,7 +117,7 @@ func TestHeadlessAndSRV(t *testing.T) {
 	}
 	s.Spec.Type = v1.ServiceTypeExternalName
 	s.Spec.ExternalName = "demo.example"
-	if n.plan([]v1.Service{s}, nil, owned).Records[name].Alias != "demo.example." {
+	if n.plan([]v1.Service{s}, nil, owned, nil).Records[name].Alias != "demo.example." {
 		t.Fatal("CNAME")
 	}
 }
@@ -157,7 +157,7 @@ func TestSnapshotHandoff(t *testing.T) {
 	for uid := range owned {
 		pods[uid] = &v1.Pod{ObjectMeta: meta.ObjectMeta{Namespace: "sales"}}
 	}
-	if err := w.syncNetwork(context.Background(), owned, pods, nil); err != nil {
+	if err := w.syncNetwork(context.Background(), owned, pods, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	routes := backend.got.Services[service.Spec.ClusterIP]
@@ -165,14 +165,14 @@ func TestSnapshotHandoff(t *testing.T) {
 		t.Fatal(backend.got)
 	}
 	ready = false
-	if err := w.syncNetwork(context.Background(), nil, nil, nil); err == nil {
+	if err := w.syncNetwork(context.Background(), nil, nil, nil, nil); err == nil {
 		t.Fatal("discovery failure lost")
 	}
 	if len(backend.got.Services[service.Spec.ClusterIP][0].Destinations) != 2 {
 		t.Fatal("transient failure cleared the last good snapshot")
 	}
 	ready = true
-	if err := w.syncNetwork(context.Background(), nil, nil, nil); err != nil {
+	if err := w.syncNetwork(context.Background(), nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(backend.got.Services[service.Spec.ClusterIP][0].Destinations) != 0 {

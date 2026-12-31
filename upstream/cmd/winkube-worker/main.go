@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -198,11 +199,7 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 		return err
 	}
 	if peer == nil && !clean && !check && !features {
-		endpoint, err := url.Parse(api)
-		if err != nil {
-			return err
-		}
-		peers, err = enrollment.Serve(ctx, endpoint.Host)
+		peers, err = enrollment.Peers()
 		if err != nil {
 			return err
 		}
@@ -316,17 +313,6 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 	if err = w.connectNode(ctx, clientConfig); err != nil {
 		return err
 	}
-	if peer == nil && backend.Capabilities().PersistentVolumes {
-		storage, ok := backend.Extensions.(contract.PersistentStorage)
-		if !ok {
-			return errors.New("missing provider storage operations")
-		}
-		controller, err := newProvisioner(clientConfig, storage, count)
-		if err != nil {
-			return err
-		}
-		go controller.run(ctx)
-	}
 	policies, err := policyclient.NewForConfig(clientConfig)
 	if err != nil {
 		return err
@@ -375,6 +361,38 @@ func run(api, engine string, check, clean bool, settings workerSettings, budget 
 		w.network.nodes, err = provider.OpenNodes(initCtx, names)
 		if err != nil {
 			return fmt.Errorf("open node networks: %w", err)
+		}
+	}
+	// Preparing a bridge and node namespaces needs no API permissions.
+	// Do not expose the gateway or start controllers until the supervisor
+	// has verified readiness and installed the worker's access grants.
+	if peer == nil {
+		if settings.waitForAPI {
+			if err := awaitSupervisor(os.Stdin); err != nil {
+				return err
+			}
+		}
+		endpoint, err := url.Parse(api)
+		if err != nil {
+			return err
+		}
+		active, err := enrollment.Serve(ctx, endpoint.Host)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(active, peers) {
+			return errors.New("worker approvals changed during startup")
+		}
+		if backend.Capabilities().PersistentVolumes {
+			storage, ok := backend.Extensions.(contract.PersistentStorage)
+			if !ok {
+				return errors.New("missing provider storage operations")
+			}
+			controller, err := newProvisioner(clientConfig, storage, count)
+			if err != nil {
+				return err
+			}
+			go controller.run(ctx)
 		}
 	}
 	if len(peers) > 0 && w.network != nil {

@@ -61,6 +61,20 @@ Set `spec.hostname` and `spec.subdomain` to give a Pod a short name and a fully 
 
 Use a headless Service with `clusterIP: None` to discover individual backend addresses. Named ports have SRV records. ExternalName creates a CNAME. ClusterFirst Pods use the namespace search path. With `dnsPolicy: Default`, the Docker provider keeps the runtime resolver.
 
+## Keep ClusterIP traffic on the client node
+
+From v0.9.20, set [`internalTrafficPolicy: Local`](https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/) on a Service to restrict ClusterIP traffic to eligible backends on the client Pod's node. If the node has no eligible endpoint, the connection fails. The default `Cluster` policy can use backends on other nodes. This setting does not change NodePort selection.
+
+Apply this change to the example Service and check the node assignments.
+
+```powershell
+kubectl patch service web --type=merge -p '{"spec":{"internalTrafficPolicy":"Local"}}'
+kubectl get pods -o wide
+kubectl get endpointslices -l kubernetes.io/service-name=web -o wide
+```
+
+Restore the default behavior with `kubectl patch service web --type=merge -p '{"spec":{"internalTrafficPolicy":"Cluster"}}'`.
+
 ## Access a NodePort
 
 ```powershell
@@ -126,7 +140,7 @@ The Docker worker mounts the generated file read-only. Check it with `kubectl ex
 
 Use `hostNetwork: true` for a trusted Pod that needs the network namespace of its assigned local node. The Pod shares the node IP and loopback sockets. Use `dnsPolicy: ClusterFirstWithHostNet` for cluster DNS. The Windows host and the Docker engine keep separate network namespaces. See [network permissions](security.md#network-permissions).
 
-The local worker cannot apply a private NetworkPolicy to a shared node namespace. It rejects a selected host-network Pod. Use ordinary Pods for selector-based Service backends and the Pod API proxy. A shared node IP cannot identify a single workload.
+The local worker cannot apply a private NetworkPolicy to a shared node namespace. It rejects a selected host-network Pod. From v0.9.20, a Service can select a host-networked Pod on a local node. The controller-managed EndpointSlice must match the live Pod and Service port. Direct Pod API proxy access still requires a private Pod address.
 
 ## Remove the example
 

@@ -25,7 +25,7 @@ func TestRemoteEndpointRequiresFreshMatchingInventory(t *testing.T) {
 	local := map[string]string{"local": "10.128.1.142"}
 	check := func(want string) {
 		t.Helper()
-		result, _ := inv.endpoints(local, netip.MustParsePrefix("10.128.1.128/25"), []discovery.EndpointSlice{*slice.DeepCopy()})
+		result, _, _ := inv.endpoints(local, netip.MustParsePrefix("10.128.1.128/25"), []discovery.EndpointSlice{*slice.DeepCopy()})
 		if result[uid] != want || result["local"] != local["local"] || len(local) != 1 {
 			t.Fatal("wrong routing or local ownership", result, local)
 		}
@@ -83,11 +83,11 @@ func TestUnrelatedPolicyPreservesPeerServiceTraffic(t *testing.T) {
 	unmanaged := slice.DeepCopy()
 	unmanaged.Labels[discovery.LabelManagedBy] = "other"
 	slices := []discovery.EndpointSlice{slice, *unmanaged}
-	targets, participants := inv.endpoints(local, netip.MustParsePrefix("10.128.3.128/25"), slices)
-	if participants["client"] != clientIP || targets["client"] != "" || len(local) != 2 || len(slices[1].Endpoints[2].Addresses) != 0 {
+	targets, participants, nodeIPs := inv.endpoints(local, netip.MustParsePrefix("10.128.3.128/25"), slices)
+	if nodeIPs[clientIP] != "wk-east" || nodeIPs[peerIP] != "wk-east" || participants["client"] != clientIP || targets["client"] != "" || len(local) != 2 || len(slices[1].Endpoints[2].Addresses) != 0 {
 		t.Fatal("failed to separate relay, endpoint and runtime ownership")
 	}
-	plan := n.plan([]v1.Service{svc}, slices, targets)
+	plan := n.plan([]v1.Service{svc}, slices, targets, nil)
 	plan.Policies = map[string]network.Policy{"first": {Ingress: network.Direction{Isolated: true}}}
 	plan.FilterServices(participants)
 	got := plan.Services[svc.Spec.ClusterIP][0].BySource
