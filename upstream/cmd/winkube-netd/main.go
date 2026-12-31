@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"github.com/JoelShajan/winKube/internal/network"
 	relayconfig "github.com/JoelShajan/winKube/internal/relay"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -50,26 +51,26 @@ func main() {
 		return
 	}
 	var previous []byte
+	dnsStarted := false
+	sockets := map[listenerKey]io.Closer{}
 	for {
 		data, err := os.ReadFile("/routes.json")
 		if err == nil && !bytes.Equal(previous, data) {
 			cfg := new(relayconfig.Config)
 			if json.Unmarshal(data, cfg) == nil {
 				current.Store(cfg)
-				if previous == nil {
-					if cfg.DNS {
-						go dnsUDP()
-						go dnsTCP()
-					}
-					for i, l := range cfg.Listeners {
-						if l.Protocol == "udp" {
-							go serveUDP(i, l.Port)
-						} else {
-							go serveTCP(i, l.Port)
-						}
-					}
+				if !dnsStarted && cfg.DNS {
+					dnsStarted = true
+					go dnsUDP()
+					go dnsTCP()
 				}
-				previous = data
+				// A local process can temporarily hold a host port. Retry on
+				// the normal polling cycle without interrupting other sockets.
+				if syncListeners(sockets, cfg.Listeners) {
+					previous = data
+				} else {
+					previous = nil
+				}
 			}
 		} else if err != nil && !os.IsNotExist(err) {
 			log.Fatal(err)

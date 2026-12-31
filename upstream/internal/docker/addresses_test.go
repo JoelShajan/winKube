@@ -46,7 +46,7 @@ func TestCompactBridge(t *testing.T) {
 				t.Fatal("unusable address", ip)
 			}
 		}
-		o := Options{LocalSlots: auto + int64(len(extra))}
+		o := Options{LocalSlots: auto + int64(len(extra)) - 1}
 		if err := o.ReserveAddresses(tc.cidr, neighbor, "peer", 1); err != nil || len(o.fixedIPs) != len(extra) {
 			t.Fatal(o, err)
 		}
@@ -56,7 +56,7 @@ func TestCompactBridge(t *testing.T) {
 		}
 		o = Options{LocalSlots: 5 * 110}
 		if auto >= 511 {
-			if err := o.ReserveAddresses(tc.cidr, neighbor, "peer", 5); err != nil || int64(len(o.fixedIPs)) != o.LocalSlots-auto {
+			if err := o.ReserveAddresses(tc.cidr, neighbor, "peer", 5); err != nil || int64(len(o.fixedIPs)) != o.LocalSlots+5-auto {
 				t.Fatal(o, err)
 			}
 		}

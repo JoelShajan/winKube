@@ -68,6 +68,22 @@ func TestRelayExpiry(t *testing.T) {
 	}
 }
 
+func TestListenerReorderAndWithdrawal(t *testing.T) {
+	a := network.Listener{Bind: "127.0.0.1", Port: 8080, Protocol: "tcp", Destinations: []string{"local"}}
+	b := network.Listener{Bind: "10.0.0.2", Port: 8080, Protocol: "tcp", Destinations: []string{"node"}}
+	p := pool{key: keyOf(a)}
+	for _, list := range [][]network.Listener{{a, b}, {b, a}, {b}} {
+		current.Store(&relayconfig.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: list})
+		want := "local"
+		if len(list) == 1 {
+			want = ""
+		}
+		if got := p.choose("127.0.0.1:1234"); got != want {
+			t.Fatalf("socket routed to %q, want %q", got, want)
+		}
+	}
+}
+
 func TestSelection(t *testing.T) {
 	current.Store(&relayconfig.Config{RelayDeadline: time.Now().Add(time.Minute).Unix(), Listeners: []network.Listener{{Destinations: []string{"a", "b"}}}})
 	p := pool{}

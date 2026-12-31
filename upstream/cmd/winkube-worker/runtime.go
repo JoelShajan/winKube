@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/JoelShajan/winKube/internal/contract"
-	"github.com/JoelShajan/winKube/internal/network"
+
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	v1 "k8s.io/api/core/v1"
@@ -50,11 +50,12 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 	if w.network != nil {
 		dns = w.network.dns
 	}
-	if dns != "" && p.Spec.DNSPolicy != v1.DNSDefault {
-		sb.DnsConfig = &cri.DNSConfig{Servers: []string{dns}, Searches: []string{p.Namespace + ".svc." + network.Domain, "svc." + network.Domain, network.Domain}, Options: []string{"ndots:5"}}
+	sb.DnsConfig = podDNS(p, dns)
+	if w.hasNodeNetwork() {
+		sb.Annotations[contract.NodeLoopback] = w.id.address()
 	}
 	var podIP string
-	if needsPodIP(c) {
+	if needsPodIP(c) || len(p.Spec.HostAliases) > 0 {
 		id, err := box.ensure(ctx, client, sb)
 		if err != nil {
 			return &failure{reason: "CreatePodSandboxError", message: "provider could not prepare the sandbox"}
@@ -69,6 +70,9 @@ func (w *worker) start(ctx context.Context, box *sandboxRef, p *v1.Pod, c v1.Con
 		if errors.Is(err, errMount) {
 			return &failure{reason: "FailedMount", message: err.Error()}
 		}
+		return &failure{reason: "CreateContainerConfigError", message: err.Error()}
+	}
+	if err := addNetworkFiles(p, &c, plan, sb, podIP, w.features()); err != nil {
 		return &failure{reason: "CreateContainerConfigError", message: err.Error()}
 	}
 	cfg := plan.config

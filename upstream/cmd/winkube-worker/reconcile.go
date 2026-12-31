@@ -288,7 +288,10 @@ func (w *worker) reconcile(ctx context.Context, view *nodeView, claims claimTabl
 			features.LiveFiles = false
 		}
 		invalid := validate(p, features)
-		if view.unsupportedPolicy[uid] {
+		if invalid == nil {
+			invalid = w.validateNodePorts(p)
+		}
+		if view.unsupportedPolicy[uid] || (w.network != nil && w.network.isolatedHosts[uid]) {
 			invalid = capability(false, "NetworkPolicy")
 		}
 		if err := invalid; err != nil {

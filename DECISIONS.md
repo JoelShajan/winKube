@@ -384,3 +384,17 @@ Use [CRI v1](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k
 ## 061 · Treat advertised extended resources as scheduling counters
 
 Use the upstream [resource name rules](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/apis/core/v1/helper/helpers.go) and effective Pod request calculation. Preserve whole-unit counters on each Node during the capacity heartbeat. Check direct bindings against the same pool as scheduled Pods. Do not translate resource names into host device paths or runtime permissions.
+
+## 062 · Give each local node an address on the lab network
+
+Pods need to reach a [NodePort](https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport) on the address reported by Kubernetes. A loopback address inside a Pod refers to that Pod. Use the network provider's address for Node InternalIP and the Pod host IP fields. Keep the worker's Windows listener on loopback. Use the node hostname and a separate serving certificate for the API server's streaming connection.
+
+Docker reserves one address per local node in the existing lab pool. A non-root helper holds that namespace through Pod and listener changes. Use the existing relay permissions and resource settings. A host-network container joins the assigned logical node. Keep IPC private to the Pod. Withhold shared node addresses from Pod-specific proxy and policy grants.
+
+Use upstream scheduler port conflict rules for direct bindings. Register NodePorts on every local node and host ports on the assigned node. Windows publications use the existing node loopback addresses. A specific internal host IP stays inside the lab. Each relay matches the bind address and protocol as well as the port when its configuration changes.
+
+## 063 · Publish a reachable API endpoint and preserve Pod resolver settings
+
+In a Docker lab, use the upstream API server's endpoint reconciler. Advertise the DNS helper address already reserved by the bridge layout. That helper forwards the secure port to the loopback API server. Clients still authenticate the API server directly over TLS.
+
+Send resolver settings through CRI. Docker's embedded DNS can replace requested nameservers in `resolv.conf`. Use the existing read-only file projection mechanism when the Pod needs an explicit resolver file or [host aliases](https://kubernetes.io/docs/tasks/network/customize-hosts-file-for-pods/). These files stay within the Pod's storage lifecycle.

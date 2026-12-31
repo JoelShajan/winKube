@@ -62,6 +62,20 @@ pub fn generate(dir: &Path, endpoint: &str) -> Result<()> {
     generate_for(dir, endpoint, &service_range(port).0)
 }
 
+/// The private DNS helper also accepts TLS on the API server's secure port.
+/// Keep this address in sync with the bridge layout in internal/docker.
+pub(crate) fn api_relay(cidr: &str) -> Result<String> {
+    if cidr == "10.96.0.0/12" {
+        return Ok("10.111.255.2".into());
+    }
+    let network = cidr
+        .strip_suffix("/24")
+        .ok_or_else(|| anyhow::anyhow!("invalid Service range"))?;
+    let [a, b, c, _] = network.parse::<std::net::Ipv4Addr>()?.octets();
+    anyhow::ensure!(c % 2 == 0, "invalid Service range");
+    Ok(std::net::Ipv4Addr::new(a, b, c + 1, 2).to_string())
+}
+
 /// Retain the stored Service range when replacing an existing trust root.
 pub(crate) fn generate_for(dir: &Path, endpoint: &str, cidr: &str) -> Result<()> {
     let (network, bits) = cidr
@@ -97,6 +111,7 @@ pub(crate) fn generate_for(dir: &Path, endpoint: &str, cidr: &str) -> Result<()>
                 "127.0.0.1",
                 "localhost",
                 &service_ip,
+                &api_relay(cidr)?,
                 "kubernetes",
                 "kubernetes.default",
                 "kubernetes.default.svc",
@@ -283,6 +298,27 @@ pub fn worker_group(pki: &Path, count: u32) -> Result<()> {
         servers.push('\n');
         servers.push_str(&cert);
     }
+    // The stream identity is independent of the provider's current node IP.
+    // Older profiles have only a loopback serving certificate. Keep their
+    // client credentials and add the DNS identity in a separate directory.
+    for index in 1..=count {
+        let name = crate::nodes::name(index);
+        let dir = pki.join(format!("stream-{index}"));
+        if !dir.is_dir() {
+            let tmp = pki.join(format!("issuing-stream-{index}-{}", std::process::id()));
+            fs::create_dir(&tmp)?;
+            let ca = Authority::new(&tmp, "ca")?;
+            let ip = std::net::Ipv4Addr::from(0x7f00_0000 + index).to_string();
+            ca.issue(
+                "server",
+                subject(&name, &[&name, &ip])?,
+                &[Usage::ServerAuth],
+            )?;
+            fs::rename(tmp, &dir)?;
+        }
+        servers.push('\n');
+        servers.push_str(&fs::read_to_string(dir.join("ca.crt"))?);
+    }
     for peer in enrolled(pki)? {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let pem = String::from_utf8(STANDARD.decode(peer.authority)?)?;
@@ -377,6 +413,9 @@ mod network_tests {
         let (cidr, api) = service_range(16443);
         assert_eq!(cidr, "10.128.118.0/24");
         assert_eq!(api, "10.128.118.1");
+        assert_eq!(super::api_relay(&cidr).unwrap(), "10.128.119.2");
+        assert_eq!(super::api_relay("10.96.0.0/12").unwrap(), "10.111.255.2");
+        assert!(super::api_relay("10.128.119.0/24").is_err());
         assert_ne!(service_range(16444).0, cidr);
         assert_eq!(service_range(16383).0, "10.255.254.0/24");
     }

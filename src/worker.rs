@@ -53,6 +53,14 @@ impl Network {
         }
     }
 
+    /// Whether the network provides a private relay for the secure API port.
+    pub(crate) fn advertises_api(self) -> bool {
+        match self {
+            Self::Docker => true,
+            Self::Runtime => false,
+        }
+    }
+
     pub(crate) fn argument(self, engine: Backend) -> Result<String> {
         ensure!(
             self == Self::default_for(engine),
@@ -235,6 +243,17 @@ impl Lab {
         Ok(args)
     }
 
+    /// Resolve explicit and implicit bindings identically for startup and cleanup.
+    pub(crate) fn selected_network(&self, engine: Backend) -> Result<Network> {
+        let network = self
+            .profile
+            .worker
+            .network
+            .unwrap_or_else(|| Network::default_for(engine));
+        network.argument(engine)?;
+        Ok(network)
+    }
+
     /// Records the original endpoint before starting the worker. Cleanup must
     /// reach that endpoint even after the profile changes.
     pub fn save_runtime(&self, engine: Backend) -> Result<()> {
@@ -243,12 +262,7 @@ impl Lab {
             session.push('\n');
             session.push_str(&serde_json::to_string(&self.profile.cri)?);
         }
-        let network = self
-            .profile
-            .worker
-            .network
-            .unwrap_or_else(|| Network::default_for(engine));
-        network.argument(engine)?;
+        let network = self.selected_network(engine)?;
         session.push_str("\nnetwork=");
         session.push_str(network.name());
         let tmp = self.dir.join("worker.session.tmp");
@@ -349,7 +363,11 @@ mod tests {
             dir: dir.path().to_owned(),
             backend: None,
         };
+        assert!(lab.selected_network(Backend::Docker)?.advertises_api());
+        assert!(!lab.selected_network(Backend::Cri)?.advertises_api());
         lab.profile.worker.network = Some(Network::Docker);
+        assert!(lab.selected_network(Backend::Docker)?.advertises_api());
+        assert!(lab.selected_network(Backend::Cri).is_err());
         assert_eq!(
             lab.runtime_arguments(Backend::Docker)?,
             ["--network=docker"]

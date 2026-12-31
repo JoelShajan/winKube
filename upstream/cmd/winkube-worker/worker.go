@@ -58,7 +58,11 @@ func (w *worker) name() string {
 	}
 	return w.id.name()
 }
+func (w *worker) hasNodeNetwork() bool { return w.network != nil && w.network.nodes[w.name()] != "" }
 func (w *worker) address() string {
+	if w.hasNodeNetwork() {
+		return w.network.nodes[w.name()]
+	}
 	if w.peer != nil {
 		return w.peer.Address
 	}
@@ -140,6 +144,9 @@ func (w *worker) publish(ctx context.Context, capacity, allocatable v1.ResourceL
 	n.Status.Allocatable = allocatable
 	n.Status.Conditions = []v1.NodeCondition{ready}
 	n.Status.Addresses = []v1.NodeAddress{{Type: v1.NodeInternalIP, Address: w.address()}}
+	if w.hasNodeNetwork() {
+		n.Status.Addresses = append(n.Status.Addresses, v1.NodeAddress{Type: v1.NodeHostName, Address: w.name()})
+	}
 	n.Status.DaemonEndpoints.KubeletEndpoint.Port = w.port
 	n.Status.NodeInfo.ContainerRuntimeVersion = w.engine + "://cri-v1"
 	n.Status.NodeInfo.OperatingSystem = "linux"

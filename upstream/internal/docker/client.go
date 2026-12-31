@@ -38,6 +38,7 @@ type Options struct {
 	PIDLimit              int
 	LocalSlots, PeerSlots int64
 	fixedIPs              []string
+	nodeSlots             int64
 	LogMiB, LogFiles      int
 }
 
@@ -229,6 +230,8 @@ func (d *dockerRuntime) Capabilities() contract.Features {
 	f.RuntimeDefaultSeccomp = d.runtimeDefault.Load()
 	f.ImageVolume = d.imageVolumes.Load()
 	if d.sharedOwner != "" {
+		f.HostPort = false
+		f.NodeNetwork = false
 		f.PersistentVolumes = false
 		f.MultiNode = false
 		f.ResourceMetrics = false
@@ -247,7 +250,7 @@ func CombinedFeatures() contract.Features {
 
 // Features describes the runtime, independent of daemon availability.
 func Features() contract.Features {
-	return contract.Features{PodDomain: true, IdentityFiles: true, ImageVolume: true, LiveFiles: true, SubPath: true, FileGroup: true, MemoryEmptyDir: true, TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, ContainerTTY: true, ContainerResize: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
+	return contract.Features{HostPort: true, NodeNetwork: true, ResolverFiles: true, CustomDNS: true, HostAliases: true, PodDomain: true, IdentityFiles: true, ImageVolume: true, LiveFiles: true, SubPath: true, FileGroup: true, MemoryEmptyDir: true, TerminationFile: true, RuntimeDefaultSeccomp: true, InteractiveExec: true, ResourceMetrics: true, MultiNode: true, NodeCapacity: true, ContainerTTY: true, ContainerResize: true, MultiContainer: true, InitContainers: true, PersistentVolumes: true, PodNetwork: true, Exec: true, Files: true, Volume: true, Resources: true, RegistryAuth: true, SecurityContext: true}
 }
 
 // Version reports the adapter's CRI contract and Docker API version.

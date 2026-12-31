@@ -101,6 +101,7 @@ func (b *bridgeProvider) Dial(ctx context.Context, id string, port int32) (net.C
 		uid := d.owned[id]
 		d.mu.Unlock()
 		image := i.Image
+		nodeMode := i.HostConfig.NetworkMode
 		if pause := d.pauseID(uid); pause != "" {
 			var box inspection
 			if err := d.call(ctx, "GET", "/containers/"+pause+"/json", nil, &box); err != nil {
@@ -111,7 +112,15 @@ func (b *bridgeProvider) Dial(ctx context.Context, id string, port int32) (net.C
 		if !d.declaredPort(ctx, i, image, port) {
 			return nil, fmt.Errorf("undeclared TCP port %d", port)
 		}
-		return d.bridgeDial(ctx, i.NetworkSettings.Networks[d.bridge.name].IPAddress, port)
+		ip := i.NetworkSettings.Networks[d.bridge.name].IPAddress
+		if i.Config.Labels[contract.NodeNetwork] == "true" {
+			node := d.bridge.nodes[i.Config.Labels[contract.Node]]
+			if node.id == "" || nodeMode != "container:"+node.id || i.Config.Labels[ownerKey] != d.owner || i.Config.Labels[pauseKey] != uid {
+				return nil, errors.New("node attachment changed")
+			}
+			ip = node.ip
+		}
+		return d.bridgeDial(ctx, ip, port)
 	}
 	return nil, errors.New("Pod network not initialized")
 }

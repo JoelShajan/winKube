@@ -29,8 +29,13 @@ func (g *workerGroup) startEgress(ctx context.Context, metricsPort int, fail cha
 	h.primary = g.nodes[0]
 	h.native = map[string]string{}
 	for _, w := range g.nodes {
-		addr := net.JoinHostPort(w.address(), strconv.Itoa(int(w.port)))
-		h.native[addr] = addr
+		port := strconv.Itoa(int(w.port))
+		target := net.JoinHostPort(w.id.address(), port)
+		if w.hasNodeNetwork() {
+			h.native[net.JoinHostPort(w.name(), port)] = target
+		} else {
+			h.native[target] = target
+		}
 	}
 	for _, p := range h.peers {
 		h.native[p.Endpoint()] = p.Endpoint()

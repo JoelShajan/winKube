@@ -63,6 +63,8 @@ Each [local node](nodes.md) has a distinct client key and serving key. The worke
 
 ## Network permissions
 
+Only use [node networking](networking.md#share-a-logical-node-network) with trusted workloads. Containers that use `hostNetwork` on the same logical node share port bindings and can reach each other's loopback listeners. The Docker provider joins the network of a lab-owned helper. It does not use Docker host mode or grant access to host PID or IPC namespaces. Host port publication on Windows is restricted to IPv4 loopback.
+
 The coordinator receives list access to NetworkPolicies and namespaces for selector evaluation. Each joined worker uses the narrower `winkube-peer-policy-reader` role to list NetworkPolicies. The bootstrap check migrates only recognized legacy bindings. The Docker adapter installs IPv4 filters inside a verified Pod network namespace. A temporary helper runs as root with only NET_ADMIN and a read-only filesystem. It receives no host bind mounts, credentials or Docker socket. Application containers drop NET_ADMIN and NET_RAW. They do not inherit the helper's privileges.
 
 Changes take time to reach each Pod and Service. A policy is not a substitute for application authentication or isolation between mutually untrusted users. The engine administrator can change runtime settings. See [policy limits](network-policy.md#scope).

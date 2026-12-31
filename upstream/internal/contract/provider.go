@@ -31,19 +31,27 @@ const PodDomain = "io.winkube.pod-domain"
 // SharedSandbox requests a namespace that survives individual member exits.
 const SharedSandbox = "io.winkube.shared-sandbox"
 
+// NodeLoopback identifies the local node's Windows publication address.
+const NodeLoopback = "io.winkube.node-loopback"
+
+// NodeNetwork requests a provider-owned logical node namespace. Never
+// substitute the physical machine's network for this namespace.
+const NodeNetwork = "io.winkube.node-network"
+
 // Features describes operations available to the worker. A zero value leaves
 // all optional operations disabled. Check support before starting a Pod.
 type Features struct {
-	ClusterEgress, PodDomain                                   bool
-	IdentityFiles                                              bool
-	LiveFiles, SubPath, FileGroup, MemoryEmptyDir, ImageVolume bool
-	TerminationFile                                            bool
-	RuntimeDefaultSeccomp                                      bool
-	InteractiveExec, CRILogFiles                               bool
-	NetworkPolicy                                              bool
-	ResourceMetrics                                            bool
-	MultiNode                                                  bool
-	NodeCapacity                                               bool
+	HostPort, NodeNetwork, ResolverFiles, HostAliases, CustomDNS bool
+	ClusterEgress, PodDomain                                     bool
+	IdentityFiles                                                bool
+	LiveFiles, SubPath, FileGroup, MemoryEmptyDir, ImageVolume   bool
+	TerminationFile                                              bool
+	RuntimeDefaultSeccomp                                        bool
+	InteractiveExec, CRILogFiles                                 bool
+	NetworkPolicy                                                bool
+	ResourceMetrics                                              bool
+	MultiNode                                                    bool
+	NodeCapacity                                                 bool
 	// ContainerTTY covers CRI terminal creation and the corresponding log format.
 	ContainerTTY bool
 	// ContainerResize enables the CRI update path. Each runtime must confirm the applied settings.

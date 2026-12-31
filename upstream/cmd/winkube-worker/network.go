@@ -22,15 +22,17 @@ import (
 )
 
 type networking struct {
-	egress    atomic.Pointer[clusterRoutes]
-	services  atomic.Pointer[v1.ServiceList]
-	policies  policyclient.NetworkPolicyInterface
-	revision  uint64
-	discovery discoveryclient.DiscoveryV1Interface
-	dns       string
-	apiPort   int
-	cidr      netip.Prefix
-	podRange  netip.Prefix
+	nodes         map[string]string
+	isolatedHosts map[string]bool
+	egress        atomic.Pointer[clusterRoutes]
+	services      atomic.Pointer[v1.ServiceList]
+	policies      policyclient.NetworkPolicyInterface
+	revision      uint64
+	discovery     discoveryclient.DiscoveryV1Interface
+	dns           string
+	apiPort       int
+	cidr          netip.Prefix
+	podRange      netip.Prefix
 }
 
 // Build the next plan only after reading both Services and EndpointSlices.
@@ -53,6 +55,17 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	if w.verified != nil {
 		slices.Items = currentSlices(svcs.Items, slices.Items)
 		destinations, participants = w.verified.endpoints(owned, w.network.podRange, slices.Items)
+		// Shared node IPs cannot prove ownership of a peer Pod.
+		reserved := map[string]bool{}
+		for _, ip := range w.network.nodes {
+			reserved[ip] = true
+		}
+		for uid, ip := range participants {
+			if reserved[ip] {
+				delete(participants, uid)
+				delete(destinations, uid)
+			}
+		}
 	}
 	resolveLocalEndpoints(svcs.Items, slices.Items, owned, pods, attachments)
 	plan := w.network.plan(svcs.Items, slices.Items, destinations)
@@ -88,6 +101,13 @@ func (w *worker) syncNetwork(ctx context.Context, owned map[string]string, pods 
 	if stager, ok := w.binding.Plane.(network.ServiceStager); ok {
 		stager.StageServices(plan.Services)
 	}
+	w.network.isolatedHosts = map[string]bool{}
+	for uid, policy := range plan.Policies {
+		if pod := pods[uid]; pod != nil && pod.Spec.HostNetwork && policy.Isolated() {
+			w.network.isolatedHosts[uid] = true
+		}
+	}
+	plan.NodeListeners = w.network.nodeListeners(plan, pods)
 	if err := w.binding.Plane.ApplyNetwork(ctx, plan); err != nil {
 		return err
 	}

@@ -90,6 +90,21 @@ impl Supervisor {
                 "10.96.0.0/12".to_string()
             };
             arguments.push(format!("--service-cluster-ip-range={}", cidr.trim()));
+            let network = self
+                .lab
+                .backend
+                .map(|engine| self.lab.selected_network(engine))
+                .transpose()?;
+            if network.is_some_and(|provider| provider.advertises_api()) {
+                // Keep the actual Windows socket on loopback. The standard
+                // reconciler advertises the reachable in-cluster TLS relay.
+                let relay = crate::credentials::api_relay(cidr.trim())?;
+                arguments.retain(|a| {
+                    !a.starts_with("--advertise-address=")
+                        && !a.starts_with("--endpoint-reconciler-type=")
+                });
+                arguments.push(format!("--advertise-address={relay}"));
+            }
         }
         if let Some(backend) = self.lab.backend {
             if name == SERVER.name {
@@ -119,7 +134,7 @@ impl Supervisor {
                         "--kubelet-certificate-authority=pki/node-servers.crt",
                         "--kubelet-client-certificate=pki/worker/proxy.crt",
                         "--kubelet-client-key=pki/worker/proxy.key",
-                        "--kubelet-preferred-address-types=InternalIP",
+                        "--kubelet-preferred-address-types=Hostname,InternalIP",
                     ]
                     .map(String::from),
                 );

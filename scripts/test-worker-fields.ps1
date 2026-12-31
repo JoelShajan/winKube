@@ -94,7 +94,9 @@ try {
     Test-Isolation restricted
     $p=Invoke-Kube get pod restricted -o json | ConvertFrom-Json
     $values=Get-Fields restricted
-    $expected=@{ADDRESS=$p.status.podIP;ALL_IPS=$p.status.podIP;HOST_IP='127.0.0.2';HOST_IPS='127.0.0.2'
+    $nodeIP=Invoke-Kube get node winkube-local-2 -o 'jsonpath={.status.addresses[?(@.type=="InternalIP")].address}'
+    if (!$nodeIP -or $nodeIP -like '127.*' -or $nodeIP -ne $p.status.hostIP) {throw 'Wrong node network address'}
+    $expected=@{ADDRESS=$p.status.podIP;ALL_IPS=$p.status.podIP;HOST_IP=$nodeIP;HOST_IPS=$nodeIP
         MY_NAME='restricted';POD_UID=$p.metadata.uid;LABEL='abc';NOTE='literal-$(MY_NAME)';MISSING=''
         CPU='125';MEMORY='64';EXPANDED="restricted@$($p.status.podIP)";FIXTURE_SERVICE_HOST=$vip;FIXTURE_SERVICE_PORT='8080'}
     foreach ($name in $expected.Keys) {
