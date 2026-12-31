@@ -109,6 +109,6 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 
 This release includes Kubernetes and kubectl v1.37.4 with etcd v3.7.0. Local nodes share one PC. Worker enrollment is experimental. Separate Windows hosts remain unverified. Docker Desktop runs Linux containers in its Linux environment. The [external CRI provider](docs/external-cri.md#supported-features) supports one worker and has a smaller feature set.
 
-The v0.9.20 build passed 440 of 462 upstream Kubernetes conformance cases in one run on Windows with Docker Desktop. The [test report](conformance.md) covers the 22 failures and the separate OpenAPI retry. winKube has no Kubernetes conformance certification.
+On Windows with Docker Desktop, v0.9.20 passed 441 of 462 upstream Kubernetes conformance cases across the [full run and retest](conformance.md). The full run passed 440 cases. The OpenAPI case passed on retest. winKube has no Kubernetes conformance certification.
 
 See [troubleshooting](docs/troubleshooting.md) for common problems. Read the [security policy](SECURITY.md) before reporting a vulnerability. See [Contributing](CONTRIBUTING.md) to build winKube from source.

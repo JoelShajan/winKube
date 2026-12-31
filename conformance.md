@@ -2,11 +2,11 @@
 
 **winKube v0.9.20 · Kubernetes v1.37.4 · 31 December 2026**
 
-**440 of 462 cases passed (95.24%).** The full run recorded 22 failures and no skipped conformance cases. One OpenAPI case passed on a separate retry. The totals below retain the original result.
+**441 of 462 cases passed across the full run and one retest (95.45%).** The full run passed 440 cases (95.24%), failed 22 and skipped none. The OpenAPI case passed on a fresh cluster with the same build. The other 21 cases remain unresolved.
 
 The test used a local Windows x64 build of [commit 4c37b5f](https://github.com/JoelShajan/winKube/commit/4c37b5f1b2b18b608438541b7a67fb281d7b4b09). The [release commit](https://github.com/JoelShajan/winKube/commit/a8a669f2ef34ab67d6ef00a864e669d2969cba8d) has the same source tree. winKube has no Kubernetes conformance certification.
 
-## Results by test group
+## Full run by test group
 
 | Upstream group | Passed | Failed | Total |
 |---|---:|---:|---:|
@@ -22,9 +22,9 @@ The test used a local Windows x64 build of [commit 4c37b5f](https://github.com/J
 | sig-storage | 72 | 19 | 91 |
 | **Total** | **440** | **22** | **462** |
 
-## Failed cases
+## Cases that failed in the full run
 
-### OpenAPI discovery
+### OpenAPI discovery · Passed on retest
 
 The [multiple-version CRD test](https://github.com/kubernetes/kubernetes/blob/v1.37.4/test/e2e/apimachinery/crd_publish_openapi.go#L316-L328) verified that both versions appeared in the OpenAPI schema. During cleanup, the Linux test client timed out while opening a TCP connection to read `/openapi/v2`. The case passed on a fresh cluster. The cause of the timeout remains unknown.
 
