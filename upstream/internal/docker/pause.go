@@ -24,15 +24,26 @@ func (d *dockerRuntime) networkSettings(sandbox *cri.PodSandboxConfig, host map[
 	}
 }
 
-// Serialize first creation across concurrent container starts. Discovery
-// uses the same lock so it cannot adopt a partially initialized sandbox.
+// A fixed address is reserved only after Docker starts its holder. Keep
+// these allocations exclusive. Docker assigns automatic IPs atomically.
+// Acquire the keyed lock first so queued requests do not delay inventory.
 func (d *dockerRuntime) ensurePause(ctx context.Context, uid string, cfg *cri.PodSandboxConfig, required bool) error {
-	d.pauseMu.Lock()
-	defer d.pauseMu.Unlock()
+	if d.pauseKeys == nil || len(d.options.fixedIPs) != 0 {
+		d.pauseGate.Lock()
+		defer d.pauseGate.Unlock()
+	} else {
+		d.pauseKeys.LockKey(uid)
+		defer d.pauseKeys.UnlockKey(uid)
+		d.pauseGate.RLock()
+		defer d.pauseGate.RUnlock()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if d.bridge == nil {
 		return errors.New("Pod network not initialized")
 	}
-	if d.pauses[uid] != "" {
+	if d.pauseID(uid) != "" {
 		return nil
 	}
 	ip := d.freeAddress()
@@ -102,6 +113,8 @@ func (d *dockerRuntime) ensurePause(ctx context.Context, uid string, cfg *cri.Po
 		_ = d.removeHelper(ctx, helper{ID: created.ID})
 		return err
 	}
+	d.pauseMu.Lock()
+	defer d.pauseMu.Unlock()
 	if ip != "" {
 		if d.fixedHolders == nil {
 			d.fixedHolders = map[string]string{}
@@ -118,6 +131,8 @@ func (d *dockerRuntime) pauseID(uid string) string {
 	return d.pauses[uid]
 }
 func (d *dockerRuntime) removePause(ctx context.Context, uid string) error {
+	d.pauseGate.Lock()
+	defer d.pauseGate.Unlock()
 	d.pauseMu.Lock()
 	defer d.pauseMu.Unlock()
 	if id := d.pauses[uid]; id != "" {

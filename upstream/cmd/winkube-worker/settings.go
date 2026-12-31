@@ -13,6 +13,7 @@ import (
 const defaultMaxPods = 110
 
 type workerSettings struct {
+	waitForAPI              bool
 	logMiB, logFiles        int
 	count, probeConcurrency int
 	apiQPS, apiBurst        int
@@ -27,6 +28,7 @@ func defaultSettings() workerSettings {
 }
 
 func (s *workerSettings) flags(f *flag.FlagSet) {
+	f.BoolVar(&s.waitForAPI, "wait-for-api", false, "wait for supervisor authorization on stdin after runtime setup")
 	f.IntVar(&s.logMiB, "log-mib", s.logMiB, "log retention per file in MiB")
 	f.IntVar(&s.logFiles, "log-files", s.logFiles, "container log files including the active file")
 	f.UintVar(&s.egressPort, "egress-port", 0, "supervisor-assigned cluster egress listener")

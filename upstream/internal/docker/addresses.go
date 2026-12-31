@@ -71,7 +71,7 @@ func availableBesideHelpers(cidr string, slots int64) []string {
 
 const fixedAddressKey = "io.winkube.sandbox-address"
 
-// The caller holds pauseMu through both creation and start. Docker confirms
+// The caller holds pauseGate exclusively for fixed IPs through start. Docker confirms
 // the reservation at start. Inventory rebuilds the map after a worker exit.
 func (d *dockerRuntime) freeAddress() string {
 	for _, ip := range d.options.fixedIPs {

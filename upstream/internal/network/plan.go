@@ -76,7 +76,10 @@ type Listener struct {
 	NodePort     int32
 	Destinations []string
 	BySource     map[string][]string // nil means unrestricted
-	External     []string            // permitted endpoints for the host NodePort
+	// Preserve the original policy for NodePort when ClusterIP traffic
+	// has a stricter node-local scope. Never serialize this snapshot.
+	nodePortView *Listener
+	External     []string // permitted endpoints for the host NodePort
 	ClientIP     bool
 	// APIPort is set only for the local kubernetes.default TLS Service.
 	APIPort int

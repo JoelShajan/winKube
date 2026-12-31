@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use std::{
     collections::VecDeque,
     fs, io,
+    io::Write,
     os::windows::process::CommandExt,
     path::Path,
     process::{Child, Command, Stdio},
@@ -142,8 +143,9 @@ impl Supervisor {
                 arguments.extend(self.lab.runtime_arguments(backend)?);
                 let reservation = self
                     .egress
-                    .take()
+                    .as_ref()
                     .context("missing egress listener reservation")?;
+                arguments.push("--wait-for-api".into());
                 arguments.push(format!(
                     "--egress-port={}",
                     reservation.local_addr()?.port()
@@ -161,13 +163,30 @@ impl Supervisor {
             .creation_flags(CREATE_NEW_PROCESS_GROUP)
             .env_remove("KUBECONFIG")
             .env("NO_PROXY", "127.0.0.1,localhost")
-            .stdin(Stdio::null())
+            .stdin(if name == crate::worker::COMPONENT.name {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(log.try_clone()?)
             .stderr(log)
             .spawn()
             .with_context(|| format!("start {name}"))?;
         println!("Started {name} (PID {}).", child.id());
         self.children.push((component, child));
+        Ok(())
+    }
+
+    // Runtime preparation can overlap etcd and API startup. The worker
+    // waits for an explicit grant before serving requests or reconciling.
+    fn launch(&mut self) -> Result<()> {
+        self.start(&ETCD)?;
+        self.start(&SERVER)?;
+        if let Some(engine) = self.lab.backend {
+            clear_worker_ready(&self.lab.dir)?;
+            self.lab.save_runtime(engine)?;
+            self.start(&crate::worker::COMPONENT)?;
+        }
         Ok(())
     }
 
@@ -204,8 +223,7 @@ impl Supervisor {
                 if self.interrupted(Duration::from_secs(self.failures.len() as u64)) {
                     return Ok(());
                 }
-                self.start(&ETCD)?;
-                self.start(&SERVER)?;
+                self.launch()?;
                 ready = false;
                 deadline = Instant::now() + Duration::from_secs(120);
                 continue;
@@ -218,12 +236,12 @@ impl Supervisor {
                 if !probe.ready() {
                     continue;
                 }
-                if self.children.len() < ALL.len() {
+                if !self.children.iter().any(|(c, _)| c.name == CONTROLLER.name) {
                     self.start(&CONTROLLER)?;
                     self.start(&SCHEDULER)?;
                 }
                 if let Some(engine) = self.lab.backend
-                    && self.children.len() == ALL.len()
+                    && self.egress.is_some()
                 {
                     if !probe.worker_access(
                         engine == crate::worker::Backend::Docker,
@@ -231,9 +249,15 @@ impl Supervisor {
                     )? {
                         continue;
                     }
-                    clear_worker_ready(&self.lab.dir)?;
-                    self.lab.save_runtime(engine)?;
-                    self.start(&crate::worker::COMPONENT)?;
+                    let (_, worker) = self
+                        .children
+                        .iter_mut()
+                        .find(|(c, _)| c.name == crate::worker::COMPONENT.name)
+                        .context("worker process missing")?;
+                    let mut gate = worker.stdin.take().context("worker startup pipe missing")?;
+                    self.egress.take();
+                    gate.write_all(b"ready\n")
+                        .context("release worker startup gate")?;
                 }
                 if !probe.default_account() {
                     continue;
@@ -271,7 +295,16 @@ impl Supervisor {
     }
 
     fn shutdown(&mut self) {
+        // Stop the worker first so its cleanup can still use the API.
+        if let Some(index) = self
+            .children
+            .iter()
+            .position(|(c, _)| c.name == crate::worker::COMPONENT.name)
+        {
+            self.children[index..].rotate_left(1);
+        }
         for (component, mut child) in self.children.drain(..).rev() {
+            drop(child.stdin.take());
             if let Err(e) = windows::request_shutdown(&mut child) {
                 eprintln!("{e:#}");
             }
@@ -356,8 +389,7 @@ pub fn run(lab: Lab) -> Result<()> {
         failures: VecDeque::new(),
         egress: None,
     };
-    host.start(&ETCD)?;
-    host.start(&SERVER)?;
+    host.launch()?;
     host.monitor()
 }
 

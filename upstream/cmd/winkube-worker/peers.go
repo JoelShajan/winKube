@@ -111,10 +111,11 @@ func (w *worker) publishMembers(view nodeView, owned map[string]string, networkE
 // A peer can originate a connection without being a Service endpoint.
 // Authorize its address separately from the matching EndpointSlice and
 // never add a remote UID to the local runtime ownership table.
-func (p *peerInventory) endpoints(local map[string]string, pool netip.Prefix, slices []discovery.EndpointSlice) (destinations, participants map[string]string) {
+func (p *peerInventory) endpoints(local map[string]string, pool netip.Prefix, slices []discovery.EndpointSlice) (destinations, participants, nodes map[string]string) {
+	nodes = map[string]string{}
 	destinations, participants = maps.Clone(local), maps.Clone(local)
 	if !pool.Addr().Is4() || pool != pool.Masked() {
-		return destinations, participants
+		return destinations, participants, nodes
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -132,7 +133,7 @@ func (p *peerInventory) endpoints(local map[string]string, pool netip.Prefix, sl
 			ips[member.IP]++
 		}
 	}
-	for _, s := range p.nodes {
+	for node, s := range p.nodes {
 		if time.Since(s.at) > peerExpiry {
 			continue
 		}
@@ -140,6 +141,7 @@ func (p *peerInventory) endpoints(local map[string]string, pool netip.Prefix, sl
 			ip, err := netip.ParseAddr(member.IP)
 			if uid != "" && member.Namespace != "" && member.Name != "" && err == nil && pool.Contains(ip) && ids[uid] == 1 && ips[member.IP] == 1 {
 				participants[uid] = ip.String()
+				nodes[ip.String()] = node
 			}
 		}
 	}
@@ -165,5 +167,5 @@ func (p *peerInventory) endpoints(local map[string]string, pool netip.Prefix, sl
 			}
 		}
 	}
-	return destinations, participants
+	return destinations, participants, nodes
 }

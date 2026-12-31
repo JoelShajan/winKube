@@ -180,7 +180,7 @@ func TestNetworkOperationsAreIndependentOfRuntime(t *testing.T) {
 	for i := range sl.Endpoints {
 		sl.Endpoints[i].TargetRef = nil
 	}
-	if err := w.syncNetwork(t.Context(), owned, pods, attachments); err != nil {
+	if err := w.syncNetwork(t.Context(), owned, pods, attachments, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := adapter.got
@@ -189,11 +189,11 @@ func TestNetworkOperationsAreIndependentOfRuntime(t *testing.T) {
 	}
 	links := n.services.Load()
 	adapter.reject = true
-	if err := w.syncNetwork(t.Context(), nil, nil, nil); err == nil || n.services.Load() != links || adapter.got.Revision != before.Revision {
+	if err := w.syncNetwork(t.Context(), nil, nil, nil, nil); err == nil || n.services.Load() != links || adapter.got.Revision != before.Revision {
 		t.Fatal("partial update published")
 	}
 	adapter.reject = false
-	if err := w.syncNetwork(t.Context(), nil, nil, nil); err != nil || adapter.got.Revision <= before.Revision || len(adapter.got.Services[svc.Spec.ClusterIP][0].Destinations) != 0 {
+	if err := w.syncNetwork(t.Context(), nil, nil, nil, nil); err != nil || adapter.got.Revision <= before.Revision || len(adapter.got.Services[svc.Spec.ClusterIP][0].Destinations) != 0 {
 		t.Fatal("stale endpoint", err)
 	}
 	if err := w.cleanup(t.Context()); err != nil || !adapter.closed {
@@ -235,7 +235,7 @@ func TestManualEndpointRequiresUniqueLocalOwner(t *testing.T) {
 			services := []v1.Service{svc}
 			slices := []discovery.EndpointSlice{sl}
 			resolveLocalEndpoints(services, slices, owned, pods, map[string]network.Attachment{"first": attachment})
-			got := n.plan(services, slices, owned).Services[svc.Spec.ClusterIP][0].Destinations
+			got := n.plan(services, slices, owned, nil).Services[svc.Spec.ClusterIP][0].Destinations
 			if (len(got) > 0) != (mode == "local") {
 				t.Fatal(got)
 			}

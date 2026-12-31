@@ -22,9 +22,22 @@ const policyKey = "io.winkube.policy"
 // Policy updates and container startup share this lock. A selected Pod
 // receives its filter before any application or init process can run.
 type guardState struct {
-	sync.Mutex
+	sync.RWMutex
 	desired   map[string]network.Policy
 	installed map[string]installedFilter
+}
+
+// Hold the policy snapshot through the engine operation. Independent
+// starts can share the read lock only when no filter can be installed
+// or removed. A queued policy update blocks subsequent readers.
+func (g *guardState) lockStart() func() {
+	g.RLock()
+	if len(g.desired) == 0 && len(g.installed) == 0 {
+		return g.RUnlock
+	}
+	g.RUnlock()
+	g.Lock()
+	return g.Unlock
 }
 
 // Docker can reuse a container ID after recreating its network namespace.

@@ -70,6 +70,7 @@ func (n *networking) nodeListeners(plan network.Plan, pods map[string]*v1.Pod) m
 				if l.NodePort == 0 || l.APIPort != 0 {
 					continue
 				}
+				l = l.ForNodePort()
 				l.Bind = ip
 				l.Port = l.NodePort
 				out[name] = append(out[name], l)

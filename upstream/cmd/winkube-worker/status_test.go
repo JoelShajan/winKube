@@ -35,7 +35,7 @@ func TestRejectedRestartClearsStaleStatus(t *testing.T) {
 			got := a.(ktest.UpdateAction).GetObject().(*v1.Pod)
 			s := got.Status
 			c := s.ContainerStatuses[0]
-			if s.Phase != v1.PodFailed || s.Reason != "OutOf"+string(resource) || s.PodIP != "" || len(s.PodIPs) != 0 || c.Ready || c.Started != nil || c.State.Running != nil || c.ContainerID != "" {
+			if s.Phase != v1.PodFailed || s.Reason != "OutOf"+string(resource) || s.PodIP != "" || len(s.PodIPs) != 0 || c.Ready || c.Started == nil || *c.Started || c.State.Running != nil || c.ContainerID != "" {
 				t.Fatal("stale rejection", s)
 			}
 			if c.LastTerminationState.Terminated.ContainerID != "previous" || s.InitContainerStatuses[0].State.Terminated.ContainerID != "previous" {

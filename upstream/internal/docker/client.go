@@ -10,11 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"k8s.io/apimachinery/pkg/util/version"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,7 +23,9 @@ import (
 	"github.com/JoelShajan/winKube/internal/contract"
 	"github.com/JoelShajan/winKube/internal/network"
 	"github.com/JoelShajan/winKube/internal/runtimepipe"
+	"k8s.io/apimachinery/pkg/util/version"
 	cri "k8s.io/cri-api/pkg/apis/runtime/v1"
+	"k8s.io/utils/keymutex"
 )
 
 const (
@@ -55,12 +57,16 @@ type dockerRuntime struct {
 	cri.UnimplementedImageServiceServer
 	// A transient helper must not recreate a volume between ownership
 	// verification and attachment. Removal waits for active readers.
-	volumeGate   sync.RWMutex
-	holderMu     sync.Mutex
-	published    map[string]projectedState
-	subPaths     map[mountKey]map[string]string
-	nodeMounts   map[mountKey]map[string]nodeGrant
-	mu           sync.Mutex
+	volumeGate sync.RWMutex
+	holderMu   sync.Mutex
+	published  map[string]projectedState
+	subPaths   map[mountKey]map[string]string
+	nodeMounts map[mountKey]map[string]nodeGrant
+	mu         sync.Mutex
+	// Inventory and removal require a complete snapshot. Automatic IP
+	// allocation can run concurrently on independent sandbox keys.
+	pauseGate    sync.RWMutex
+	pauseKeys    keymutex.KeyMutex
 	pauseMu      sync.Mutex
 	pauses       map[string]string
 	fixedHolders map[string]string // IP to verified namespace holder ID, protected by pauseMu
@@ -133,7 +139,7 @@ func NewJoined(endpoint, owner, shared string, options Options, sameHost bool) (
 	if options.LogMiB < 1 || options.LogMiB > 256 || options.LogFiles < 1 {
 		return nil, errors.New("log size out of range")
 	}
-	d := &dockerRuntime{sharedOwner: shared, sameHost: sameHost, options: options, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, messages: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
+	d := &dockerRuntime{pauseKeys: keymutex.NewHashed(runtime.GOMAXPROCS(0)), sharedOwner: shared, sameHost: sameHost, options: options, pauses: map[string]string{}, mounts: map[mountKey]bool{}, dial: transport.DialContext, owned: map[string]string{}, messages: map[string]string{}, sandboxes: map[string]*cri.PodSandboxConfig{}, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, owner: owner}
 	runtime, err := contract.Local(d, d, d)
 	if err != nil {
 		return nil, err
