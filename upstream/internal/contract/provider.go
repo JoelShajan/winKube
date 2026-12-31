@@ -45,7 +45,9 @@ type Features struct {
 	MultiNode                                                  bool
 	NodeCapacity                                               bool
 	// ContainerTTY covers CRI terminal creation and the corresponding log format.
-	ContainerTTY                                                       bool
+	ContainerTTY bool
+	// ContainerResize enables the CRI update path. Each runtime must confirm the applied settings.
+	ContainerResize                                                    bool
 	MultiContainer, InitContainers, PersistentVolumes                  bool
 	PodNetwork, Services, DNS                                          bool
 	TCP, Exec, Volume, Files, Resources, RegistryAuth, SecurityContext bool

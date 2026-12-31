@@ -40,6 +40,7 @@ Keep the runtime available until `down` completes. winKube saves the original en
 | Metrics | Check `ResourceMetrics`. The worker probes `ContainerStats` for a missing ID. It enables metrics on a `NotFound` response. Usage needs two valid samples. |
 | Lifecycle | Exec and sleep hooks are available. Log fallback uses CRI logs. The external client does not mount a termination file. A custom termination file path is unsupported. |
 | Networking | The runtime manages connectivity. Service routing, cluster DNS, port forwarding, network probes and HTTP hooks are unavailable on this path. A declared container port stays private to the runtime network. The adapter does not provide `ClusterEgress` for API proxy or Service-backed webhook requests. It rejects `spec.subdomain` because it cannot set the sandbox domain. |
+| Resize | The client can submit CRI v1 updates. The runtime must implement `UpdateContainerResources` and report Linux resources in `ContainerStatus`. CRI has no discovery flag for this operation. See [resize conditions](scheduling.md#resize-a-running-pod). |
 | Workload identity | Set `spec.automountServiceAccountToken: false` for Pods that need no API token. An automatic or explicit projection produces `UnsupportedSpec`. |
 | Policy and storage | Pods that require volumes or match a NetworkPolicy report `UnsupportedSpec`. The worker stops selected containers on reconciliation. Use Docker for policy enforcement. |
 

@@ -27,6 +27,12 @@ function Add-Object($Document) {
 }
 function Add-LabPod([string]$Name,[hashtable]$Requests=@{},[hashtable]$Extra=@{}){
     $container=@{name='app';image='alpine:3.22';command=@('sleep','600');resources=@{requests=$Requests}}
+    foreach ($key in $Requests.Keys) {
+        if ($key -like '*/*') {
+            if (!$container.resources.limits) { $container.resources.limits = @{} }
+            $container.resources.limits[$key] = $Requests[$key]
+        }
+    }
     $spec=@{automountServiceAccountToken=$false;terminationGracePeriodSeconds=1;containers=@($container)}+$Extra
     Add-Object @{apiVersion='v1';kind='Pod';metadata=@{name=$Name;labels=@{demo=$Name}};spec=$spec}
 }
@@ -186,6 +192,7 @@ try {
     Invoke-Lab up --engine docker
     Test-Capacity
     Test-Requests
+    & "$PSScriptRoot/scheduling-resize.ps1"
     Test-Taints
     Test-Affinity
     Test-Priority

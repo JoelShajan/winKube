@@ -44,6 +44,58 @@ kubectl wait pod/waiting --for=condition=Ready --timeout=90s
 winkube --cluster placement resources --json
 ```
 
+## Resize a running Pod
+
+From winKube v0.9.16, use the Kubernetes `resize` subresource to change the CPU and memory settings of an application container or native sidecar. The following example uses PowerShell 7.4 and the `waiting` Pod from the previous step.
+
+```powershell
+$before = kubectl get pod waiting -o jsonpath='{.status.containerStatuses[0].containerID}'
+$change = '{"spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"250m"},"limits":{"cpu":"500m","memory":"128Mi"}}}]}}'
+kubectl patch pod waiting --subresource=resize --type=strategic -p $change
+kubectl wait pod/waiting '--for=jsonpath={.status.containerStatuses[0].resources.requests.cpu}=250m' --timeout=90s
+$pod = kubectl get pod waiting -o json | ConvertFrom-Json
+$before -eq $pod.status.containerStatuses[0].containerID
+$pod.status.containerStatuses[0].resources
+```
+
+Expect `True`. The container kept its ID. If a resource has `resizePolicy.restartPolicy: RestartContainer`, the worker replaces that container when the resource changes. The Pod keeps its UID.
+
+Use `kubectl describe pod waiting` to check a pending resize. The spec shows the request. Container status shows the allocation in `allocatedResources` and the applied requests and limits in `resources`.
+
+| Condition | What to check |
+|---|---|
+| `PodResizePending` with `Deferred` | Check available node capacity. The worker retries after reservations change. |
+| `PodResizePending` with `Infeasible` | Check the node budget and runtime support. The API can also reject an oversized request before the worker receives it. |
+| `PodResizeInProgress` | The worker is waiting for confirmation. If the reason is `Error`, check the runtime and current memory use. |
+
+## Advertise an extended resource
+
+From v0.9.16, a node administrator can advertise a whole-number scheduling resource. For example, a test tool can have a single seat. In the placement lab, use the following commands with PowerShell 7.4.
+
+```powershell
+kubectl patch node winkube-local --subresource=status --type=merge -p '{"status":{"capacity":{"example.org/seat":"1"}}}'
+kubectl wait node/winkube-local '--for=jsonpath={.status.allocatable.example\.org/seat}=1' --timeout=90s
+winkube --cluster placement resources
+```
+
+Add the following to each container that needs a seat. Kubernetes can schedule one such container on this node. A second Pod waits until the first releases the seat. Priority and preemption still apply.
+
+```yaml
+resources:
+  requests:
+    example.org/seat: "1"
+  limits:
+    example.org/seat: "1"
+```
+
+Use matching requests and limits. To change the number of seats, patch both capacity and allocatable. To retire the resource, delete the test Pods and remove both entries.
+
+```powershell
+kubectl patch node winkube-local --subresource=status --type=merge -p '{"status":{"capacity":{"example.org/seat":null},"allocatable":{"example.org/seat":null}}}'
+```
+
+The counter affects placement only. It cannot attach a device or provide a licence. Node deletion removes the advertisement.
+
 ## Try a taint
 
 ```powershell
@@ -53,7 +105,7 @@ kubectl delete pod waiting
 kubectl describe pod reserved
 ```
 
-The taint blocks new Pods without a matching toleration. After `waiting` exits, the CPU request fits but the taint still blocks placement. Remove the taint and clean up.
+The taint blocks new Pods without a matching toleration. The taint still blocks placement after you delete `waiting`. Remove the taint and clean up.
 
 ```powershell
 kubectl taint nodes winkube-local dedicated-
@@ -68,10 +120,10 @@ Close the PowerShell session to clear its kubeconfig override. The stopped lab r
 
 | Field | Meaning |
 |---|---|
-| Capacity | This node's share of CPU and memory, plus its Pod slot ceiling. |
-| Allocatable | The smaller of each provider value and the corresponding profile limit. |
+| Capacity | The node's share of CPU and memory, its Pod slot ceiling and advertised scalar resources. |
+| Allocatable | The node budget after profile limits and operator reservations. |
 | Requests | Effective reservations of assigned Pods, including terminating Pods until they finish or disappear. |
-| Limits | Combined declared CPU and memory limits. A zero total means no positive limit was declared. |
+| Limits | Combined declared limits, including extended resources. A zero total means no positive limit was declared. |
 | Remaining | Allocatable minus requests, with a minimum of zero. Other scheduling rules can still block a Pod. |
 
 CPU uses cores or millicores. One core is 1000m. Memory uses Kubernetes quantities such as `Ki`, `Mi` and `Gi`. A Pod with several containers consumes one slot. Unassigned, Succeeded and Failed Pods consume no reservation in this report.
@@ -97,7 +149,7 @@ These values constrain scheduling. To limit a running application, set CPU and m
 
 - The Docker provider reads the Linux engine's capacity. Several clusters can share the same engine. Each scheduler sees only its own reservations. Set CPU and memory budgets if another cluster uses the same engine.
 - In a [multi-node lab](nodes.md), each node receives a share of the engine capacity. The configured ceilings apply to each share. A drain evicts eligible Pods. In a one-node lab, replacements wait until the node is schedulable again. An untolerated `NoExecute` taint can evict a running Pod.
-- Use per-container CPU and memory requests. Replace Pods to change resource settings. Pod-level resource budgets and in-place resizing are unsupported.
+- Use per-container CPU and memory settings. Pod-level resource budgets, volume resizing and device plugins are outside this scope. Docker cannot clear a running memory limit. To decrease it, first reduce memory use below the new limit.
 - The report is a snapshot. It does not measure CPU utilization, free RAM or node pressure. Use [kubectl top](metrics.md) for sampled CPU and memory usage. Pressure-based eviction is outside this release.
 
 ## Worker settings

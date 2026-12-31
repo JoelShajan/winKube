@@ -48,6 +48,8 @@ Implement `contract.CapacityProvider` and advertise `NodeCapacity` before regist
 
 The worker reads capacity at preflight and each heartbeat. A failed refresh closes admission until the provider recovers. The `Resources` capability covers container resource settings separately. Only enable `Resources` when the provider can honor the translated settings.
 
+Enable `ContainerResize` for the CRI v1 live update path. Return the running container's ID and Linux resource settings from `ContainerStatus`. Apply changes synchronously through `UpdateContainerResources`. Return `Unimplemented` for an unsupported operation. The worker checks CPU shares, quota, period and memory limit on the same attempt after an update. Memory requests and extended resources affect admission. They do not grant additional runtime access.
+
 See [scheduling](scheduling.md) for the profile options and [resource tests](../upstream/cmd/winkube-worker/resources_test.go) for a provider that uses the generated CRI clients without Docker.
 
 ## Pod fields and security

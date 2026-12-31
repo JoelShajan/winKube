@@ -267,6 +267,11 @@ func (s *server) ContainerStatus(ctx context.Context, r *cri.ContainerStatusRequ
 	return s.backend.Runtime.ContainerStatus(ctx, r)
 }
 
+// UpdateContainerResources exercises the real CRI update path through the fixture.
+func (s *server) UpdateContainerResources(ctx context.Context, r *cri.UpdateContainerResourcesRequest) (*cri.UpdateContainerResourcesResponse, error) {
+	return s.backend.Runtime.UpdateContainerResources(ctx, r)
+}
+
 // ExecSync forwards probe and non-interactive exec requests.
 func (s *server) ExecSync(ctx context.Context, r *cri.ExecSyncRequest) (*cri.ExecSyncResponse, error) {
 	return s.backend.Runtime.ExecSync(ctx, r)

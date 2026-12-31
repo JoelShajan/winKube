@@ -31,8 +31,8 @@ $source = go -C $repo list -mod=readonly -m -f '{{.Dir}}' k8s.io/kubernetes
 if ($LASTEXITCODE -or !$source -or !(Test-Path "$source/test/fixtures/doc-yaml/user-guide/update-demo/nautilus-rc.yaml.in")) {
     throw 'Download the pinned Kubernetes Go module for its test fixtures'
 }
-$lab = if ($Group -in 'serial','taints','final') { 'serial' } else { 'conform' }
-$port = if ($Group -in 'smoke','jobs') { 19460 } elseif ($lab -eq 'serial') { 19440 } else { 19420 }
+$lab = if ($Group -in 'serial','taints','final','preemption') { 'serial' } else { 'conform' }
+$port = if ($Group -in 'smoke','jobs','resize') { 19460 } elseif ($lab -eq 'serial') { 19440 } else { 19420 }
 $root = Join-Path $base ('compat-test-' + [guid]::NewGuid().ToString('N'))
 $state = "$root/winKubeProfiles/lab-$lab"
 $config = "$state/pki/test.conf"
@@ -73,6 +73,7 @@ try {
     # Use the existing smoke-test concurrency for focused Service checks.
     if ($Group -in 'volumes','volumeModes') { $plan.Workers = $groups.state.Workers }
     if ($Group -in 'admission','apiExtensions','apiProxy') { $plan.Workers = $groups.traffic.Workers }
+    if ($Group -eq 'preemption') { $plan.Workers = $groups.serial.Workers }
     $plan.Workers ??= $groups.smoke.Workers
     $cases = @(& $e --list-tests | ForEach-Object {
         if ($_ -match '^\s+\S+\.go:\d+: (.*\[Conformance\].*)$') { $Matches[1].Trim() }
@@ -94,7 +95,10 @@ try {
     if ($ConcurrentServices) {
         $load = Start-ThreadJob -FilePath "$PSScriptRoot/webhook-load.ps1" -ArgumentList $k,$config,$ConcurrentServices
     }
-    if ($plan.Workers -eq 1) {
+    if ($Group -eq 'resize') {
+        # The cgroup checks use constants compiled for the runner OS.
+        & "$PSScriptRoot/resize.ps1" -Tools "$test/linux" -Config $config -Results $results -Focus $focus -Port $port *> "$state/suite.log"
+    } elseif ($plan.Workers -eq 1) {
         & $e --ginkgo.timeout=45m --ginkgo.no-color --ginkgo.silence-skips --ginkgo.seed=941 --ginkgo.focus=$focus @common *> "$state/suite.log"
     } else {
         & $g --procs=$($plan.Workers) --timeout=45m --no-color --silence-skips --seed=941 --focus=$focus $e -- @common *> "$state/suite.log"

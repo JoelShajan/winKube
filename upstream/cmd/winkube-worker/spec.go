@@ -165,7 +165,18 @@ func validateContainer(c v1.Container, f contract.Features) error {
 	for _, resources := range []v1.ResourceList{c.Resources.Requests, c.Resources.Limits} {
 		for key, quantity := range resources {
 			if key != v1.ResourceCPU && key != v1.ResourceMemory {
-				return errors.New("only CPU and memory resources are supported")
+				if !extended(key) {
+					return errors.New("unsupported native resource")
+				}
+				if !wholeUnits(quantity) {
+					return errors.New("extended resources require whole units")
+				}
+				request, requested := c.Resources.Requests[key]
+				limit, limited := c.Resources.Limits[key]
+				if !requested || !limited || request.Cmp(limit) != 0 {
+					return errors.New("extended resource requests and limits must match")
+				}
+				continue
 			}
 			// Check before the conversion to millicores and CFS microseconds.
 			if quantity.Sign() < 0 || (key == v1.ResourceCPU && quantity.Cmp(*resource.NewMilliQuantity(math.MaxInt64/100, resource.DecimalSI)) > 0) || (key == v1.ResourceMemory && quantity.CmpInt64(math.MaxInt64) > 0) {
@@ -367,15 +378,22 @@ func securityContext(p *v1.Pod, c v1.Container, annotations map[string]string) (
 	return sc, nil
 }
 
-func containerConfig(p *v1.Pod, c v1.Container, attempt uint32, env map[string]string) (*cri.ContainerConfig, error) {
-	res := &cri.LinuxContainerResources{MemoryLimitInBytes: c.Resources.Limits.Memory().Value()}
-	if cpu := c.Resources.Limits.Cpu().MilliValue(); cpu > 0 {
+// The Windows build uses the Linux kubelet conversions in pkg/kubelet/cm/helpers_linux.go
+// for both creation and in-place updates.
+func linuxResources(resources v1.ResourceRequirements) *cri.LinuxContainerResources {
+	res := &cri.LinuxContainerResources{MemoryLimitInBytes: resources.Limits.Memory().Value()}
+	if cpu := resources.Limits.Cpu().MilliValue(); cpu > 0 {
 		res.CpuPeriod = 100000
 		res.CpuQuota = max(int64(1000), cpu*100)
 	}
 	// Linux assigns a minimum CPU weight to containers without a request.
-	req := c.Resources.Requests.Cpu().MilliValue()
+	req := resources.Requests.Cpu().MilliValue()
 	res.CpuShares = max(int64(2), min(req, 256000)*1024/1000)
+	return res
+}
+
+func containerConfig(p *v1.Pod, c v1.Container, attempt uint32, env map[string]string) (*cri.ContainerConfig, error) {
+	res := linuxResources(c.Resources)
 	annotations := map[string]string{}
 	sc, err := securityContext(p, c, annotations)
 	if err != nil {

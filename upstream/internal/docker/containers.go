@@ -421,8 +421,9 @@ func (d *dockerRuntime) RemoveContainer(ctx context.Context, r *cri.RemoveContai
 }
 
 type inspection struct {
-	Image string
-	State struct {
+	HostConfig struct{ CpuPeriod, CpuQuota, CpuShares, Memory, MemorySwap int64 }
+	Image      string
+	State      struct {
 		Status                string
 		Running, OOMKilled    bool
 		ExitCode              int32
@@ -449,7 +450,7 @@ func (d *dockerRuntime) ContainerStatus(ctx context.Context, r *cri.ContainerSta
 	if err != nil {
 		return nil, err
 	}
-	s := &cri.ContainerStatus{Id: r.ContainerId, ImageRef: i.Image, StartedAt: i.State.StartedAt.UnixNano(), ExitCode: i.State.ExitCode}
+	s := &cri.ContainerStatus{Id: r.ContainerId, ImageRef: i.Image, Resources: &cri.ContainerResources{Linux: i.resources()}, StartedAt: i.State.StartedAt.UnixNano(), ExitCode: i.State.ExitCode}
 	if i.State.Running {
 		s.State = cri.ContainerState_CONTAINER_RUNNING
 	} else {
