@@ -41,9 +41,17 @@ async function check() {
     const url = await page.locator('.primary').getAttribute('href');
     assert.equal(url, `https://github.com/JoelShajan/winKube/releases/download/v${version}/winKube-${version}-windows-x64-setup.exe`);
     assert.ok(guide.includes(url));
+    for (const link of await page.locator('a[href$="-setup.exe"]').all()) {
+      assert.equal(await link.getAttribute('href'), url);
+    }
     const zip = await page.locator('.meta a[href$=".zip"]').getAttribute('href');
     assert.equal(zip, url.replace('-setup.exe', '.zip'));
     assert.ok(guide.includes(`winKube-${version}-windows-x64.zip`));
+    const manifest = url.replace(/winKube-[^/]+-setup\.exe$/, 'SHA256SUMS');
+    assert.equal(await page.locator('a[href$="/SHA256SUMS"]').getAttribute('href'), manifest);
+    assert.ok(guide.includes(manifest));
+    assert.equal(await page.locator('a[href$="/conformance.md"]').getAttribute('href'),
+      'https://github.com/JoelShajan/winKube/blob/main/conformance.md');
     const requirements = page.locator('#requirements');
     assert.equal(await page.locator('.meta a[href="#requirements"]').count(), 1);
     assert.equal(await requirements.getByRole('heading', { name: 'Requirements' }).count(), 1);
@@ -53,22 +61,30 @@ async function check() {
     for (const item of ['Windows 11 x64', '1 GiB', '16443', '12379', '12380', 'Docker Desktop', 'CRI v1']) {
       assert.ok(notes.includes(item) && guide.includes(item), `Check requirements for ${item}`);
     }
+    const diagram = page.locator('.blueprint');
     for (const width of [1440, 1024, 821, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 850 });
       assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
       assert.ok(await requirements.evaluate(el => el.scrollWidth <= el.clientWidth));
-      assert.ok(await page.locator('.blueprint').evaluate(el => el.scrollWidth <= el.clientWidth));
+      for (const mode of ['docker', 'api', 'linux', 'cri', 'linux', 'docker']) {
+        await diagram.locator(`label:has(input[value="${mode}"])`).click();
+        assert.equal(await diagram.locator('.component:visible').count(), mode === 'api' ? 5 : 6);
+        assert.equal(await diagram.locator('.runtime').isVisible(), mode !== 'api');
+        assert.equal(await diagram.locator(`figcaption .${mode}-only`).isVisible(), true);
+        assert.equal(await diagram.locator('.local-worker').isVisible(), ['docker', 'cri'].includes(mode));
+        assert.equal(await diagram.locator('.worker .linux-only').isVisible(), mode === 'linux');
+        assert.ok(await diagram.evaluate(el => el.scrollWidth <= el.clientWidth));
+        if (mode === 'linux') {
+          assert.match(await diagram.locator('.runtime').innerText(), /kubelet/);
+          assert.match(await diagram.locator('.boundary').innerText(), /SSH/);
+          assert.equal(await diagram.locator('figcaption a:visible').getAttribute('href'),
+            'https://github.com/JoelShajan/winKube/blob/main/docs/linux/README.md');
+        }
+        if (mode !== 'api') assert.equal(await diagram.locator(`.runtime strong.${mode}-only`).isVisible(), true);
+      }
       assert.ok(await page.evaluate(() => [...document.images].every(i => i.naturalWidth > 0)));
       assert.ok(await page.evaluate(() => [...document.querySelectorAll('a[href^="#"]')]
         .every(a => document.getElementById(a.hash.slice(1)))));
-    }
-    const diagram = page.locator('.blueprint');
-    for (const mode of ['docker', 'api', 'cri', 'docker']) {
-      await diagram.locator(`label:has(input[value="${mode}"])`).click();
-      assert.equal(await diagram.locator('.component:visible').count(), mode === 'api' ? 5 : 6);
-      assert.equal(await diagram.locator('.runtime').isVisible(), mode !== 'api');
-      assert.equal(await diagram.locator(`figcaption .${mode}-only`).isVisible(), true);
-      if (mode !== 'api') assert.equal(await diagram.locator(`.runtime strong.${mode}-only`).isVisible(), true);
     }
     const demo = page.locator('.window');
     const powerShell = demo.getByRole('button', { name: 'PowerShell' });

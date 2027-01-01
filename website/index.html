@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>winKube · A native Kubernetes control plane for Windows</title>
-  <meta name="description" content="Run the Kubernetes control plane on Windows 11 without WSL or a VM. Use kubectl to deploy Linux workloads through Docker Desktop or a compatible CRI runtime.">
+  <meta name="description" content="Run the Kubernetes control plane on Windows 11 without WSL or a VM. Deploy Pods locally or connect dedicated Linux workers over SSH.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="winKube">
   <meta property="og:title" content="winKube · A native Kubernetes control plane for Windows">
-  <meta property="og:description" content="Run the Kubernetes control plane on Windows 11 without WSL or a VM. Use kubectl to deploy Linux workloads through Docker Desktop or a compatible CRI runtime.">
+  <meta property="og:description" content="Run the Kubernetes control plane on Windows 11 without WSL or a VM. Deploy Pods locally or connect dedicated Linux workers over SSH.">
   <meta property="og:url" content="https://joelshajan.github.io/winKube/">
   <meta property="og:image" content="https://joelshajan.github.io/winKube/share.png">
   <meta property="og:image:width" content="1280">
@@ -37,17 +37,17 @@
     <div class="desktop">
     <section class="hero wrap" aria-labelledby="title">
       <div>
-        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.9.4">v0.9.4 <span>Release candidate</span> ↗</a>
+        <a class="version" href="https://github.com/JoelShajan/winKube/releases/tag/v0.9.21">v0.9.21 <span>Public preview</span> ↗</a>
         <h1 id="title">Kubernetes<br>on <em>Windows.</em></h1>
-        <p>Run the Kubernetes control plane as four Windows processes. Explore the API with kubectl, without WSL or a virtual machine.</p>
+        <p>Run the control plane directly on Windows. Explore the API without WSL or a VM, then deploy Pods locally or on Linux workers.</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64-setup.exe">
+          <a class="primary" href="https://github.com/JoelShajan/winKube/releases/download/v0.9.21/winKube-0.9.21-windows-x64-setup.exe">
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             Download installer
           </a>
           <a class="guide" href="#architecture">How it works <span aria-hidden="true">↓</span></a>
         </div>
-        <p class="meta">Windows 11 x64 <span>·</span> <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64.zip">Portable ZIP</a> <span>·</span> <a href="#requirements">Requirements</a></p>
+        <p class="meta">Windows 11 x64 <span>·</span> <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.21/winKube-0.9.21-windows-x64.zip">Portable ZIP</a> <span>·</span> <a href="#requirements">Requirements</a></p>
       </div>
         <div class="window" data-running="true" role="group" aria-label="Interactive demo. No commands run on your device.">
           <div class="titlebar">
@@ -101,9 +101,10 @@
       <figure class="blueprint" aria-label="winKube architecture">
         <fieldset class="modes">
           <legend>Choose a configuration</legend>
-          <label><input type="radio" name="mode" value="api"><span>Control plane only</span></label>
+          <label><input type="radio" name="mode" value="api"><span>API only</span></label>
           <label><input type="radio" name="mode" value="docker" checked><span>Docker</span></label>
-          <label><input type="radio" name="mode" value="cri"><span>External CRI</span></label>
+          <label><input type="radio" name="mode" value="cri"><span>Local CRI</span></label>
+          <label><input type="radio" name="mode" value="linux"><span>Linux nodes</span></label>
         </fieldset>
         <div class="host">
           <div class="host-label"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg> Windows <small>Native processes</small></div>
@@ -116,20 +117,23 @@
           <div class="nodes">
             <div class="component controller"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v6m-7 4v-4h14v4M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6z"/></svg><span>Controller manager</span></div>
             <div class="component scheduler"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2"/></svg><span>Scheduler</span></div>
-            <div class="component worker"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg><span>winKube worker</span></div>
+            <div class="component worker"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg><span class="local-worker">winKube worker</span><span class="linux-only">SSH client</span></div>
           </div>
         </div>
-        <div class="boundary"><span class="docker-only">Docker adapter</span><span class="cri-only">CRI v1 · Local pipe</span></div>
+        <div class="boundary"><span class="docker-only">Docker adapter</span><span class="cri-only">CRI v1 · Local pipe</span><span class="linux-only">SSH · private gateway</span></div>
         <div class="runtime">
           <div>
             <strong class="docker-only">Docker Desktop</strong>
             <strong class="cri-only">External CRI runtime</strong>
+            <strong class="linux-only">Linux worker</strong>
+            <small class="linux-only">kubelet · kube-proxy · CRI runtime</small>
             <small class="docker-only">Linux engine</small>
             <small class="cri-only">User-managed service</small>
           </div>
           <div class="pod"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM7.5 8v8M12 8v8m4.5-8v8"/></svg> Linux Pods</div>
         </div>
         <figcaption>
+          <span class="linux-only">The control plane stays on Windows. Each Linux host runs its own kubelet and container runtime. <a href="https://github.com/JoelShajan/winKube/blob/main/docs/linux/README.md">Connect Linux workers ↗</a></span>
           <span class="api-only">The four control-plane processes run without a container engine. You can inspect resources, but Pods wait for a worker.</span>
           <span class="docker-only">Docker Desktop runs the Linux containers in its VM. The control plane and worker stay on Windows.</span>
           <span class="cri-only">The worker connects to a local CRI v1 service over a Windows named pipe. The service must support Linux amd64 containers.</span>
@@ -145,16 +149,16 @@
       <dl class="needs">
         <div><dt>System</dt><dd>Windows 11 x64. Use PowerShell for the examples.</dd></div>
         <div><dt>Disk space</dt><dd>Allow 1 GiB for a fresh install. Keep extra space for lab data and container images.</dd></div>
-        <div><dt>Memory</dt><dd>The four control-plane processes used about 445–542 MiB in a <a href="https://github.com/JoelShajan/winKube/blob/main/docs/candidate.md#control-plane-exercise">local test</a>. Allow extra memory for Windows and your workloads.</dd></div>
+        <div><dt>Memory</dt><dd>The four control-plane processes used about 416–542 MiB in a <a href="https://github.com/JoelShajan/winKube/blob/main/docs/preview-review.md#control-plane-exercise">local test</a>. Allow extra memory for Windows and your workloads.</dd></div>
         <div><dt>Local TCP ports</dt><dd>The default lab uses <code>16443</code> for the API and <code>12379</code> and <code>12380</code> for etcd.</dd></div>
-        <div><dt>Linux Pods</dt><dd>Use Docker Desktop in Linux container mode or a <a href="https://github.com/JoelShajan/winKube/blob/main/docs/external-cri.md">compatible CRI v1 runtime</a>.</dd></div>
+        <div><dt>Linux Pods</dt><dd>Use Docker Desktop in Linux container mode or a <a href="https://github.com/JoelShajan/winKube/blob/main/docs/external-cri.md">compatible CRI v1 runtime</a> locally. For separate Linux hosts, use OpenSSH and a private network.</dd></div>
       </dl>
     </section>
     <section id="start" class="section wrap">
       <div>
         <h2>Get started</h2>
-        <p>The preview is unsigned. Verify the <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64-setup.exe">Windows installer</a> against <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/SHA256SUMS">SHA256SUMS</a>, then run it once.</p>
-        <p>Setup adds winKube and kubectl to your user PATH.</p>
+        <p>The preview is unsigned. Verify the <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.21/winKube-0.9.21-windows-x64-setup.exe">Windows installer</a> against <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.21/SHA256SUMS">SHA256SUMS</a>, then run it once.</p>
+        <p>Setup adds winKube and kubectl to your user PATH. <a href="https://github.com/JoelShajan/winKube/blob/main/docs/quick-start.md#upgrade-an-older-lab">Upgrade an existing lab ↗</a></p>
       </div>
       <div class="steps">
         <h3>Open a new PowerShell window</h3>
@@ -167,11 +171,14 @@
       <div>
         <h2>Explore your lab</h2>
         <p>Start with a web server. Then see how Kubernetes routes requests and replaces a Pod when it stops.</p>
-        <p><a href="https://github.com/JoelShajan/winKube/blob/main/docs/candidate.md">Release tests and known limits ↗</a></p>
+        <p>All 462 Kubernetes v1.37.4 conformance cases passed with Linux workers across the full run and a focused retest. The Docker configuration has separate results.</p>
+        <p><a href="https://github.com/JoelShajan/winKube/blob/main/conformance.md">Test results and known limits ↗</a></p>
       </div>
       <ul class="guides">
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/workloads.md#deploy-an-application">Deploy your first application</a></li>
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/networking.md">Connect Pods through a Service</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/pods.md#container-lifecycle">Run a sidecar or debug a Pod</a></li>
+        <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/linux/README.md">Join a Linux worker over SSH</a></li>
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/external-cri.md">Connect a local CRI runtime</a></li>
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/metrics.md">Scale a Deployment under load</a></li>
         <li><a href="https://github.com/JoelShajan/winKube/blob/main/docs/troubleshooting.md">Troubleshoot a lab</a></li>
@@ -180,7 +187,7 @@
   </main>
   <footer class="wrap">
     <a class="brand" href="./index.html"><img src="mark.svg" width="27" height="27" alt="">winKube</a>
-    <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64-setup.exe">Offline installer</a>
+    <a href="https://github.com/JoelShajan/winKube/releases/download/v0.9.21/winKube-0.9.21-windows-x64-setup.exe">Offline installer</a>
     <a href="https://github.com/JoelShajan/winKube/tree/main/docs">Docs</a>
     <a href="https://github.com/JoelShajan/winKube/releases">Releases</a>
     <a href="https://github.com/JoelShajan/winKube/issues">Issues</a>

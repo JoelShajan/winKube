@@ -1,10 +1,10 @@
 # winKube
 
-winKube runs the Kubernetes control plane directly on Windows 11 x64. Use the standard `kubectl` client to deploy applications and see how Kubernetes responds when a Pod stops.
+winKube runs the Kubernetes control plane directly on Windows 11 x64. Use the standard `kubectl` client to deploy applications locally or on Linux workers.
 
 The API server, controller manager, scheduler and etcd run as Windows processes. You can use the control plane without Docker, WSL or a virtual machine.
 
-[Download v0.9.4](https://github.com/JoelShajan/winKube/releases/tag/v0.9.4) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
+[Download v0.9.21](https://github.com/JoelShajan/winKube/releases/tag/v0.9.21) · [Website](https://joelshajan.github.io/winKube/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
 
 ## Requirements
 
@@ -12,7 +12,7 @@ The API server, controller manager, scheduler and etcd run as Windows processes.
 - Allow 1 GiB of free space for a fresh install, plus space for lab data and container images.
 - Keep local TCP ports `16443`, `12379` and `12380` free for the default lab.
 - To run Pods locally, use Docker Desktop in Linux container mode or [connect a compatible CRI v1 runtime](docs/external-cri.md).
-- With the v0.9.21 build, you can [join dedicated Linux workers](docs/linux/README.md) over SSH. Each Linux host runs its own kubelet and runtime.
+- To [join dedicated Linux workers](docs/linux/README.md), use the Windows OpenSSH client and a private network. Each Linux host runs its own kubelet and runtime.
 
 The Windows control plane with Linux workers passed [all 462 Kubernetes v1.37.4 conformance cases](conformance.md). The report separates full runs, retests and the local Docker configuration. winKube has no Kubernetes conformance certification.
 
@@ -20,7 +20,7 @@ See [setup and resource notes](docs/quick-start.md#requirements) for disk usage,
 
 ## Install
 
-Download the [offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64-setup.exe) or extract [`winKube-0.9.4-windows-x64.zip`](https://github.com/JoelShajan/winKube/releases/download/v0.9.4/winKube-0.9.4-windows-x64.zip). Compare the file hash with [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.4/SHA256SUMS). The [release candidate](docs/candidate.md) is unsigned. Use trusted images and test data in a single-user lab.
+Download the [offline installer](https://github.com/JoelShajan/winKube/releases/download/v0.9.21/winKube-0.9.21-windows-x64-setup.exe) or extract [`winKube-0.9.21-windows-x64.zip`](https://github.com/JoelShajan/winKube/releases/download/v0.9.21/winKube-0.9.21-windows-x64.zip). Compare the file hash with [SHA256SUMS](https://github.com/JoelShajan/winKube/releases/download/v0.9.21/SHA256SUMS). The [Windows x64 preview](packaging/releases/0.9.21.md) is unsigned. Use trusted images and test data in a single-user lab.
 
 For an upgrade, [stop the previous workers and control plane](docs/quick-start.md#upgrade-an-older-lab) first. Keep `winkube-netd` with the other files when you extract the ZIP.
 
@@ -108,7 +108,7 @@ Close the PowerShell window to clear the session setting. Cluster data and keys 
 
 ## Scope
 
-This release includes Kubernetes and kubectl v1.37.4 with etcd v3.7.0. Local nodes share one PC. Worker enrollment is experimental. Separate Windows hosts remain unverified. Docker Desktop runs Linux containers in its Linux environment. The [external CRI provider](docs/external-cri.md#supported-features) supports one worker and has a smaller feature set.
+This release includes Kubernetes and kubectl v1.37.4 with etcd v3.7.0. Local nodes share one PC. Enrollment of separate Windows workers is experimental. Docker Desktop runs Linux containers in its Linux environment. The [external CRI provider](docs/external-cri.md#supported-features) supports one worker and has a smaller feature set.
 
 The [Linux worker guide](docs/linux/README.md) covers a private network with two Fedora guests on one Windows PC. Separate physical hosts remain unverified.
 
