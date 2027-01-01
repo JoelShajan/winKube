@@ -54,6 +54,10 @@ If another build is active, run `./scripts/build.ps1 -OutputName v0.9.2`. Set `$
 
 Run `./scripts/test-workloads.ps1 -Matrix` against the extracted ZIP. Add `-DiscardMatrixImages` to remove only newly fetched matrix images after use. It uses a disposable profile on ports 18651–18653. It requires a local Linux x64 Docker engine and downloads several large official images. The script checks the two documented manifests, resource limits, exec, probes, retries, logs and volume lifetimes. Keep production data out of test manifests. See [the worker contract](docs/runtime.md).
 
+## External Linux checks
+
+Use a dedicated cluster from the [Linux worker guide](docs/linux/README.md). Run `./scripts/test-linux.ps1 -Cluster learning -Node wk-b -Restart -Bin <extracted-folder>`. This restarts the control plane, verifies the Node UID and checks kubelet health, API aggregation configuration, DNS, logs and exec. Omit `-Restart` to keep the control plane running. The test creates a private namespace and requests deletion on exit.
+
 ## Joined worker checks
 
 Run `./scripts/test-join.ps1 -Bin <extracted-folder> -Failure` in PowerShell 7.3 or later. Reserve ports 19410–19412 and 19420 on loopback. The test starts the standard CLI and independent worker processes. It terminates the test worker launcher, checks heartbeat loss, then checks recovery. A second enrollment with the same name must reject the old key while the replacement stays healthy. This uses a single Docker Desktop Linux engine. Coverage is limited to a single PC.

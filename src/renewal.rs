@@ -81,6 +81,11 @@ pub fn renew(lab: &Lab) -> Result<()> {
     };
     fs::create_dir(&next)?;
     credentials::generate_for(&next, &lab.profile.endpoint(), cidr.trim())?;
+    credentials::aggregation(&next)?;
+    if let Some(plan) = &lab.profile.linux {
+        plan.initialize(&next)?;
+        println!("Rejoin the external Linux workers before startup.");
+    }
     for file in ["sa.key", "sa.pub"] {
         fs::copy(pki.join(file), next.join(file))?;
     }

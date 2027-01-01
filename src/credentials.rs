@@ -211,11 +211,18 @@ fn provisioner(pki: &Path) -> Result<()> {
     Ok(())
 }
 
-// The aggregation client is trusted to forward user identity. Its issuer
-// stays out of ordinary API client, worker stream and etcd trust bundles.
-fn metrics(pki: &Path) -> Result<()> {
+/// Prepare the API aggregation proxy for every control plane. Keep the
+/// original metrics directory so upgrades preserve the existing trust root.
+/// Issue the local extension's serving certificate before discarding the CA key.
+pub(crate) fn aggregation(pki: &Path) -> Result<()> {
     let dir = pki.join("metrics");
     if dir.is_dir() {
+        for file in ["ca.crt", "proxy.crt", "proxy.key"] {
+            anyhow::ensure!(
+                dir.join(file).is_file(),
+                "missing aggregation credential metrics/{file}"
+            );
+        }
         return Ok(());
     }
     let tmp = pki.join(format!("metrics-{}", std::process::id()));
@@ -259,6 +266,39 @@ fn egress(pki: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The API server authenticates to kubelets with a client-only identity.
+/// Its issuer cannot authorize a node to use the Kubernetes API.
+pub(crate) fn linux_control(pki: &Path) -> Result<()> {
+    let dir = pki.join("linux");
+    let ca = Authority::new(&dir, "kubelet-clients")?;
+    ca.issue(
+        "proxy",
+        subject("winkube-linux-api", &[])?,
+        &[Usage::ClientAuth],
+    )?;
+    egress(pki)
+}
+
+/// Give each node independent issuers so removing one enrollment revokes
+/// both clients and the serving identity without rotating its peers.
+pub(crate) fn linux_node(dir: &Path, node: &crate::linux::Node) -> Result<()> {
+    let clients = Authority::new(dir, "client-ca")?;
+    let mut id = subject(&format!("system:node:{}", node.name), &[])?;
+    id.distinguished_name
+        .push(DnType::OrganizationName, "system:nodes");
+    clients.issue("kubelet", id, &[Usage::ClientAuth])?;
+    clients.issue(
+        "proxy",
+        subject("system:kube-proxy", &[])?,
+        &[Usage::ClientAuth],
+    )?;
+    Authority::new(dir, "server-ca")?.issue(
+        "server",
+        subject(&node.name, &[&node.name, &node.address.to_string()])?,
+        &[Usage::ServerAuth],
+    )
+}
+
 /// Each extra worker has a distinct node identity and serving key. Rebuild
 /// trust bundles from configured nodes without persisting a signing key.
 pub fn worker_group(pki: &Path, count: u32) -> Result<()> {
@@ -267,7 +307,6 @@ pub fn worker_group(pki: &Path, count: u32) -> Result<()> {
         "not enough loopback addresses"
     );
     worker(pki)?;
-    metrics(pki)?;
     egress(pki)?;
     let mut clients = fs::read_to_string(pki.join("provisioner/clients.crt"))?;
     let mut servers = fs::read_to_string(pki.join("worker/ca.crt"))?;
@@ -387,11 +426,44 @@ mod network_tests {
     }
 
     #[test]
+    fn aggregation_survives_runtime_changes() -> anyhow::Result<()> {
+        use std::fs;
+        let temp = tempfile::tempdir()?;
+        let pki = temp.path();
+        super::generate(pki, crate::components::API)?;
+        let admin = fs::read(pki.join("admin.key"))?;
+        super::aggregation(pki)?;
+        let ca = fs::read_to_string(pki.join("metrics/ca.crt"))?;
+        let key = fs::read(pki.join("metrics/proxy.key"))?;
+        assert!(!pki.join("metrics/ca.key").exists());
+        assert!(!pki.join("worker").exists());
+        assert!(!pki.join("egress").exists());
+        super::worker_group(pki, 1)?;
+        super::aggregation(pki)?;
+        assert_eq!(admin, fs::read(pki.join("admin.key"))?);
+        assert_eq!(key, fs::read(pki.join("metrics/proxy.key"))?);
+        assert_eq!(ca, fs::read_to_string(pki.join("metrics/ca.crt"))?);
+        for path in [
+            "ca.crt",
+            "etcd-ca.crt",
+            "node-clients.crt",
+            "node-servers.crt",
+        ] {
+            assert!(!fs::read_to_string(pki.join(path))?.contains(&ca));
+        }
+        fs::remove_file(pki.join("metrics/proxy.key"))?;
+        assert!(super::aggregation(pki).is_err());
+        assert_eq!(ca, fs::read_to_string(pki.join("metrics/ca.crt"))?);
+        Ok(())
+    }
+
+    #[test]
     fn egress_ca_is_private_to_the_lab_connection() -> anyhow::Result<()> {
         let temp = tempfile::tempdir()?;
         let pki = temp.path();
         super::generate(pki, crate::components::API)?;
         assert!(!pki.join("egress").exists());
+        super::aggregation(pki)?;
         super::worker_group(pki, 1)?;
         let ca = std::fs::read_to_string(pki.join("egress/ca.crt"))?;
         assert!(!pki.join("egress/ca.key").exists());

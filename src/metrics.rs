@@ -53,7 +53,7 @@ impl Probe {
                     return Ok(false);
                 }
             }
-        } else if dir.join("pki/metrics").is_dir() {
+        } else if dir.join("pki/worker").is_dir() {
             // Reopening a worker lab in control-plane-only mode must not
             // leave discovery pointing at an expired loopback listener.
             for (version, priority) in versions {

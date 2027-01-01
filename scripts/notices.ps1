@@ -31,6 +31,7 @@ $licenses.Add($build.go)
 foreach ($inputName in $build.inputs.Keys | Sort-Object) {
     $licenses.Add("SHA-256 $inputName $($build.inputs[$inputName])")
 }
+$licenses.Add([IO.File]::ReadAllText((Join-Path $root 'NOTICE')))
 $licenses.Add('Includes Go modules from the packaged executables and all third-party Cargo artifacts from the release build, including procedural macros and build dependencies.')
 $licenses.Add('Test-only, inactive and other-target crates are excluded.')
 $licenses.Add("`n=== Rust standard library ===")

@@ -11,7 +11,10 @@ The API server, controller manager, scheduler and etcd run as Windows processes.
 - Use Windows 11 x64. The installer includes kubectl. The examples use PowerShell.
 - Allow 1 GiB of free space for a fresh install, plus space for lab data and container images.
 - Keep local TCP ports `16443`, `12379` and `12380` free for the default lab.
-- To run Linux Pods, use Docker Desktop in Linux container mode or [connect a compatible local CRI v1 runtime](docs/external-cri.md).
+- To run Pods locally, use Docker Desktop in Linux container mode or [connect a compatible CRI v1 runtime](docs/external-cri.md).
+- With the v0.9.21 build, you can [join dedicated Linux workers](docs/linux/README.md) over SSH. Each Linux host runs its own kubelet and runtime.
+
+The Windows control plane with Linux workers passed [all 462 Kubernetes v1.37.4 conformance cases](conformance.md). The report separates full runs, retests and the local Docker configuration. winKube has no Kubernetes conformance certification.
 
 See [setup and resource notes](docs/quick-start.md#requirements) for disk usage, memory measurements and port selection.
 

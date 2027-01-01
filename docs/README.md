@@ -1,10 +1,11 @@
 # winKube documentation
 
-winKube runs a Kubernetes control plane directly on Windows. Use it to test manifests and inspect Kubernetes resources. Choose Docker Desktop or a compatible local CRI runtime to run Linux containers.
+winKube runs a Kubernetes control plane directly on Windows. Use it to test manifests and inspect Kubernetes resources. Run Linux containers locally with Docker Desktop or a compatible CRI service. You can also connect dedicated Linux hosts.
 
 | Task | Guide |
 |---|---|
 | Install winKube and connect kubectl | [Quick start](quick-start.md) |
+| Join external Linux kubelets over SSH | [Linux workers](linux/README.md) |
 | Connect a local runtime over a Windows named pipe | [External CRI](external-cri.md) |
 | Run a web server and forward two ports | [Deploy an application](workloads.md#deploy-an-application) |
 | Measure usage and autoscale a Deployment | [Metrics and autoscaling](metrics.md) |

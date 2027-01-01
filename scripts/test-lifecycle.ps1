@@ -77,10 +77,12 @@ try {
     }
     [IO.File]::Delete($session)
     $owner=(Get-FileHash "$state/pki/ca.crt").Hash
+    $aggregation=(Get-FileHash "$state/pki/metrics/ca.crt").Hash
     $sa=(Get-FileHash "$state/pki/sa.key").Hash
     $cidr=Get-Content "$state/pki/service-cidr" -Raw
     Assert-LabFailure renew
     Invoke-LabCommand renew --yes
+    if((Get-FileHash "$state/pki/metrics/ca.crt").Hash -eq $aggregation){throw 'Aggregation CA was not renewed'}
     if((Get-FileHash "$state/pki/ca.crt").Hash -eq $owner -or
        (Get-FileHash "$state/pki/runtime-owner.pem").Hash -ne $owner -or
        (Get-FileHash "$state/pki/sa.key").Hash -ne $sa -or

@@ -17,6 +17,8 @@ kubectl.exe → https://127.0.0.1:16443
 
 The supervisor checks the binaries and loopback ports before startup. It opens the cluster directory with an exclusive file lock. On first use it creates credentials in a staging folder. A rename publishes the complete set.
 
+The supervisor configures API aggregation before it starts the API server, including when the lab has no worker. The API server uses a dedicated client certificate to forward user identity to extension servers. Existing profiles retain their aggregation credentials in `pki/metrics`. The local metrics API registers only when a worker supplies a listener.
+
 The supervisor places itself in a Windows Job Object before it starts child processes. Children inherit job membership at creation. The job handle stays in the parent until process exit. Windows terminates remaining members when the final handle closes. This covers an abrupt supervisor exit.
 
 The supervisor starts etcd and the API server. An optional worker prepares the runtime and network at the same time. A native TLS client checks /readyz with the local administrator identity. After that check passes, the supervisor starts the controller manager and scheduler. It verifies the worker grants and signals the worker through a private pipe. The worker waits for this signal before it opens the enrollment gateway or starts reconciliation. If the default account is missing, the launcher requests it through the API and verifies the result. Worker mode also requires its initial reconciliation before the launcher can signal readiness.
@@ -236,3 +238,17 @@ The worker verifies the current Pod and attempt before serving streams. A lost s
 The setup executable carries the offline ZIP as a trailer. The Rust bootstrapper extracts it to a unique file. Windows PowerShell checks the embedded digest and stages the contents. The installer verifies the installed files against a content digest. It uses a recoverable directory exchange and keeps one verified prior version for rollback. Only the default installation changes the current user's PATH. The state directory stays outside this tree.
 
 On first start from an installed folder, winKube can create a default client configuration. It references keys in the private state directory. It does not overwrite an existing config or change a user-selected KUBECONFIG.
+
+## External Linux workers
+
+An external profile uses the native Windows control plane. A Linux kubelet owns Pod reconciliation and its local CRI connection. Linux kube-proxy and the CNI provider handle Service traffic and Pod connectivity. The Windows worker and its provider adapters remain stopped.
+
+```text
+Pod or kubelet → private gateway IP → SSH reverse forward → Windows API on loopback
+Windows API → SSH local forward → mTLS CONNECT relay → kubelets, Pods and Services
+Linux kubelet → local CRI v1 socket → runtime and CNI
+```
+
+The supervisor starts OpenSSH in the Windows job and waits for the remote gateway to bind both listeners. SSH allocates the guest loopback port. The API server advertises the private gateway address from its serving certificate. The gateway forwards the API TLS stream unchanged. It restricts outgoing CONNECT requests to the configured Pod and Service networks and enrolled node addresses. An SSH exit uses the existing supervisor recovery policy.
+
+Each [Linux enrollment](docs/linux/README.md) has separate API client and serving issuers. The profile holds public node certificates. The API server uses a separate client credential for authenticated kubelet requests. A stopped cluster rebuilds trust from its active enrollments on startup. Revocation cannot stop processes or erase data on a disconnected machine.

@@ -14,6 +14,8 @@ Use Windows 11 x64. The release includes kubectl and the control-plane binaries.
 
 The examples use Docker Desktop with a local Linux amd64 engine. Start Docker Desktop in Linux container mode. You need registry access to pull images unless the runtime already has the images and the pull policy permits cached copies.
 
+To run Pods on separate machines, follow the [Linux worker guide](linux/README.md). The worker hosts need Linux, a CRI runtime and a Pod network.
+
 If you already have a [compatible CRI v1 runtime](external-cri.md), use its local Windows named pipe. It must run Linux amd64 containers and write logs to Windows paths. Check the [supported features](external-cri.md#supported-features) before choosing this mode.
 
 ## Install

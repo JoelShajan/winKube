@@ -161,8 +161,13 @@ fn native_control_plane() -> Result<()> {
         lab.diagnostics();
         return Err(error);
     }
+    let proxy = fs::read(lab.state.join("pki/metrics/proxy.crt"))?;
     drop(lab);
     let mut restarted = Lab::start(root.path())?;
+    ensure!(
+        proxy == fs::read(restarted.state.join("pki/metrics/proxy.crt"))?,
+        "restart replaced the aggregation client"
+    );
     restarted.wait(&["get", "deployment/probe", "-o", "name"], |s| {
         s == "deployment.apps/probe"
     })?;
@@ -179,6 +184,41 @@ fn exercise(lab: &mut Lab) -> Result<()> {
         "{version}"
     );
     lab.wait(&["get", "sa/default"], |s| s.contains("default"))?;
+    // Extension servers read this ConfigMap even when no local worker exists.
+    let auth = lab.wait(
+        &[
+            "get",
+            "configmap/extension-apiserver-authentication",
+            "-n",
+            "kube-system",
+            "-o",
+            "json",
+        ],
+        |s| s.contains("requestheader-client-ca-file"),
+    )?;
+    let data = &serde_json::from_str::<Value>(&auth)?["data"];
+    let ca = fs::read_to_string(lab.state.join("pki/metrics/ca.crt"))?;
+    // The API server normalizes PEM line endings when it publishes the CA.
+    let published = data["requestheader-client-ca-file"]
+        .as_str()
+        .context("missing proxy CA")?;
+    ensure!(published.lines().eq(ca.lines()), "wrong aggregation CA");
+    let names: Vec<String> = serde_json::from_str(
+        data["requestheader-allowed-names"]
+            .as_str()
+            .context("missing proxy names")?,
+    )?;
+    ensure!(
+        names == ["winkube-metrics-proxy"],
+        "wrong aggregation client"
+    );
+    let clients = data["client-ca-file"]
+        .as_str()
+        .context("missing client CA")?;
+    ensure!(
+        !clients.lines().eq(ca.lines()),
+        "shared API client and proxy CA"
+    );
     ensure!(
         lab.kubectl(&["get", "nodes", "-o", "name"], None)?
             .is_empty(),

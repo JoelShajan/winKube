@@ -9,6 +9,7 @@ mod hello;
 mod hosts;
 mod kubeconfig;
 mod lifecycle;
+mod linux;
 mod logs;
 mod metrics;
 mod nodes;
@@ -180,6 +181,16 @@ fn main() -> Result<()> {
         Action::Restart => worker::active(&dir)?,
         _ => None,
     };
+    if profile.linux.is_some() {
+        ensure!(
+            backend.is_none()
+                && !matches!(
+                    cli.action,
+                    Action::Hello { .. } | Action::Capabilities { .. }
+                ),
+            "external Linux clusters cannot use a local engine"
+        );
+    }
     let lab = Lab {
         backend,
         profile,
