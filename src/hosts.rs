@@ -146,6 +146,10 @@ pub fn run(
             dir.join("pki/admin.conf").is_file(),
             "create the control plane first"
         );
+        ensure!(
+            !dir.join("pki/linux").try_exists()?,
+            "use node join for external Linux profiles"
+        );
         let guard =
             Cluster::open(dir.clone()).context("stop the control plane before changing trust")?;
         if matches!(action, Action::Approve { .. }) {

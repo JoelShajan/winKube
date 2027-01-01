@@ -57,6 +57,15 @@ pub const SERVER: Component = Component {
         "--allow-privileged=false",
         "--anonymous-auth=false",
         "--client-ca-file=pki/ca.crt",
+        // Only the dedicated aggregation proxy may forward a user's identity.
+        // Keep its CA separate from ordinary API clients and node credentials.
+        "--requestheader-client-ca-file=pki/metrics/ca.crt",
+        "--requestheader-allowed-names=winkube-metrics-proxy",
+        "--requestheader-username-headers=X-Remote-User",
+        "--requestheader-group-headers=X-Remote-Group",
+        "--requestheader-extra-headers-prefix=X-Remote-Extra-",
+        "--proxy-client-cert-file=pki/metrics/proxy.crt",
+        "--proxy-client-key-file=pki/metrics/proxy.key",
         "--tls-cert-file=pki/api.crt",
         "--tls-private-key-file=pki/api.key",
         "--service-account-issuer=https://kubernetes.default.svc.cluster.local",

@@ -1,5 +1,5 @@
 // Command winkube-netd serves lab DNS, relays Service traffic or installs Pod policy.
-// None of these modes requires credentials, an engine socket or host networking.
+// The external Linux gateway accepts a dedicated TLS identity on stdin.
 package main
 
 import (
@@ -21,6 +21,12 @@ var applyFilter func(network.Policy) error
 var volumeTask func(string) error
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "gateway" {
+		if err := serveGateway(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && (os.Args[1] == "project" || os.Args[1] == "directories" || os.Args[1] == "node-path") {
 		if volumeTask == nil || volumeTask(os.Args[1]) != nil {
 			os.Exit(1)

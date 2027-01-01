@@ -22,6 +22,7 @@ struct Supervisor {
     stop: Receiver<()>,
     failures: VecDeque<Instant>,
     egress: Option<std::net::TcpListener>,
+    gateway: Option<crate::linux::Tunnel>,
 }
 
 fn clear_worker_ready(dir: &Path) -> Result<()> {
@@ -96,7 +97,26 @@ impl Supervisor {
                 .backend
                 .map(|engine| self.lab.selected_network(engine))
                 .transpose()?;
-            if network.is_some_and(|provider| provider.advertises_api()) {
+            if let Some(plan) = &self.lab.profile.linux {
+                arguments.retain(|a| {
+                    !a.starts_with("--client-ca-file=") && !a.starts_with("--allow-privileged=")
+                });
+                arguments.push(format!("--allow-privileged={}", plan.isolated_privileged));
+                arguments.extend(
+                    [
+                        "--client-ca-file=pki/node-clients.crt",
+                        "--kubelet-certificate-authority=pki/node-servers.crt",
+                        "--kubelet-client-certificate=pki/linux/proxy.crt",
+                        "--kubelet-client-key=pki/linux/proxy.key",
+                        "--kubelet-preferred-address-types=InternalIP,Hostname",
+                        "--egress-selector-config-file=egress.yaml",
+                    ]
+                    .map(String::from),
+                );
+            }
+            if self.lab.profile.linux.is_some()
+                || network.is_some_and(|provider| provider.advertises_api())
+            {
                 // Keep the actual Windows socket on loopback. The standard
                 // reconciler advertises the reachable in-cluster TLS relay.
                 let relay = crate::credentials::api_relay(cidr.trim())?;
@@ -123,15 +143,6 @@ impl Supervisor {
                 arguments.extend(
                     [
                         "--client-ca-file=pki/node-clients.crt",
-                        // Only the dedicated aggregation client can authenticate
-                        // forwarded user headers. Never trust the node client CA here.
-                        "--requestheader-client-ca-file=pki/metrics/ca.crt",
-                        "--requestheader-allowed-names=winkube-metrics-proxy",
-                        "--requestheader-username-headers=X-Remote-User",
-                        "--requestheader-group-headers=X-Remote-Group",
-                        "--requestheader-extra-headers-prefix=X-Remote-Extra-",
-                        "--proxy-client-cert-file=pki/metrics/proxy.crt",
-                        "--proxy-client-key-file=pki/metrics/proxy.key",
                         "--kubelet-certificate-authority=pki/node-servers.crt",
                         "--kubelet-client-certificate=pki/worker/proxy.crt",
                         "--kubelet-client-key=pki/worker/proxy.key",
@@ -180,6 +191,9 @@ impl Supervisor {
     // Runtime preparation can overlap etcd and API startup. The worker
     // waits for an explicit grant before serving requests or reconciling.
     fn launch(&mut self) -> Result<()> {
+        if let Some(plan) = &self.lab.profile.linux {
+            self.gateway = Some(crate::linux::Tunnel::start(&self.lab, plan)?);
+        }
         self.start(&ETCD)?;
         self.start(&SERVER)?;
         if let Some(engine) = self.lab.backend {
@@ -210,6 +224,11 @@ impl Supervisor {
                     break;
                 }
             }
+            if let Some(tunnel) = &mut self.gateway
+                && !tunnel.alive()?
+            {
+                failed = Some("linux-gateway");
+            }
             if let Some(name) = failed {
                 let _ = fs::remove_file(self.lab.dir.join("ready"));
                 self.failures
@@ -233,6 +252,11 @@ impl Supervisor {
                     Instant::now() < deadline,
                     "API readiness timeout. Check kube-apiserver.log"
                 );
+                if let Some(tunnel) = &mut self.gateway
+                    && !tunnel.ready()?
+                {
+                    continue;
+                }
                 if !probe.ready() {
                     continue;
                 }
@@ -258,6 +282,9 @@ impl Supervisor {
                     self.egress.take();
                     gate.write_all(b"ready\n")
                         .context("release worker startup gate")?;
+                }
+                if self.gateway.is_some() && !probe.linux_access()? {
+                    continue;
                 }
                 if !probe.default_account() {
                     continue;
@@ -295,6 +322,7 @@ impl Supervisor {
     }
 
     fn shutdown(&mut self) {
+        self.gateway.take();
         // Stop the worker first so its cleanup can still use the API.
         if let Some(index) = self
             .children
@@ -366,7 +394,9 @@ pub fn run(lab: Lab) -> Result<()> {
         let _ = send.send(());
     })?;
     let cluster = Cluster::open(lab.dir.clone())?;
-    crate::credentials::check(&lab.dir.join("pki"))?;
+    let pki = lab.dir.join("pki");
+    crate::credentials::check(&pki)?;
+    crate::credentials::aggregation(&pki)?;
     if let Some(saved) = crate::worker::active(&lab.dir)?
         && (Some(saved) != lab.backend || saved == crate::worker::Backend::Cri)
     {
@@ -374,7 +404,7 @@ pub fn run(lab: Lab) -> Result<()> {
     }
     if let Some(engine) = lab.backend {
         lab.worker_command(engine, "--check")?;
-        crate::credentials::worker_group(&lab.dir.join("pki"), lab.profile.node.count())?;
+        crate::credentials::worker_group(&pki, lab.profile.node.count())?;
     }
     for file in ["stop", "ready"] {
         let _ = fs::remove_file(lab.dir.join(file));
@@ -388,6 +418,7 @@ pub fn run(lab: Lab) -> Result<()> {
         stop,
         failures: VecDeque::new(),
         egress: None,
+        gateway: None,
     };
     host.launch()?;
     host.monitor()

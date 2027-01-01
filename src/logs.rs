@@ -123,7 +123,7 @@ fn write_tail(mut file: impl Read + Seek, mut out: impl Write, mut lines: usize)
 pub fn tail(dir: &Path, name: &str, lines: usize, previous: bool) -> Result<()> {
     ensure!(
         name == crate::worker::COMPONENT.name
-            || name == "supervisor"
+            || matches!(name, "supervisor" | "linux-gateway")
             || ALL.iter().any(|c| c.name == name),
         "unknown component: {name}"
     );

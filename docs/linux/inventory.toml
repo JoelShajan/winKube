@@ -1,0 +1,23 @@
+# Use with --api-port 19460 on a dedicated, isolated network.
+gateway = "wk-a"
+identity = 'C:\keys\linux-workers'
+pod_network = "10.244.0.0/16"
+dns = "10.152.8.10"
+egress_port = 19440
+isolated_privileged = false
+
+[[nodes]]
+name = "wk-a"
+address = "10.152.9.2"
+ssh = "10.152.9.2:22"
+user = "fedora"
+host_key = "REPLACE_WITH_FIRST_HOST_PUBLIC_KEY_BASE64"
+runtime_endpoint = "unix:///run/containerd/containerd.sock"
+
+[[nodes]]
+name = "wk-b"
+address = "10.152.9.3"
+ssh = "10.152.9.3:22"
+user = "fedora"
+host_key = "REPLACE_WITH_SECOND_HOST_PUBLIC_KEY_BASE64"
+runtime_endpoint = "unix:///run/containerd/containerd.sock"

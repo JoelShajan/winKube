@@ -90,6 +90,33 @@ impl Probe {
         matches!(self.status("GET", "/readyz", ""), Ok(200))
     }
 
+    /// Let the API server access the kubelet through Webhook authorization.
+    /// The proxy certificate is signed separately from API client credentials.
+    pub fn linux_access(&self) -> Result<bool> {
+        let path = "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings";
+        let binding = serde_json::json!({
+            "apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRoleBinding",
+            "metadata":{"name":"winkube-linux-api"},
+            "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"system:kubelet-api-admin"},
+            "subjects":[{"apiGroup":"rbac.authorization.k8s.io","kind":"User","name":"winkube-linux-api"}]
+        });
+        match self.status("POST", path, &binding.to_string())? {
+            201 => Ok(true),
+            409 => {
+                let (status, existing) =
+                    self.request("GET", &format!("{path}/winkube-linux-api"), "", true)?;
+                anyhow::ensure!(
+                    status == 200
+                        && existing["roleRef"] == binding["roleRef"]
+                        && existing["subjects"] == binding["subjects"],
+                    "unexpected winkube-linux-api binding"
+                );
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
     /// Grants read access to policy data. Only the local extensions need Service
     /// discovery and volume provisioning. Node credentials govern Pod writes.
     pub fn worker_access(

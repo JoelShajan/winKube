@@ -5,6 +5,10 @@ use clap::Subcommand;
 
 #[derive(Subcommand)]
 pub enum Action {
+    /// Install this Linux worker's credentials and systemd units over pinned SSH.
+    Join { name: String },
+    /// Withdraw this Linux node's API access while the cluster is stopped.
+    Revoke { name: String },
     /// Show node conditions, addresses and versions.
     List,
     /// Prevent new scheduler placements.
@@ -52,11 +56,21 @@ fn kubectl(lab: &Lab, args: &[&str]) -> Result<()> {
 
 /// Applies a node lifecycle operation to the selected lab.
 pub fn run(lab: &Lab, action: Action) -> Result<()> {
+    let external = lab.profile.linux.as_ref();
+    match &action {
+        Action::Join { name } => return crate::linux::join(lab, name),
+        Action::Revoke { name } => return crate::linux::revoke(lab, name),
+        _ => {}
+    }
     ensure!(
-        lab.running()? && lab.ready() && worker::active(&lab.dir)?.is_some(),
+        lab.running()?
+            && lab.ready()
+            && (external.is_some() || worker::active(&lab.dir)?.is_some()),
         "start a cluster with a worker first"
     );
     let target = match &action {
+        Action::Join { .. } | Action::Revoke { .. } => unreachable!(),
+        Action::List if external.is_some() => return kubectl(lab, &["get", "nodes", "-o", "wide"]),
         Action::List => {
             return kubectl(
                 lab,
@@ -76,6 +90,15 @@ pub fn run(lab: &Lab, action: Action) -> Result<()> {
         | Action::Stop { name }
         | Action::Start { name } => name.as_str(),
     };
+    if let Some(plan) = external {
+        plan.node(target)?;
+        return match action {
+            Action::Cordon { .. } => kubectl(lab, &["cordon", target]),
+            Action::Uncordon { .. } => kubectl(lab, &["uncordon", target]),
+            Action::Drain { .. } => kubectl(lab, &["drain", target]),
+            _ => anyhow::bail!("manage the external kubelet with systemctl on Linux"),
+        };
+    }
     validate_name(lab.profile.node.count(), target)?;
     let _lock = lab.lock_command()?;
     let response = lab
@@ -134,7 +157,7 @@ pub fn run(lab: &Lab, action: Action) -> Result<()> {
             )?;
             kubectl(lab, &["uncordon", target])
         }
-        Action::List => unreachable!(),
+        Action::List | Action::Join { .. } | Action::Revoke { .. } => unreachable!(),
     }
 }
 

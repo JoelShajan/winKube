@@ -193,6 +193,8 @@ Use the runtime's cumulative CPU counter and working set. Keep the conversion fr
 
 ## 032 · Use API aggregation and the upstream HPA
 
+Configure aggregation in the control plane for every runtime. An extension server needs to authenticate forwarded requests even when winKube runs without a local worker. Keep the proxy issuer separate from the CA that authenticates users and nodes. Preserve the existing certificate paths across upgrades.
+
 Serve the resource metrics API on an authenticated loopback listener. Register both v1 and v1beta1 because the bundled clients use different versions. Verify the serving certificate with a separate issuer. Keep worker and administrator credentials out of the aggregation transport.
 
 Scaling decisions remain with the controller manager. Test the behavior by applying a bounded load and observing the Ready replica count change in both directions. Keep the lab's short stabilization window in the sample manifest.
@@ -430,3 +432,11 @@ A node address can belong to multiple host-networked Pods. Require a live member
 Prepare the runtime and local network while the API starts. Keep the egress socket reserved until the supervisor verifies API readiness and grants. Close the worker startup pipe without a grant on failure. The worker must finish its first reconciliation before the launcher reports readiness.
 
 Docker can assign independent sandbox addresses concurrently. Use the Go scheduler budget for the [Kubernetes keyed locks](https://pkg.go.dev/k8s.io/utils/keymutex) so simultaneous sandbox creation scales with available execution capacity. Inventory reads, fixed address allocation and removal require exclusive access. Hold a shared policy lock for unfiltered starts and an exclusive lock when filters can change.
+
+## 070 · Connect external kubelets through an isolated profile
+
+Use stock kubelet and kube-proxy on dedicated Linux hosts. Keep the CRI socket on the worker. Do not load a local engine into this profile. Only the explicit isolated privilege setting can change privileged admission. The local Docker and CRI profiles retain their existing restrictions.
+
+Use an operator-verified SSH host key and per-node credentials. This deployment has no persistent cluster signing key or automatic [CSR approval service](https://kubernetes.io/docs/reference/access-authn-authz/kubelet-tls-bootstrapping/). Issue credentials offline with the existing certificate lifetime. Discard issuer keys. Require re-enrollment on renewal. Use [kubelet Webhook authorization](https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/) and a distinct API proxy identity.
+
+Keep the Windows API on loopback. Use the existing Service range and relay address calculation. The reference inventory retains the tested API and egress ports and private subnets. These are example settings. SSH selects a free reverse forwarding port because a fixed bind can be denied on an enforcing guest. Reuse the existing startup deadline and restart policy. Pin Ed25519 host keys using the wire encoding from [RFC 8709 section 4](https://www.rfc-editor.org/rfc/rfc8709#section-4).

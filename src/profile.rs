@@ -133,6 +133,12 @@ impl WorkerSettings {
 #[derive(clap::Args)]
 pub struct Create {
     name: String,
+    /// Use the external Linux kubelets listed in a TOML inventory.
+    #[arg(long,requires="linux_config",value_parser=["external"])]
+    workers: Option<String>,
+    /// Read and pin the SSH host keys and cluster network for external workers.
+    #[arg(long, requires = "workers")]
+    linux_config: Option<PathBuf>,
     #[arg(long)]
     api_port: Option<u16>,
     /// CPU cap for native Windows processes, in percent.
@@ -164,6 +170,7 @@ pub struct Create {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    pub linux: Option<crate::linux::Inventory>,
     pub api_port: u16,
     pub etcd_port: u16,
     pub peer_port: u16,
@@ -184,6 +191,7 @@ pub struct Profile {
 impl Default for Profile {
     fn default() -> Self {
         Self {
+            linux: None,
             api_port: PORTS[0],
             etcd_port: PORTS[1],
             peer_port: PORTS[2],
@@ -214,6 +222,10 @@ impl Profile {
     pub fn load(dir: &Path) -> Result<Self> {
         let path = dir.join("cluster.toml");
         if !path.try_exists()? {
+            ensure!(
+                !dir.join("pki/linux").try_exists()?,
+                "missing external profile. Restore cluster.toml"
+            );
             return Ok(Self::default());
         }
         crate::private::validate_lab(dir)?;
@@ -221,6 +233,14 @@ impl Profile {
         let cfg: Self = toml::from_str(&fs::read_to_string(&path)?)
             .with_context(|| format!("read {}", path.display()))?;
         cfg.validate()?;
+        if let Some(plan) = &cfg.linux {
+            plan.verify(&dir.join("pki"))?;
+        } else {
+            ensure!(
+                !dir.join("pki/linux").try_exists()?,
+                "missing Linux inventory"
+            );
+        }
         let admin: serde_json::Value =
             serde_json::from_slice(&fs::read(dir.join("pki/admin.conf"))?)?;
         ensure!(
@@ -241,6 +261,16 @@ impl Profile {
             "node scheduling limits must be greater than zero"
         );
         ensure!(self.node.count() > 0, "nodes must be positive");
+        if let Some(plan) = &self.linux {
+            ensure!(
+                self.worker.is_default()
+                    && self.node.is_default()
+                    && self.cri.empty()
+                    && self.probe_concurrency.is_none(),
+                "configure external worker resources and runtime on Linux"
+            );
+            plan.validate(self.api_port)?;
+        }
         self.worker.validate()?;
         ensure!(
             [self.node.max_pods, self.node.pods_per_core]
@@ -477,6 +507,11 @@ pub fn create(options: &Create) -> Result<()> {
             .context("no available port range")?,
     };
     let cfg = Profile {
+        linux: options
+            .linux_config
+            .as_deref()
+            .map(crate::linux::Inventory::read)
+            .transpose()?,
         api_port: base,
         etcd_port: base + 1,
         peer_port: base + 2,
@@ -495,6 +530,9 @@ pub fn create(options: &Create) -> Result<()> {
         time::OffsetDateTime::now_utc().unix_timestamp_nanos()
     ));
     let cluster = Cluster::open_at(staging.clone(), &cfg.endpoint())?;
+    if let Some(plan) = &cfg.linux {
+        plan.initialize(&staging.join("pki"))?;
+    }
     fs::write(staging.join("cluster.toml"), toml::to_string_pretty(&cfg)?)?;
     drop(cluster);
     fs::rename(staging, &path)?;
