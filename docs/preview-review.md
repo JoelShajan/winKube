@@ -1,4 +1,10 @@
-# Historical test results on Windows
+# Local test results on Windows
+
+## Control-plane exercise
+
+On one Windows 11 x64 PC, the four native processes in the v0.9.20 release ZIP used a combined working set of 416.2 MiB before the test created any Nodes. The highest sample was 542.3 MiB. The measurement covers only the API server, controller manager, scheduler and etcd.
+
+The [test](../scripts/test-control-plane-load.ps1) used 250 synthetic Node records. In about two minutes, the client sent 1,888 Node status updates and completed 118 ConfigMap create, read and delete cycles. All 250 Node identities survived a restart. The test used no worker. It does not establish a minimum memory requirement or a limit on the number of running Pods.
 
 ## Repeatable control-plane exercise
 
