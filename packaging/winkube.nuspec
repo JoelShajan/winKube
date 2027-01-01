@@ -6,7 +6,7 @@
     <authors>JoelShajan</authors>
     <license type="expression">Apache-2.0</license>
     <repository type="git" url="https://github.com/JoelShajan/winKube.git" />
-    <description>Native Kubernetes control plane for Windows x64 with kubectl. Run multi-container Linux Pods with the optional Docker worker. Includes Service DNS and local persistent volumes.</description>
+    <description>Native Kubernetes control plane for Windows x64 with kubectl. Connect dedicated Linux kubelets over SSH or run local Pods with Docker Desktop or a compatible CRI v1 service.</description>
     <readme>tools/README.md</readme>
   </metadata>
   <files>
